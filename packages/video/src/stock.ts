@@ -363,6 +363,8 @@ export async function findPhoto(
     }
     list = list.filter((p) => !used.has(p.id));
     if (check && visionCheckOn() && list.length) {
+      // A thumbnail is seen tiny on a phone: the subject must be big, not a small detail in a busy scene.
+      const mustShow = `${check.mustShow}, as the BIG main subject that fills most of the picture (FAIL it when it is only a small detail in a busy scene)`;
       const candidates: Candidate[] = list.slice(0, CHECK_BATCH).map((p) => ({
         id: p.id,
         provider,
@@ -375,7 +377,7 @@ export async function findPhoto(
         preview: p.preview,
       }));
       try {
-        const passed = await checkPictures(candidates, check.mustShow, check.topic);
+        const passed = await checkPictures(candidates, mustShow, check.topic);
         const ids = new Set(passed.map((c) => c.id));
         // Best first, as the checker ranked them.
         list = passed.map((c) => list.find((p) => p.id === c.id)!).filter((p) => p && ids.has(p.id));
