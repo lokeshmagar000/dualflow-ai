@@ -340,14 +340,20 @@ export async function findPhoto(
   const provider = stockProvider();
   if (!provider || !query.trim()) return null;
   try {
-    let list: { id: number; url: string; preview: string; page: string }[];
+    let list: { id: number; url: string; preview: string; page: string; tags: string }[];
     if (provider === "pixabay") {
       const key = encodeURIComponent(process.env.PIXABAY_API_KEY!);
       const q = encodeURIComponent(query.trim().slice(0, 100));
       const { hits } = await pixabay<{ hits: PixabayImage[] }>(
         `https://pixabay.com/api/?key=${key}&q=${q}&image_type=photo&orientation=${tall ? "vertical" : "horizontal"}&order=popular&min_width=1080&safesearch=true&per_page=20`,
       );
-      list = (hits ?? []).map((i) => ({ id: i.id, url: i.largeImageURL, preview: i.webformatURL ?? i.previewURL ?? i.largeImageURL, page: i.pageURL }));
+      list = (hits ?? []).map((i) => ({
+        id: i.id,
+        url: i.largeImageURL,
+        preview: i.webformatURL ?? i.previewURL ?? i.largeImageURL,
+        page: i.pageURL,
+        tags: i.tags ?? "",
+      }));
     } else {
       const orientation = tall ? "portrait" : "landscape";
       const { photos } = await pexels<{ photos: PexelsPhoto[] }>(
@@ -359,9 +365,17 @@ export async function findPhoto(
         url: p.src[orientation] ?? p.src.large2x ?? p.src.original!,
         preview: p.src.medium ?? p.src.small ?? p.src[orientation]!,
         page: p.url,
+        tags: `${p.alt ?? ""} ${p.url}`,
       }));
     }
     list = list.filter((p) => !used.has(p.id));
+    // Tags first: a photo tagged "german flag" is never a "nepal flag", whatever the checker says
+    // (2026-11-29 sample: the light Gemini model passed a German flag). Keep the photos whose tags
+    // mention at least half of the search words, best match first (when there are any).
+    const matched = list
+      .map((p, i) => ({ p, i, m: tagMatch(query, p.tags) }))
+      .sort((a, b) => b.m - a.m || a.i - b.i);
+    if (matched.some((x) => x.m >= 0.5)) list = matched.filter((x) => x.m >= 0.5).map((x) => x.p);
     if (check && visionCheckOn() && list.length) {
       // A thumbnail is seen tiny on a phone: the subject must be big, not a small detail in a busy scene.
       const mustShow = `${check.mustShow}, as the BIG main subject that fills most of the picture (FAIL it when it is only a small detail in a busy scene)`;
@@ -369,7 +383,7 @@ export async function findPhoto(
         id: p.id,
         provider,
         kind: "image",
-        tags: query,
+        tags: p.tags,
         duration: 0,
         rightShape: true,
         downloadUrl: p.url,
