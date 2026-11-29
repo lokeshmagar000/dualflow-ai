@@ -271,6 +271,9 @@ importers:
       '@fontsource/khand':
         specifier: 5.3.0
         version: 5.3.0
+      '@fontsource/league-spartan':
+        specifier: 5.2.8
+        version: 5.2.8
       '@fontsource/mukta':
         specifier: 5.3.0
         version: 5.3.0
@@ -794,6 +797,9 @@ packages:
 
   '@fontsource/khand@5.3.0':
     resolution: {integrity: sha512-XgRPIi8UxIdvugPUPTjv2tQMSyqAvsZS5dnpvugLAMwnxIrbFM+4uSjpg6psTlTsN5AigUAnoX1Xum0o2OtA5w==}
+
+  '@fontsource/league-spartan@5.2.8':
+    resolution: {integrity: sha512-83zacDd4BcvLwQ5JLjMg9s81MybTGKLsQJTihXSy4iQZEhMOofIvfhpe6udE7xk4l29NaQCK59DAzv1HfdIbLw==}
 
   '@fontsource/mukta@5.3.0':
     resolution: {integrity: sha512-BIM9rx9SmHOcVR8cmOba9LnaFwhfiaFcclwgKV9rH4DIdCmD/tBBhtY02GGukuayxSbqfZ6pXzSO88IigTewDw==}
@@ -3317,6 +3323,8 @@ snapshots:
   '@fontsource/baloo-2@5.3.0': {}
 
   '@fontsource/khand@5.3.0': {}
+
+  '@fontsource/league-spartan@5.2.8': {}
 
   '@fontsource/mukta@5.3.0': {}
 

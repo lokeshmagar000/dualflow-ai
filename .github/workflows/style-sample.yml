@@ -6,6 +6,12 @@
 name: Style sample
 on:
   workflow_dispatch:
+    inputs:
+      what:
+        description: "style-v2 = before/after videos; thumbnails = the 5 thumbnail styles (NE + EN, 3 sizes)"
+        type: choice
+        options: [style-v2, thumbnails]
+        default: style-v2
 permissions:
   contents: write
 concurrency: { group: style-sample, cancel-in-progress: true }
@@ -33,13 +39,17 @@ jobs:
           command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg)
           pnpm install --frozen-lockfile
           pip install -r packages/voice/python/requirements.txt
+      - name: Render the 5 thumbnail styles (English and Nepali, 3 sizes)
+        if: inputs.what == 'thumbnails'
+        run: pnpm --filter @dualflow/video exec tsx src/thumbnail.sample.ts "$GITHUB_WORKSPACE/samples/thumbnails"
       - name: Render before + after (English and Nepali)
+        if: inputs.what != 'thumbnails'
         run: pnpm --filter @dualflow/worker exec tsx src/style-v2-sample.ts "$GITHUB_WORKSPACE/samples/style-v2"
       - name: Save the videos to the branch
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
-          git add samples/style-v2
-          git commit -m "Style V2 sample videos" || exit 0
+          git add samples/
+          git commit -m "Style sample (${{ inputs.what }})" || exit 0
           git pull --rebase origin "$GITHUB_REF_NAME"
           git push origin "HEAD:$GITHUB_REF_NAME"

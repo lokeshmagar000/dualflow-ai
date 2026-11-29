@@ -10,3 +10,4 @@ export * from "./v2types";
 export * as sfx from "./sfx";
 export { prepareV2, normaliseLoudness, splitLongShots, cardKind, timeNewsCards, nameSpokenAt, clipProps, pickClipWindows, keepClearOf, CHAPTER_MS, type V2Text, type NewsCardInput } from "./v2build";
 export { fetchFlag, findCommonsPhoto, pickCommonsPhoto, pickWikipediaPhoto, nameMatches, findNewsPhoto, pickNewsPhotos, type CommonsPhoto, type NewsPhotoPick } from "./newsmedia";
+export { pickThumbnailStyle, splitHeadline, isQuestion, THUMBNAIL_STYLES, type ThumbnailStyle } from "./thumbstyle";

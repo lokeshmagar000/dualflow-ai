@@ -15,6 +15,8 @@ import "@fontsource/baloo-2/800.css";
 // Thumbnail headlines: Anton (English) and Khand (Nepali), tall bold fonts popular on YouTube thumbnails.
 import "@fontsource/anton/400.css";
 import "@fontsource/khand/700.css";
+// Thumbnail labels (series ribbon): League Spartan, the second font next to Anton.
+import "@fontsource/league-spartan/800.css";
 import { FPS, sizeFor, storyFrames, storyStartFrame, thumbnailSizeFor, type ThumbnailProps, type VideoProps } from "../types";
 import { Video } from "./Video";
 import { Thumbnail } from "./Thumbnail";
