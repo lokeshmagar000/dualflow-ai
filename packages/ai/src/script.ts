@@ -68,6 +68,10 @@ export const ScriptSchema = z.object({
     .default([])
     .describe("0-3 animated cards for striking numbers, years, dates or times that the narration says (at most one per scene)"),
   followText: z.string().default("").describe("Short follow message, target language, e.g. 'Follow for Part 2'"),
+  commentQuestion: z
+    .string()
+    .default("")
+    .describe("ONE easy question for viewers to answer in the comments, target language, answerable in 1-3 words and about this topic, e.g. 'Did you know this?' or 'Which district are you from?'"),
   newsCards: z
     .array(
       z.object({
@@ -136,7 +140,7 @@ const LONG_SCRIPT_RULES = `- Scene 1 is the hook: one curious sentence under 12 
   Never start a chapter with "also", "and", "secondly" or "as we said": a viewer may start watching there.
 - The LAST scene of each chapter closes its idea.
 - The "open_loop" scene promises something that comes later. The "payoff" scene gives the biggest surprise.
-- The last scenes: a one-line summary, then ONE neutral question for the comments, then "subscribe for more".
+- The last scenes: a one-line summary, then ONE neutral question for the comments (the same as commentQuestion), then "subscribe for more".
 - Talk like a calm, friendly news explainer: clear, warm, no shouting, no filler. Each fact only once.
 - chapterTitles: one short title per chapter (same order as the chapters list), in the target language.`;
 
@@ -145,8 +149,10 @@ const CLASSIC_SCRIPT_RULES = `- Scene 1 is a strong hook (surprise or question).
 - Each fact only once. The last scene is a short call to action (follow for more).`;
 
 /** Style V2: hook on the first word, an open loop, the best fact near the end, and a loop line. */
-const V2_SCRIPT_RULES = `- Scene 1 is the hook: one sentence under 10 words, spoken from the very first second.
-  It opens a question the video answers later. No greeting, no "welcome", no "in this video", no "did you know".
+const V2_SCRIPT_RULES = `- Scene 1 is the hook: one sentence under 8 words, so it is spoken within the FIRST 2 SECONDS.
+  Lead with the most surprising fact or a bold true claim (e.g. "Nepal's flag breaks a world rule."),
+  so viewers stop scrolling. It opens a question the video answers later.
+  No greeting, no "namaste", no "welcome", no "in this video", no "did you know", no topic introduction.
 - The "open_loop" scene promises more ("But that's not even the strangest part.").
 - The "payoff" scene gives the biggest surprise.
 - The last ("loop_back") scene leads straight back into the hook, so the video loops when it replays.
@@ -224,6 +230,7 @@ On-screen text (target language):
 - cards: for each striking number, year, date or time in the narration (${long ? "4-8" : "0-3"} in total), an animated card
   on that scene: kind "number" (counts up), "year" (digits roll), "date" (calendar flips), "time" (clock turns).
 - followText: ${long ? 'a short "Subscribe for more" message.' : 'a short "Follow for Part 2" message.'}
+- commentQuestion: one easy question about this topic for the pinned comment (answerable in 1-3 words).
 ${input.politics ? NEWS_CARD_RULES(input) : "- newsCards and people: leave empty."}
 
 Summary:
@@ -251,7 +258,7 @@ export function scriptText(script: Pick<Script, "title" | "description" | "scene
  */
 const LANGUAGE_REMINDER: Record<Language, string> = {
   ne: `LANGUAGE (most important): write the narration, every part's "text", title, description, thumbnailHeadline,
-hookLines, topicChip, emphasis, cards' "small" and followText in NEPALI (Devanagari script, e.g. "केराको बोट रूख होइन").
+hookLines, topicChip, emphasis, cards' "small", followText and commentQuestion in NEPALI (Devanagari script, e.g. "केराको बोट रूख होइन").
 ONLY visualQuery and mustShow are in English. An answer in English is wrong.`,
   en: `LANGUAGE: write everything in English (visualQuery and mustShow too).`,
 };

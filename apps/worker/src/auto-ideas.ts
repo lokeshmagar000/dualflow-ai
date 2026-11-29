@@ -10,6 +10,8 @@
  * Where the topic comes from:
  *   1. your own ideas on the "Ideas & auto mode" page that are not made yet (oldest first),
  *   2. otherwise the AI Content Director picks a new topic (packages/ai/src/topic.ts).
+ *      With series on (Growth plan page) it is the next numbered episode of a series,
+ *      e.g. "Nepal Fact #12" (growth-topic.ts); big days coming up are mentioned too.
  *
  * Auto mode switch (dashboard, Ideas page): when you turn it OFF, scheduled runs add nothing.
  * The "Generate now" button sets AUTO_FORCE=true: it adds one story even when Auto mode
@@ -31,8 +33,9 @@
  */
 import { prisma } from "@dualflow/db";
 import { enqueue } from "@dualflow/queue";
-import { JOB_NAMES, LANGUAGES } from "@dualflow/shared";
-import { aiProvider, currentQuotaDayStart, suggestTopic } from "@dualflow/ai";
+import { GROWTH_CATEGORY, JOB_NAMES, LANGUAGES } from "@dualflow/shared";
+import { aiProvider, currentQuotaDayStart, suggestTopic, topicNotes } from "@dualflow/ai";
+import { calendarNote, growthSettings, nextSeriesEpisode } from "./growth-topic";
 import { geminiDailyLimit } from "./budget";
 import { createPoliticsTopic, isPoliticsTurn, politicsSettings } from "./politics-topic";
 import { applyDashboardAiChoice } from "./ai-choice";
@@ -188,12 +191,21 @@ async function main() {
         select: { title: true },
       });
       const brand = await prisma.brandProfile.findUnique({ where: { workspaceId: workspace.id } });
+      const pick = await nextSeriesEpisode(workspace.id, await growthSettings(workspace.id));
       const { idea, costs } = await suggestTopic({
         recentTitles: recent.map((t) => t.title),
         niche: process.env.AUTO_TOPIC_NICHE || brand?.niche || undefined,
+        series: pick ? { name: pick.series.nameEn, episode: pick.episode, brief: pick.series.brief } : undefined,
+        extra: [calendarNote(), pick?.note].filter(Boolean).join("\n"),
       });
       topic = await prisma.topic.create({
-        data: { workspaceId: workspace.id, title: idea.title.slice(0, 200), notes: idea.notes, source: "DIRECTOR" },
+        data: {
+          workspaceId: workspace.id,
+          title: idea.title.slice(0, 200),
+          notes: topicNotes(idea),
+          source: "DIRECTOR",
+          ...(pick ? { category: GROWTH_CATEGORY, series: pick.series.id, episode: pick.episode } : {}),
+        },
       });
       if (costs.length) {
         await prisma.costEvent.createMany({ data: costs.map((c) => ({ workspaceId: workspace.id, ...c })) });
@@ -211,7 +223,12 @@ async function main() {
     });
     await prisma.topic.update({ where: { id: topic.id }, data: { status: "USED" } });
     await enqueue(JOB_NAMES.research, { storyId: story.id, run: story.run });
-    const from = topic.category === "politics" ? `Nepal Politics: ${topic.series}` : topic.source === "DIRECTOR" ? "picked by AI" : "from your ideas";
+    const from =
+      topic.category === "politics"
+        ? `Nepal Politics: ${topic.series}`
+        : topic.category === GROWTH_CATEGORY
+          ? `series ${topic.series} #${topic.episode}`
+          : topic.source === "DIRECTOR" ? "picked by AI" : "from your ideas";
     console.log(`Automatic story added: "${topic.title}" (${from})`);
   }
 }

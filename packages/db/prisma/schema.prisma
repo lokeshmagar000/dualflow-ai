@@ -183,8 +183,11 @@ model Topic {
   status      TopicStatus @default(NEW)
   // "politics" = a Nepal Politics series video (always needs your approval before upload).
   category    String?
-  // Which series, e.g. "news-explained", "pm-files" (packages/shared/src/politics.ts).
+  // "series" = a growth-plan series video ("Nepal Fact #12", packages/shared/src/growth.ts).
+  // Which series, e.g. "news-explained", "pm-files" (politics.ts) or "nepal-fact" (growth.ts).
   series      String?
+  // Growth series only: the episode number (#12). Counted when the topic is made.
+  episode     Int?
   // Real news this topic came from: [{ title, url, publisher, publishedAt }].
   sources     Json?
   // "My pictures" added on the Ideas page before the video is made: [{ key, kind, credit?, name? }].

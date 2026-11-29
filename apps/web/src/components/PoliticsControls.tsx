@@ -22,7 +22,7 @@ export function PoliticsSwitch({ enabled }: { enabled: boolean }) {
         <span className={`relative inline-flex h-5 w-10 shrink-0 rounded-full border transition-colors ${enabled ? "border-transparent bg-brand" : "border-fg3 bg-transparent"}`}>
           <span className={`absolute top-1/2 h-3.5 w-3.5 -translate-y-1/2 rounded-full transition-all ${enabled ? "left-[22px] bg-white" : "left-[3px] bg-fg3"}`} />
         </span>
-        <span className="font-semibold">{pending ? "Saving…" : enabled ? "Series is on" : "Series is off"}</span>
+        <span className="font-semibold">{pending ? "Saving…" : enabled ? "News videos are on" : "News videos are off"}</span>
       </button>
       <Status state={state} />
     </form>
@@ -36,7 +36,7 @@ export function PoliticsSeriesForm({ status }: { status: PoliticsStatus }) {
     <form action={action} className="space-y-3">
       <input type="hidden" name="seriesForm" value="1" />
       <fieldset>
-        <legend className="mb-2 text-fg3">Series to use (they take turns)</legend>
+        <legend className="mb-2 text-fg3">News topics to use (they take turns)</legend>
         <div className="grid gap-2 md:grid-cols-2">
           {status.allSeries.map((s) => (
             <label key={s.id} className="flex cursor-pointer items-start gap-3 rounded-lg border border-stroke p-3 hover:bg-subtle2">

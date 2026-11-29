@@ -315,6 +315,14 @@ export interface ReadyVariant {
   subtitles: { id: string }[];
   /** Full video: the shorts cut from it (download: /download/<id>/clip?n=<n>). */
   clips?: { n: number; title: string; durationSec: number }[];
+  /** Growth plan: when to post it (ISO time; shown in Nepal time). */
+  postAt?: string;
+  /** Growth plan: the easy comment question, and the whole pinned comment to paste. */
+  commentQuestion?: string | null;
+  pinnedComment?: string | null;
+  /** Growth series: "Nepal Fact #12" and the playlist to add it to (this language). */
+  seriesLabel?: string | null;
+  playlist?: string | null;
   /** Where this video was sent (Upload buttons or Auto upload). */
   publications?: { status: string; postUrl: string | null; error: string | null; scheduledAt: string | null; channel: { name: string; platform: string } }[];
 }
@@ -327,6 +335,8 @@ export interface ReadyStory {
   topic: { title: string; source: string };
   /** Nepal News & Politics video: series name + sources to check (null for other videos). */
   politics?: { series: string; sources: { name: string; url: string }[] } | null;
+  /** Growth series video ("Nepal Fact #12") with its badge colours (null for other videos). */
+  series?: { id: string; label: string; color: string; ink: string } | null;
   /** "My pictures": your own photos / clips for this story (they replace the robot's pictures). */
   myPictures?: MyPictureRow[];
   variants: ReadyVariant[];
@@ -347,6 +357,38 @@ export interface PoliticsStatus {
   allSeries: { id: string; nameEn: string; nameNe: string; about: string; needsNews: boolean }[];
   generateNowAvailable: boolean;
   recent: { id: string; title: string; series: string | null; createdAt: string; storyId: string | null; storyStatus: string | null }[];
+}
+
+/* ---------- Growth plan page ---------- */
+export interface GrowthSlot { time: string; label: string; who: string }
+export interface GrowthSeriesRow {
+  id: string;
+  nameEn: string;
+  nameNe: string;
+  playlistEn: string;
+  playlistNe: string;
+  color: string;
+  ink: string;
+  about: string;
+  why: string;
+  calendar?: boolean;
+  made: number;
+  nextEpisode: number;
+  lastMadeAt: string | null;
+}
+export interface GrowthStatus {
+  enabled: boolean;
+  series: string[]; // ticked series ids
+  postingTimes: Record<"ne" | "en", GrowthSlot[]>;
+  extraSlots: Record<"ne" | "en", GrowthSlot[]>;
+  longVideo: Record<"ne" | "en", { day: number; time: string; why: string }>;
+  perApp: { app: string; ne: string; en: string }[];
+  rules: { hook: string[]; loop: string[]; comment: string[]; series: string[] };
+  weeklyChecks: { what: string; where: string; good: string }[];
+  upcoming: { name: string; inDays: number; date: string }[];
+  docUrl: string;
+  allSeries: GrowthSeriesRow[];
+  recent: { id: string; title: string; series: string | null; episode: number | null; createdAt: string; storyId: string | null; storyStatus: string | null }[];
 }
 
 /* ---------- Automatic videos (Ideas page) ---------- */
