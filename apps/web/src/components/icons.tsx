@@ -42,6 +42,10 @@ export const IconPeople = (p: P) => (
 export const IconChart = (p: P) => (
   <svg {...base} {...p}><path d="M3.5 16.5h13M6 13.5V9M10 13.5V5M14 13.5v-6" /></svg>
 );
+/** Growth plan: an arrow going up. */
+export const IconGrowth = (p: P) => (
+  <svg {...base} {...p}><path d="M3 15.5 8 10.5l3 3 6-6.5M12.5 7h4.5v4.5" /></svg>
+);
 export const IconMoney = (p: P) => (
   <svg {...base} {...p}><rect x="2.5" y="5" width="15" height="10" rx="2" /><circle cx="10" cy="10" r="2" /><path d="M5.5 8v4M14.5 8v4" /></svg>
 );

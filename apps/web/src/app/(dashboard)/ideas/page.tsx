@@ -37,6 +37,15 @@ export default async function IdeasPage() {
         </Notice>
       )}
 
+      {/* Numbered series ("Nepal Fact #12") live on the Growth plan page now. */}
+      <div className="mt-6">
+        <Notice tone="info" title="Series moved to the Growth plan page"
+          action={<Link href="/growth" className="btn btn-sm">Open Growth plan</Link>}>
+          Every video the AI picks is now a numbered episode (for example <b>Nepal Fact #12</b>) with the same title style, thumbnail badge and playlist.
+          Choose the series there. The card below is only for news videos.
+        </Notice>
+      </div>
+
       {politics && <PoliticsCard status={politics} />}
 
       <div className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
@@ -192,7 +201,7 @@ function PoliticsCard({ status }: { status: PoliticsStatus }) {
         <div className="bg-surface p-4 sm:p-5">
           <p className="mb-2 text-fg3">Make a news / politics video now</p>
           <PoliticsGenerateNow status={status} />
-          <p className="mt-2 text-xs text-fg3">Works even when the series is off. Ready in about 15 to 20 minutes.</p>
+          <p className="mt-2 text-xs text-fg3">Works even when news videos are off. Ready in about 15 to 20 minutes.</p>
         </div>
         <div className="bg-surface p-4 sm:p-5">
           <p className="mb-2 text-fg3">Recent news &amp; politics videos</p>

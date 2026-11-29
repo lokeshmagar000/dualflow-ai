@@ -45,6 +45,10 @@ export type V2Text = {
   people?: { order: number; person: string; name: string; role: string }[];
   /** FULL VIDEO: one title per chapter (same order as the research chapters), in this language. */
   chapterTitles?: string[];
+  /** Growth plan: the easy question for the pinned comment. */
+  commentQuestion?: string;
+  /** Growth series episode: label "Nepal Fact #12", the playlist name and the badge colours. */
+  series?: { id: string; episode: number; label: string; playlist: string; color: string; ink: string } | null;
 };
 
 /** A news graphic before it is timed: `order` = its spoken line; `say` = (photos) the name to wait for. */

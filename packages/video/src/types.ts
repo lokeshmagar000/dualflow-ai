@@ -113,6 +113,8 @@ export type ThumbnailProps = {
   /** Small red label after the name ("नेपाली" for the Nepali channel). */
   brandTag?: string;
   accent: string;
+  /** Growth series: a coloured badge like "NEPAL FACT #12", the same on every episode. */
+  series?: { label: string; color: string; ink: string } | null;
 };
 
 export const FPS = 30;

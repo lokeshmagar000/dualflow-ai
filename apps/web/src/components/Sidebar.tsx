@@ -8,7 +8,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   IconChart, IconClock, IconDismiss, IconDownload, IconHome, IconImages, IconMenu, IconMoney,
-  IconPeople, IconSettings, IconSignOut, IconSparkle, IconUpload, IconVideo,
+  IconPeople, IconSettings, IconSignOut, IconSparkle, IconGrowth, IconUpload, IconVideo,
 } from "./icons";
 import { ThemeSwitch } from "./ThemeSwitch";
 
@@ -19,6 +19,7 @@ const GROUPS: { title?: string; items: Item[] }[] = [
     title: "Make videos",
     items: [
       { href: "/ideas", label: "Ideas & auto mode", icon: IconSparkle },
+      { href: "/growth", label: "Growth plan", icon: IconGrowth },
       { href: "/content", label: "All videos", icon: IconVideo },
       { href: "/library", label: "Media library", icon: IconImages },
     ],

@@ -85,7 +85,7 @@ export function Thumbnail(props: ThumbnailProps) {
 
   // Where the headline goes.
   const box = wide
-    ? { left: 52 * u, top: 130 * u, width: 720 * u, height: 540 * u }
+    ? { left: 52 * u, top: 130 * u, width: 720 * u, height: (props.series ? 460 : 540) * u } // leave room for the series badge
     : { left: 60 * u, top: height * 0.5, width: 960 * u, height: height * 0.43 };
   const size = headlineSize(pieces, box, (wide ? 150 : 210) * u, props.language);
 
@@ -172,9 +172,42 @@ export function Thumbnail(props: ThumbnailProps) {
       <div style={{ position: "absolute", ...(wide ? { left: 730 * u, top: 110 * u } : { right: 70 * u, top: box.top - 70 * u }) }}>
         <SparkIcon size={(wide ? 60 : 90) * u} color={theme.spark} />
       </div>
-      <div style={{ position: "absolute", ...(wide ? { left: 36 * u, top: 650 * u } : { left: 70 * u, top: height - 150 * u }) }}>
-        <SparkIcon size={(wide ? 36 : 54) * u} color={LOGO.crimson} />
-      </div>
+      {!(wide && props.series) && (
+        <div style={{ position: "absolute", ...(wide ? { left: 36 * u, top: 650 * u } : { left: 70 * u, top: height - 150 * u }) }}>
+          <SparkIcon size={(wide ? 36 : 54) * u} color={LOGO.crimson} />
+        </div>
+      )}
+
+      {/* Growth series: the same coloured badge on every episode ("NEPAL FACT #12"). */}
+      {props.series && (
+        <div
+          style={{
+            position: "absolute",
+            ...(wide ? { left: 52 * u, bottom: 46 * u } : { left: 0, right: 0, top: box.top - 120 * u, display: "flex", justifyContent: "center" }),
+          }}
+        >
+          <span
+            style={{
+              display: "inline-block",
+              background: props.series.color,
+              color: props.series.ink,
+              fontFamily: BRAND_FONT,
+              fontWeight: 800,
+              fontSize: (wide ? 40 : 58) * u,
+              lineHeight: 1.25,
+              padding: `${(wide ? 6 : 10) * u}px ${(wide ? 22 : 32) * u}px ${(wide ? 2 : 4) * u}px`,
+              borderRadius: 999,
+              textTransform: ne ? undefined : "uppercase",
+              letterSpacing: ne ? 0 : 1.5 * u,
+              border: `${(wide ? 4 : 5) * u}px solid white`,
+              boxShadow: `0 ${8 * u}px ${20 * u}px rgba(0,0,0,0.5)`,
+              transform: "rotate(-2deg)",
+            }}
+          >
+            {props.series.label}
+          </span>
+        </div>
+      )}
 
       {/* Coloured frame: gold for English, red for Nepali. */}
       <AbsoluteFill style={{ boxShadow: `inset 0 0 0 ${(wide ? 10 : 14) * u}px ${theme.frame}` }} />

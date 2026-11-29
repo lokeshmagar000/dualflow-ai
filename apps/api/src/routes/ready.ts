@@ -14,6 +14,7 @@ import type { FastifyInstance } from "fastify";
 import archiver from "archiver";
 import { prisma, type Prisma } from "@dualflow/db";
 import { contentTypeFor, downloadUrlFor, fileExists, fileSize, readFile, readStream, storageDriver, storageLabel, storageProblem } from "@dualflow/storage";
+import { GROWTH_CATEGORY, growthSeries, pinnedComment, postAtFor, seriesLabel, seriesPlaylist, slotOfDay, type Language } from "@dualflow/shared";
 import { POLITICS_CATEGORY, politicsSeries, sourceName, THUMBNAIL_SIZE_NAMES, thumbnailKeyFor, type ThumbnailSizeName } from "@dualflow/shared";
 import { getDefaultWorkspace } from "../workspace";
 
@@ -71,9 +72,11 @@ export function clipsOf(value: unknown): Clip[] {
 }
 
 /** The text file put next to each video in the zip: title, description and hashtags, ready to paste. */
-export function uploadText(v: { title: string | null; description: string | null; hashtags: string[] }): string {
+export function uploadText(v: { title: string | null; description: string | null; hashtags: string[]; comment?: string | null }): string {
   const tags = v.hashtags.map((h) => `#${h.replace(/^#/, "")}`).join(" ");
-  return [`TITLE:\n${v.title ?? ""}`, `DESCRIPTION:\n${v.description ?? ""}`, `HASHTAGS:\n${tags}`].join("\n\n") + "\n";
+  const parts = [`TITLE:\n${v.title ?? ""}`, `DESCRIPTION:\n${v.description ?? ""}`, `HASHTAGS:\n${tags}`];
+  if (v.comment) parts.push(`PINNED COMMENT (post it, then pin it):\n${v.comment}`);
+  return parts.join("\n\n") + "\n";
 }
 
 export async function readyRoutes(app: FastifyInstance) {
@@ -93,7 +96,7 @@ export async function readyRoutes(app: FastifyInstance) {
           status: true,
           format: true,
           createdAt: true,
-          topic: { select: { title: true, source: true, category: true, series: true, sources: true } },
+          topic: { select: { title: true, source: true, category: true, series: true, episode: true, sources: true } },
           research: true, // only read for politics videos (their sources)
           myPictures: true,
           variants: {
@@ -108,6 +111,7 @@ export async function readyRoutes(app: FastifyInstance) {
               outputKey: true,
               manualUploadedAt: true,
               clips: true,
+              style: true, // the comment question (growth plan)
               thumbnails: { select: { storageKey: true, sizes: true }, orderBy: { createdAt: "desc" }, take: 1 },
               subtitles: { select: { id: true }, take: 1 },
               // Where this video was sent with the Upload buttons (or by Auto upload).
@@ -123,6 +127,22 @@ export async function readyRoutes(app: FastifyInstance) {
       prisma.variant.count({ where: { ...variantFilterFor(show), outputKey: { not: null }, story: storyFilterFor(ws.id, show) } }),
     ]);
 
+    // "Post at": the day's 1st short goes in the morning slot, the 2nd in the evening slot.
+    // Look at every short made on the days of this page, so the order is right across tabs and pages.
+    const times = stories.map((x) => x.createdAt.getTime());
+    const sameDays = times.length
+      ? await prisma.story.findMany({
+          where: {
+            workspaceId: ws.id,
+            format: "SHORT",
+            topic: { source: { not: "UPLOAD" } },
+            createdAt: { gte: new Date(Math.min(...times) - 86_400_000), lte: new Date(Math.max(...times) + 86_400_000) },
+          },
+          select: { createdAt: true },
+        })
+      : [];
+    const dayList = sameDays.map((x) => x.createdAt);
+
     // Give the browser a direct R2 address for each small preview picture. Before, every
     // picture went browser -> dashboard -> API -> R2, which made the page slow to fill.
     // (Making the address is quick: it is signed here, without asking R2.)
@@ -134,9 +154,12 @@ export async function readyRoutes(app: FastifyInstance) {
         myPictures: await myPictureRows(myPictures),
         // Nepal News & Politics: the series and the sources to check before you approve it.
         politics: politicsInfo(topic, sources, research),
+        // Growth series: "Nepal Fact #12" and the playlist to put it in.
+        series: seriesInfo(topic),
         variants: await Promise.all(
-          s.variants.map(async ({ thumbnails, clips, ...v }) => ({
+          s.variants.map(async ({ thumbnails, clips, style, ...v }) => ({
             ...v,
+            ...growthFor({ language: v.language as Language, format: s.format, createdAt: s.createdAt, topic, style, slot: slotOfDay(s.createdAt, dayList) }),
             // Full video: its shorts (title and length only; the download asks for the file).
             clips: clipsOf(clips).map((c, i) => ({ n: i + 1, title: c.title, durationSec: c.durationSec })),
             thumbnails: thumbnails.map(() => ({ id: "latest" })),
@@ -177,7 +200,8 @@ export async function readyRoutes(app: FastifyInstance) {
         clips: true,
         thumbnails: { select: { storageKey: true, sizes: true }, orderBy: { createdAt: "desc" }, take: 1 },
         subtitles: { select: { storageKey: true }, orderBy: { createdAt: "desc" }, take: 1 },
-        story: { select: { createdAt: true, topic: { select: { title: true } }, variants: { select: { language: true, title: true } } } },
+        style: true,
+        story: { select: { createdAt: true, format: true, topic: { select: { title: true, category: true, series: true, episode: true } }, variants: { select: { language: true, title: true } } } },
       },
       orderBy: [{ story: { createdAt: "desc" } }, { language: "desc" }],
       take: ZIP_MAX_VIDEOS,
@@ -219,7 +243,8 @@ export async function readyRoutes(app: FastifyInstance) {
           for (const [i, c] of clipsOf(v.clips).entries()) {
             await addAndWait(zip, await readStream(c.key).catch(() => null), `${folder}/Shorts/${downloadName({ ...base, kind: "clip", n: i + 1 })}`);
           }
-          zip.append(uploadText(v), { name: `${folder}/${videoName.replace(/\.mp4$/, "")}-text.txt` });
+          const comment = growthFor({ language: v.language as Language, format: v.story.format, createdAt: v.story.createdAt, topic: v.story.topic, style: v.style, slot: 0 }).pinnedComment;
+          zip.append(uploadText({ ...v, comment }), { name: `${folder}/${videoName.replace(/\.mp4$/, "")}-text.txt` });
         }
         await zip.finalize();
       } catch (err) {
@@ -346,4 +371,35 @@ function politicsInfo(topic: { category: string | null; series: string | null },
   for (const x of r.sources ?? []) add(x.url, sourceName(x.url, x.title));
   const series = politicsSeries(topic.series);
   return { series: series?.nameEn ?? "Nepal News & Politics", sources: list };
+}
+
+/** Growth series of a topic, for the story header (English names). */
+function seriesInfo(topic: { category: string | null; series: string | null; episode: number | null }) {
+  const series = topic.category === GROWTH_CATEGORY && topic.episode ? growthSeries(topic.series) : undefined;
+  if (!series) return null;
+  return { id: series.id, label: seriesLabel(series, "en", topic.episode!), color: series.color, ink: series.ink };
+}
+
+/**
+ * Growth plan extras of one video: when to post it (Nepal time), and the pinned comment
+ * (comment question + series playlist). Full videos also get the comment for their shorts.
+ */
+export function growthFor(opts: {
+  language: Language;
+  format: "SHORT" | "LONG";
+  createdAt: Date;
+  topic: { category: string | null; series: string | null; episode: number | null };
+  style: unknown;
+  slot: number;
+}) {
+  const question = typeof (opts.style as { commentQuestion?: unknown } | null)?.commentQuestion === "string" ? (opts.style as { commentQuestion: string }).commentQuestion : "";
+  const series = opts.topic.category === GROWTH_CATEGORY && opts.topic.episode ? growthSeries(opts.topic.series) : undefined;
+  const seriesText = series ? { label: seriesLabel(series, opts.language, opts.topic.episode!), playlist: seriesPlaylist(series, opts.language) } : null;
+  return {
+    postAt: postAtFor({ language: opts.language, format: opts.format, createdAt: opts.createdAt, slot: opts.slot }).toISOString(),
+    commentQuestion: question || null,
+    pinnedComment: pinnedComment({ language: opts.language, question, series: seriesText }) || null,
+    playlist: seriesText?.playlist ?? null,
+    seriesLabel: seriesText?.label ?? null,
+  };
 }

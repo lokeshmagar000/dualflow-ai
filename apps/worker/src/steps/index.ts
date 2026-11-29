@@ -11,6 +11,7 @@
  */
 import { prisma, Prisma } from "@dualflow/db";
 import { findHashtags, researchTopic, writeScript, type Research, type TopicSource } from "@dualflow/ai";
+import { GROWTH_CATEGORY, growthSeries, seriesFollowText, seriesLabel, seriesPlaylist, seriesTitle } from "@dualflow/shared";
 import { BRAND_COLORS, brandFor, politicsSeries, POLITICS_CATEGORY, sourceLine, JOB_NAMES, THUMBNAIL_SIZE_NAMES, thumbnailKeyFor, videoStyle, type JobName, type Language, type PipelineJobData } from "@dualflow/shared";
 import { AIQuotaError, nextQuotaReset } from "@dualflow/ai";
 import {
@@ -163,6 +164,14 @@ const script: Step = async (data) => {
   });
   await recordCosts(story.workspaceId, story.id, tags.costs);
 
+  // Growth series ("Nepal Fact #12"): same title style, a "Follow for #13" pill, playlist line.
+  const ep = seriesEpisodeOf(story.topic, variant.language as Language);
+  if (ep) {
+    script.title = seriesTitle(script.title || story.topic.title, ep.label);
+    if (story.format === "SHORT") script.followText = ep.follow;
+    script.description = `${script.description.trim()}\n\n${variant.language === "ne" ? `📺 सबै भाग: ${ep.playlist}` : `📺 All episodes: ${ep.playlist}`}`;
+  }
+
   // Replace the scenes (safe to run twice) and save title, description, hashtags.
   await prisma.$transaction([
     prisma.scene.deleteMany({ where: { variantId: variant.id } }),
@@ -196,6 +205,8 @@ const script: Step = async (data) => {
           newsCards: script.newsCards,
           people: script.people,
           chapterTitles: script.chapterTitles,
+          commentQuestion: script.commentQuestion,
+          series: ep ? { id: ep.id, episode: ep.episode, label: ep.label, playlist: ep.playlist, color: ep.color, ink: ep.ink } : null,
         } satisfies V2Text as unknown as Prisma.InputJsonValue,
       },
     }),
@@ -543,6 +554,8 @@ const render: Step = async (data) => {
     const firstClip = media.find((m) => m) ?? null;
     const clipFrame: Media | null = firstClip ? { ...toMedia(firstClip)!, atSec: 1.5 } : null;
     const mainSize = mainThumbnailSize(format);
+    const thumbEp = seriesEpisodeOf(story.topic, language);
+    const thumbSeries = thumbEp ? { label: thumbEp.label, color: thumbEp.color, ink: thumbEp.ink } : null;
     const thumbFiles: Record<string, string> = {};
     for (const size of THUMBNAIL_SIZE_NAMES) {
       const photo = size === "youtube" ? (widePhoto ?? tallPhoto) : (tallPhoto ?? widePhoto);
@@ -557,6 +570,8 @@ const render: Step = async (data) => {
           brand,
           brandTag: brandInfo.tag, // always a string: "" = no label (see Root.tsx)
           accent,
+          // Growth series: the same coloured "NEPAL FACT #12" badge on every episode.
+          ...(thumbSeries ? { series: thumbSeries } : {}),
         },
         file,
       );
@@ -672,10 +687,14 @@ export const steps: Record<JobName, Step> = { research, script, voice, thumbnail
  * "Source: ..." line, from the news the topic came from and the research's sources.
  */
 function politicsOnScreen(
-  story: { research: Prisma.JsonValue; topic: { category: string | null; series: string | null; sources: Prisma.JsonValue } },
+  story: { research: Prisma.JsonValue; topic: { category: string | null; series: string | null; episode?: number | null; sources: Prisma.JsonValue } },
   language: Language,
 ): { source?: string; seriesChip?: string } {
-  if (story.topic.category !== POLITICS_CATEGORY) return {};
+  if (story.topic.category !== POLITICS_CATEGORY) {
+    // Growth series: "Nepal Fact #12" as the small series pill in the video.
+    const ep = seriesEpisodeOf(story.topic, language);
+    return ep ? { seriesChip: ep.label } : {};
+  }
   const saved = (story.research ?? {}) as { facts?: { sourceUrl?: string }[]; sources?: { url: string; title: string }[] };
   const news = (story.topic.sources as TopicSource[] | null) ?? [];
   const line = sourceLine(language, [
@@ -749,5 +768,24 @@ async function prepareNews(
     label: series ? (language === "ne" ? series.nameNe : series.nameEn).toUpperCase() : language === "ne" ? "समाचार" : "NEWS",
     date: newsDate(when, language),
     cards,
+  };
+}
+
+/**
+ * Growth series episode of a topic ("Nepal Fact #12"), in one language, or null.
+ * Used for the title, the follow pill, the series pill in the video and the thumbnail badge.
+ */
+export function seriesEpisodeOf(topic: { category: string | null; series: string | null; episode?: number | null }, language: Language) {
+  if (topic.category !== GROWTH_CATEGORY || !topic.episode) return null;
+  const series = growthSeries(topic.series);
+  if (!series) return null;
+  return {
+    id: series.id,
+    episode: topic.episode,
+    label: seriesLabel(series, language, topic.episode),
+    playlist: seriesPlaylist(series, language),
+    follow: seriesFollowText(series, language, topic.episode),
+    color: series.color,
+    ink: series.ink,
   };
 }

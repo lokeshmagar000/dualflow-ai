@@ -9,6 +9,8 @@ import { IconCheck, IconChevronLeft, IconChevronRight, IconDownload, IconUpload 
 import { setUploaded, uploadAll, uploadVideo } from "./actions";
 import { TikTokUploadButton } from "@/components/TikTokUploadButton";
 import { MyPictures } from "@/components/MyPictures";
+import { ShortsPinnedComment } from "@/components/GrowthControls";
+import { LONG_LINK_PLACEHOLDER, pinnedComment } from "@dualflow/shared";
 
 /**
  * Ready to upload: every finished video, Nepali and English side by side.
@@ -123,6 +125,7 @@ export default async function ReadyPage({ searchParams }: { searchParams: Promis
                 <Link href={`/content/${s.id}`} className="font-semibold hover:text-brand-fg">{s.topic?.title ?? "Untitled"}</Link>
                 <p className="text-xs text-fg3">
                   {s.politics && <span className="mr-1.5 rounded bg-[#C8102E] px-1.5 py-0.5 font-semibold text-white">{s.politics.series}</span>}
+                  {s.series && <span className="mr-1.5 rounded px-1.5 py-0.5 font-semibold uppercase" style={{ background: s.series.color, color: s.series.ink }}>{s.series.label}</span>}
                   {s.format === "LONG" && <span className="mr-1.5 rounded bg-brand px-1.5 py-0.5 font-semibold text-white">Full video</span>}
                   Made {nepalTime(s.createdAt)}, {s.politics ? "Nepal News & Politics" : s.topic?.source === "DIRECTOR" ? "topic picked by AI" : "your idea"}
                 </p>
@@ -204,7 +207,14 @@ function VideoCard({ v, canUpload, tiktok, wide = false }: { v: ReadyVariant; ca
     <div className={`p-4 sm:p-5 ${v.manualUploadedAt ? "bg-ok-tint" : "bg-surface"}`}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <LangBadge lang={v.language} long />
-        <span className="text-xs text-fg3">For your {langName} channels</span>
+        {v.postAt && !v.manualUploadedAt ? (
+          // Growth plan: the best time for this channel (Nepal time).
+          <Link href="/growth" className="badge bg-brand-tint text-brand-fg" title="Best time for your channel, from the Growth plan">
+            Post at {postAtText(v.postAt)}
+          </Link>
+        ) : (
+          <span className="text-xs text-fg3">For your {langName} channels</span>
+        )}
       </div>
 
       <div className="flex flex-col gap-4 sm:flex-row">
@@ -258,6 +268,16 @@ function VideoCard({ v, canUpload, tiktok, wide = false }: { v: ReadyVariant; ca
               <CopyButton text={fullText} label="Copy both" />
             </div>
           )}
+          {v.pinnedComment && (
+            <div className="rounded-md border border-stroke p-3">
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-fg3">Pinned comment (post it, then pin it)</span>
+                <CopyButton text={v.pinnedComment} />
+              </div>
+              <p lang={v.language} className="whitespace-pre-line break-words text-sm text-fg2">{v.pinnedComment}</p>
+              {v.playlist && <p className="mt-2 text-xs text-fg3">Add it to the playlist <b lang={v.language}>{v.playlist}</b>.</p>}
+            </div>
+          )}
           {v.durationSec != null && (
             <p className="text-xs text-fg3">
               {wide ? `${Math.floor(v.durationSec / 60)} min ${Math.round(v.durationSec % 60)} s, wide 16:9 (normal YouTube video)` : `${Math.round(v.durationSec)} seconds, vertical 9:16`}
@@ -308,6 +328,16 @@ function Shorts({ v, langName }: { v: ReadyVariant; langName: string }) {
       <p className="mb-2 text-xs font-semibold text-fg3">
         {v.clips!.length} {langName} shorts cut from this video (for Shorts, Reels and TikTok). Same voice and pictures, no extra AI cost.
       </p>
+      <div className="mb-3 rounded-md bg-surface p-3">
+        <p className="mb-1 text-xs font-semibold text-fg3">
+          Pinned comment for each short. On YouTube also set <b>Related video</b> to the full video, so viewers can jump to it.
+        </p>
+        <ShortsPinnedComment
+          lang={v.language}
+          placeholder={LONG_LINK_PLACEHOLDER[v.language]}
+          template={pinnedComment({ language: v.language, question: v.commentQuestion, forShortOfLong: true, series: v.seriesLabel && v.playlist ? { label: v.seriesLabel, playlist: v.playlist } : null })}
+        />
+      </div>
       <ul className="flex flex-wrap gap-3">
         {v.clips!.map((c) => (
           <li key={c.n} className="w-28">
@@ -396,4 +426,12 @@ function SentTo({ pubs }: { pubs: NonNullable<ReadyVariant["publications"]> }) {
       </ul>
     </div>
   );
+}
+
+/** "Post at" time in Nepal time, e.g. "8:00 PM, Sun 30 Nov". */
+function postAtText(iso: string): string {
+  const d = new Date(iso);
+  const time = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Kathmandu", hour: "numeric", minute: "2-digit" }).format(d);
+  const day = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kathmandu", weekday: "short", day: "numeric", month: "short" }).format(d);
+  return `${time}, ${day}`;
 }
