@@ -330,34 +330,82 @@ export async function findPhoto(
   dir: string,
   name: string,
   used: Set<number>,
+  /**
+   * Thumbnail picture check (2026-11-29): the photo must clearly show `mustShow` for a video about `topic`.
+   * Wrong subjects, cut-outs on plain backgrounds and fake faces of real people fail.
+   * Left out (or the check is off): the first photo is used, like before.
+   */
+  check?: { mustShow: string; topic: string },
 ): Promise<FoundMedia | null> {
   const provider = stockProvider();
   if (!provider || !query.trim()) return null;
   try {
+    let list: { id: number; url: string; preview: string; page: string; tags: string }[];
     if (provider === "pixabay") {
       const key = encodeURIComponent(process.env.PIXABAY_API_KEY!);
       const q = encodeURIComponent(query.trim().slice(0, 100));
       const { hits } = await pixabay<{ hits: PixabayImage[] }>(
         `https://pixabay.com/api/?key=${key}&q=${q}&image_type=photo&orientation=${tall ? "vertical" : "horizontal"}&order=popular&min_width=1080&safesearch=true&per_page=20`,
       );
-      const image = (hits ?? []).find((i) => !used.has(i.id));
-      if (!image) return null;
-      const file = `${name}.jpg`;
-      await download(image.largeImageURL, path.join(dir, file));
-      used.add(image.id);
-      return { file, kind: "image", sourceUrl: image.pageURL, provider: "pixabay", id: image.id };
+      list = (hits ?? []).map((i) => ({
+        id: i.id,
+        url: i.largeImageURL,
+        preview: i.webformatURL ?? i.previewURL ?? i.largeImageURL,
+        page: i.pageURL,
+        tags: i.tags ?? "",
+      }));
+    } else {
+      const orientation = tall ? "portrait" : "landscape";
+      const { photos } = await pexels<{ photos: PexelsPhoto[] }>(
+        `https://api.pexels.com/v1/search?query=${encodeURIComponent(query.trim())}&orientation=${orientation}&per_page=10`,
+        process.env.PEXELS_API_KEY!,
+      );
+      list = (photos ?? []).map((p) => ({
+        id: p.id,
+        url: p.src[orientation] ?? p.src.large2x ?? p.src.original!,
+        preview: p.src.medium ?? p.src.small ?? p.src[orientation]!,
+        page: p.url,
+        tags: `${p.alt ?? ""} ${p.url}`,
+      }));
     }
-    const orientation = tall ? "portrait" : "landscape";
-    const { photos } = await pexels<{ photos: PexelsPhoto[] }>(
-      `https://api.pexels.com/v1/search?query=${encodeURIComponent(query.trim())}&orientation=${orientation}&per_page=10`,
-      process.env.PEXELS_API_KEY!,
-    );
-    const photo = (photos ?? []).find((p) => !used.has(p.id));
+    list = list.filter((p) => !used.has(p.id));
+    // Tags first: a photo tagged "german flag" is never a "nepal flag", whatever the checker says
+    // (2026-11-29 sample: the light Gemini model passed a German flag). Keep the photos whose tags
+    // mention at least half of the search words, best match first (when there are any).
+    const matched = list
+      .map((p, i) => ({ p, i, m: tagMatch(query, p.tags) }))
+      .sort((a, b) => b.m - a.m || a.i - b.i);
+    if (matched.some((x) => x.m >= 0.5)) list = matched.filter((x) => x.m >= 0.5).map((x) => x.p);
+    if (check && visionCheckOn() && list.length) {
+      // A thumbnail is seen tiny on a phone: the subject must be big, not a small detail in a busy scene.
+      const mustShow = `${check.mustShow}, as the BIG main subject that fills most of the picture (FAIL it when it is only a small detail in a busy scene)`;
+      const candidates: Candidate[] = list.slice(0, CHECK_BATCH).map((p) => ({
+        id: p.id,
+        provider,
+        kind: "image",
+        tags: p.tags,
+        duration: 0,
+        rightShape: true,
+        downloadUrl: p.url,
+        sourceUrl: p.page,
+        preview: p.preview,
+      }));
+      try {
+        const passed = await checkPictures(candidates, mustShow, check.topic);
+        const ids = new Set(passed.map((c) => c.id));
+        // Best first, as the checker ranked them.
+        list = passed.map((c) => list.find((p) => p.id === c.id)!).filter((p) => p && ids.has(p.id));
+        if (!list.length) console.warn(`Thumbnail: no photo for "${query}" passed the picture check.`);
+      } catch (err) {
+        console.warn(`Thumbnail: picture check unavailable (${(err as Error).message}); using the best-ranked photo.`);
+      }
+    }
+    const photo = list[0];
     if (!photo) return null;
     const file = `${name}.jpg`;
-    await download(photo.src[orientation] ?? photo.src.large2x ?? photo.src.original!, path.join(dir, file));
+    await download(photo.url, path.join(dir, file));
     used.add(photo.id);
-    return { file, kind: "image", sourceUrl: photo.url, provider: "pexels", id: photo.id };
+    return { file, kind: "image", sourceUrl: photo.page, provider, id: photo.id };
   } catch (err) {
     console.warn(`${provider}: no thumbnail photo for "${query}" (${(err as Error).message}).`);
     return null;
@@ -450,6 +498,8 @@ Be STRICT. Say a picture passes ONLY if a viewer would instantly see that exact 
 - FAIL any "cut-out" picture: an object alone on a plain or single-colour background (white, black,
   green screen, blue screen, grey, any flat colour or simple gradient), 3D renders on a plain background,
   clip-art, icons, and slides of text. These look cheap in a video.
+- FAIL pictures with AI-made or fake-looking faces, and any picture that pretends to show a specific,
+  named real person who is not really in it.
 - Prefer real places, real people and real life with depth and movement.
 Answer with the numbers of the pictures that pass, BEST FIRST (the most lively, real, high-quality scene first).`;
   parts.push({ text: instructions });

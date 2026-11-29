@@ -33,6 +33,7 @@ import {
   prepareV2,
   splitLongShots,
   renderThumbnail,
+  pickThumbnailStyle,
   renderVideo,
   renderVideoV2,
   visionRequests,
@@ -549,14 +550,26 @@ const render: Step = async (data) => {
     const research = story.research as { thumbnailQuery?: string } | null;
     const thumbQuery = research?.thumbnailQuery || plan[0]?.visualQuery || story.topic.title;
     const photoIds = new Set<number>();
-    const tallPhoto = await findPhoto(thumbQuery, true, job.dir, "thumb-photo-tall", photoIds);
-    const widePhoto = await findPhoto(thumbQuery, false, job.dir, "thumb-photo-wide", photoIds);
+    // Picture check: the photo must really show the subject (no wrong place, no fake faces).
+    const thumbCheck = { mustShow: thumbQuery, topic: story.topic.title };
+    const tallPhoto = await findPhoto(thumbQuery, true, job.dir, "thumb-photo-tall", photoIds, thumbCheck);
+    const widePhoto = await findPhoto(thumbQuery, false, job.dir, "thumb-photo-wide", photoIds, thumbCheck);
     const firstClip = media.find((m) => m) ?? null;
     const clipFrame: Media | null = firstClip ? { ...toMedia(firstClip)!, atSec: 1.5 } : null;
     const mainSize = mainThumbnailSize(format);
     const thumbEp = seriesEpisodeOf(story.topic, language);
     const thumbSeries = thumbEp ? { label: thumbEp.label, color: thumbEp.color, ink: thumbEp.ink } : null;
     const thumbFiles: Record<string, string> = {};
+    // One of 5 styles (number / question / cinematic / close-up / Nepal map), rotated per story.
+    const thumbHeadline = variant.thumbnailHeadline || variant.title || story.topic.title;
+    const thumbStyle = pickThumbnailStyle({
+      headline: thumbHeadline,
+      seed: story.id,
+      topic: `${story.topic.title} ${thumbQuery}`,
+      hasPicture: Boolean(tallPhoto ?? widePhoto ?? clipFrame),
+      forced: process.env.THUMBNAIL_STYLE,
+    });
+    console.log(`[render] ${language} thumbnail style: ${thumbStyle}`);
     for (const size of THUMBNAIL_SIZE_NAMES) {
       const photo = size === "youtube" ? (widePhoto ?? tallPhoto) : (tallPhoto ?? widePhoto);
       const file = path.join(job.dir, size === mainSize ? "thumbnail.jpg" : `thumbnail-${size}.jpg`);
@@ -565,7 +578,8 @@ const render: Step = async (data) => {
           format,
           size,
           language,
-          headline: variant.thumbnailHeadline || variant.title || story.topic.title,
+          headline: thumbHeadline,
+          style: thumbStyle,
           media: photo ? toMedia(photo) : clipFrame,
           brand,
           brandTag: brandInfo.tag, // always a string: "" = no label (see Root.tsx)

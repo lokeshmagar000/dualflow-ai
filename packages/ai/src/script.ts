@@ -19,7 +19,11 @@ export const ScriptSchema = z.object({
   hashtags: z
     .array(z.string())
     .describe("6-10 hashtags without the # sign that people really search for this topic, most important first; Nepali videos: mix Devanagari and romanised Nepali tags"),
-  thumbnailHeadline: z.string().describe("2-5 punchy words for the thumbnail, target language"),
+  thumbnailHeadline: z
+    .string()
+    .describe(
+      "2-4 POWERFUL words for the thumbnail (5 at most), target language. NOT a sentence and NOT the title: one question OR one feeling. Put the most important word LAST (it is drawn bigger, in yellow). Patterns: a number ('3 HIDDEN SECRETS', 'सगरमाथाका ३ रहस्य'), a short question ('WHO BUILT THIS?', 'कसले बनायो?'), or a feeling ('ONLY IN NEPAL!', 'YOU DIDN'T KNOW!', 'नेपालमा मात्र!')",
+    ),
   scenes: z
     .array(
       z.object({

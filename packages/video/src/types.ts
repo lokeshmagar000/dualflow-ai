@@ -115,6 +115,8 @@ export type ThumbnailProps = {
   accent: string;
   /** Growth series: a coloured badge like "NEPAL FACT #12", the same on every episode. */
   series?: { label: string; color: string; ink: string } | null;
+  /** Which of the 5 thumbnail styles (see thumbstyle.ts). Leave out to pick from the headline. */
+  style?: import("./thumbstyle").ThumbnailStyle;
 };
 
 export const FPS = 30;
