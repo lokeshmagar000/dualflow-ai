@@ -1,0 +1,79 @@
+{
+  "score": 12,
+  "total": 12,
+  "items": [
+    {
+      "key": "hook",
+      "label": "Opening hook is short and has a picture",
+      "ok": true,
+      "note": "5 words"
+    },
+    {
+      "key": "relevance",
+      "label": "Every picture was checked against the narration",
+      "ok": true,
+      "note": "20/20 pictures passed the AI picture check"
+    },
+    {
+      "key": "repeats",
+      "label": "No picture is repeated",
+      "ok": true,
+      "note": "all different"
+    },
+    {
+      "key": "weak",
+      "label": "No empty, blurry or stuck scenes",
+      "ok": true,
+      "note": "all good"
+    },
+    {
+      "key": "spelling",
+      "label": "Subtitles have no broken characters",
+      "ok": true,
+      "note": "clean"
+    },
+    {
+      "key": "nepali",
+      "label": "Nepali text is in Devanagari",
+      "ok": true,
+      "note": "English video"
+    },
+    {
+      "key": "readable",
+      "label": "Subtitles readable on a phone",
+      "ok": true,
+      "note": "1-3 big words at a time, inside the safe area (by design)"
+    },
+    {
+      "key": "transitions",
+      "label": "Transitions follow the story (not random)",
+      "ok": true,
+      "note": "3 whip/flash of 19 cuts"
+    },
+    {
+      "key": "music",
+      "label": "Music stays under the voice",
+      "ok": true,
+      "note": "music 22%, ducked under the voice"
+    },
+    {
+      "key": "claims",
+      "label": "Every number is in the researched facts",
+      "ok": true,
+      "note": "all numbers found in the sources"
+    },
+    {
+      "key": "logo",
+      "label": "Logo is small",
+      "ok": true,
+      "note": "badge at 70% size"
+    },
+    {
+      "key": "ending",
+      "label": "Ending loops back or asks a question",
+      "ok": true,
+      "note": "loop_back"
+    }
+  ],
+  "checkedAt": "2026-11-30T12:17:06.962Z"
+}

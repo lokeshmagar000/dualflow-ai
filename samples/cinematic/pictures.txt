@@ -1,0 +1,25 @@
+1-0: image https://pixabay.com/photos/leopard-cheetah-wildlife-animal-3065479/ sharp 67% zone middle (checked)
+2-0: video https://pixabay.com/videos/id-236235/ sharp 100% zone middle (checked)
+2-1: video https://pixabay.com/videos/id-163356/ sharp 100% zone middle (checked)
+2-2: video https://pixabay.com/videos/id-236233/ sharp 100% zone middle (checked)
+3-0: image https://pixabay.com/photos/snow-leopard-cub-playing-winter-10453807/ sharp 66% zone middle (checked)
+3-1: image https://pixabay.com/photos/snow-leopard-wild-wildlife-animal-10157059/ sharp 66% zone middle (checked)
+4-0: video https://pixabay.com/videos/id-372262/ sharp 99% zone bottom (checked)
+4-1: video https://pixabay.com/videos/id-275200/ sharp 100% zone middle (checked)
+5-0: image https://pixabay.com/photos/snow-leopard-irbis-big-cat-predator-9538312/ sharp 67% zone middle (checked)
+5-1: image https://pixabay.com/photos/snow-leopard-dormant-predator-896603/ sharp 67% zone middle (checked)
+5-2: video https://pixabay.com/videos/id-352835/ sharp 75% zone middle (checked)
+6-0: image https://pixabay.com/photos/animals-cat-leopard-snow-leopard-2911620/ sharp 67% zone middle (checked)
+6-1: image https://pixabay.com/photos/snow-leopard-predator-big-cat-zoo-7478449/ sharp 67% zone middle (checked)
+7-0: image https://pixabay.com/photos/irbis-leopard-good-nature-animal-8330448/ sharp 67% zone middle (checked)
+7-1: image https://pixabay.com/photos/leopard-snow-leopard-ounce-big-cat-314635/ sharp 67% zone middle (checked)
+7-2: image https://pixabay.com/photos/snow-leopard-zoo-wild-cat-predator-7524620/ sharp 67% zone middle (checked)
+8-0: video https://pixabay.com/videos/id-294029/ sharp 100% zone top (checked)
+8-1: image https://pixabay.com/photos/amadablam-himalayas-mountain-1664805/ sharp 67% zone top (checked)
+9-0: image https://pixabay.com/photos/snow-leopard-animal-wildlife-mammal-7539057/ sharp 67% zone middle (checked)
+9-1: image https://pixabay.com/photos/snow-leopard-cat-feline-animal-677156/ sharp 67% zone middle (checked)
+[en] QC 12/12 · all good
+[en] shots: cut/push cut/panRight zoom/panLeft zoom/panRight blur/panLeft zoom/panRight whip/pull zoom/dolly cut/panLeft zoom/panRight zoom/panLeft blur/push zoom/push flash/push zoom/push zoom/push cut/pull zoom/dolly whip/push zoom/push
+8-2: image https://pixabay.com/photos/mountain-fishtail-himalaya-nepal-7858482/ sharp 67% zone middle (checked)
+[ne] QC 12/12 · all good
+[ne] shots: cut/push cut/panRight zoom/panLeft blur/panRight zoom/panLeft whip/pull zoom/dolly cut/panRight zoom/panLeft zoom/panRight blur/push zoom/push flash/push zoom/push zoom/push blur/pull zoom/dolly zoom/dolly whip/push zoom/push
