@@ -14,6 +14,7 @@ import {
   useCurrentFrame,
 } from "remotion";
 import type { Media } from "../types";
+import type { CameraMove } from "../v2types";
 import { LOGO, Logo } from "./Logo";
 
 /** Noto Sans Devanagari draws Nepali AND English letters correctly (joined letters too). */
@@ -41,10 +42,58 @@ export function useFonts() {
       document.fonts.load(`600 64px "Baloo 2"`, "सानो तथ्य, ठूलो अचम्म Small facts"),
       document.fonts.load(`400 64px "Anton"`, "EVEREST 4 MM"),
       document.fonts.load(`700 64px "Khand"`, "सगरमाथा ४ मिमि बढ्छ"),
+      // Cinematic typography: Bebas Neue + League Spartan (English), Noto Sans Devanagari Black (Nepali).
+      document.fonts.load(`400 64px "Bebas Neue"`, "EVEREST 4 MM"),
+      document.fonts.load(`800 64px "League Spartan"`, "EVEREST 4 MM"),
+      document.fonts.load(`900 64px "Noto Sans Devanagari"`, "सगरमाथा ४ मिमि बढ्छ"),
     ])
       .catch(() => undefined) // still draw, with the fallback font
       .then(() => continueRender(handle));
   }, [handle]);
+}
+
+/**
+ * CINEMATIC fonts (owner's master prompt):
+ *   headline  hook text and chapter titles: Anton (English) / Noto Sans Devanagari Black (Nepali)
+ *   caption   word-by-word subtitles: League Spartan ExtraBold (English) / Mukta ExtraBold (Nepali)
+ *   label     topic chip, cards' small text: Bebas Neue (English) / Mukta ExtraBold (Nepali)
+ */
+export const CINEMA_FONT = {
+  headline: { en: '"Anton", sans-serif', ne: '"Noto Sans Devanagari", "Mukta", sans-serif' },
+  caption: { en: '"League Spartan", "Anton", sans-serif', ne: '"Mukta", "Noto Sans Devanagari", sans-serif' },
+  label: { en: '"Bebas Neue", "Anton", sans-serif', ne: '"Mukta", "Noto Sans Devanagari", sans-serif' },
+} as const;
+/** Cinematic palette: navy, gold, white, red. */
+export const CINEMA = { navy: "#0E1A36", gold: "#FFC72C", yellow: "#FFD93D", red: "#E63946", white: "#FFFFFF" } as const;
+
+/**
+ * A documentary camera move on a picture, over the whole shot (t = 0..1, eased):
+ *   push / pull     slow push-in / pull-out
+ *   panLeft/Right   sideways tracking move
+ *   rise            slow tilt up (underwater, tall things)
+ *   dolly           2.5D: a gentle push with a small perspective turn, so a still photo feels like
+ *                   the camera moves past it (subtle parallax)
+ *   still           almost still (a tiny drift, never frozen)
+ * Photos move a bit more than clips (a clip already moves by itself).
+ */
+export function cameraTransform(move: CameraMove, t: number, photo: boolean): string {
+  const k = photo ? 1 : 0.55;
+  switch (move) {
+    case "push":
+      return `scale(${1.03 + 0.13 * k * t})`;
+    case "pull":
+      return `scale(${1.03 + 0.13 * k * (1 - t)})`;
+    case "panLeft":
+      return `scale(${1.1 + 0.02 * t}) translateX(${(3 - 6 * t) * k}%)`;
+    case "panRight":
+      return `scale(${1.1 + 0.02 * t}) translateX(${(-3 + 6 * t) * k}%)`;
+    case "rise":
+      return `scale(${1.1}) translateY(${(2.5 - 5 * t) * k}%)`;
+    case "dolly":
+      return `perspective(1600px) scale(${1.08 + 0.06 * k * t}) rotateY(${(1.6 - 3.2 * t) * k}deg) translateX(${(-1.5 + 3 * t) * k}%)`;
+    default:
+      return `scale(${1.03 + 0.02 * t})`;
+  }
 }
 
 /** Colour pairs for scenes without a picture. */
@@ -61,7 +110,21 @@ const GRADIENTS: [string, string][] = [
  * The background of one scene: a stock video, a photo (slowly zooming in),
  * or a moving colour gradient when we have no picture.
  */
-export function Background({ media, index, frames }: { media?: Media | null; index: number; frames: number }) {
+export function Background({
+  media,
+  index,
+  frames,
+  move,
+  focusPull,
+}: {
+  media?: Media | null;
+  index: number;
+  frames: number;
+  /** CINEMATIC: the planned camera move (left out = the older Ken Burns move). */
+  move?: CameraMove;
+  /** CINEMATIC: start a little out of focus and pull into focus (macro / close-up shots). */
+  focusPull?: boolean;
+}) {
   const frame = useCurrentFrame();
   // Slow, smooth camera move ("Ken Burns" effect) on photos AND clips, so nothing feels frozen.
   // Even scenes zoom in, odd scenes zoom out, and each drifts a little sideways.
@@ -74,11 +137,13 @@ export function Background({ media, index, frames }: { media?: Media | null; ind
   const drift = (index % 3 === 0 ? 1 : index % 3 === 1 ? -1 : 0) * (photo ? 4 : 2.5) * t; // percent
   const lift = photo ? (index % 2 === 0 ? -1.5 : 1.5) * t : 0; // percent, a slow tilt up or down
   const turn = photo ? (index % 2 === 0 ? 0.8 : -0.8) * t : 0; // degrees
+  const focus = focusPull ? interpolate(frame, [0, 14], [7, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: Easing.out(Easing.cubic) }) : 0;
   const fill = {
     width: "100%",
     height: "100%",
     objectFit: "cover" as const,
-    transform: `scale(${zoom}) translate(${drift}%, ${lift}%) rotate(${turn}deg)`,
+    transform: move ? cameraTransform(move, t, photo) : `scale(${zoom}) translate(${drift}%, ${lift}%) rotate(${turn}deg)`,
+    ...(focus > 0.05 ? { filter: `blur(${focus}px)` } : {}),
   };
 
   if (media?.kind === "video") {

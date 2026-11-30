@@ -13,9 +13,10 @@ import { execFile } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
-import { ding, hit, musicBed, newsBed, newsSting, pop, riser, toWav, whoosh } from "./sfx";
+import { ambienceFor } from "./cinema";
+import { ambience, ding, heartbeat, hit, impact, musicBed, newsBed, newsSting, pop, riser, toWav, whoosh } from "./sfx";
 import type { Media, VideoWord } from "./types";
-import { plain, type V2Card, type V2CardKind, type V2NewsCard, type V2Props } from "./v2types";
+import { plain, type CameraMove, type Grade, type TransitionKind, type V2Card, type V2CardKind, type V2NewsCard, type V2Props } from "./v2types";
 
 /** The on-screen text the script step saves for each video (Variant.style). */
 export type V2Text = {
@@ -70,7 +71,7 @@ export type V2Input = {
   words: VideoWord[];
   /** Spoken lines in order, with their plan purpose (hook, open_loop, payoff, loop_back...). */
   lines: { order: number; purpose: string | null; startMs: number; endMs: number }[];
-  shots: { startMs: number; endMs: number; media: Media | null }[];
+  shots: { startMs: number; endMs: number; media: Media | null; move?: CameraMove; transition?: TransitionKind; focusPull?: boolean }[];
   text: Partial<V2Text> | null;
   /** Used when the script gave no hook text (older scripts). */
   fallbackHook: string;
@@ -90,6 +91,8 @@ export type V2Input = {
   maxCards?: number;
   /** Replaces the "Follow for Part 2" pill (null = no pill). */
   follow?: { atMs: number; text: string } | null;
+  /** CINEMATIC documentary look: the video's colour grade (null / left out = Style V2 look). */
+  cinema?: { grade: Grade } | null;
 };
 
 const DEFAULT_FOLLOW = { en: "Follow for Part 2", ne: "भाग २ का लागि फलो गर्नुहोस्" };
@@ -132,15 +135,40 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
   for (let i = 0; i + 1 < cards.length; i++) cards[i]!.endMs = Math.min(cards[i]!.endMs, cards[i + 1]!.startMs - 150);
   const emphasisSet = new Set(emphasis);
 
-  const sfx: V2Props["sfx"] = [
-    isNews ? { atMs: 0, src: job.url("sting.wav"), volume: 0.5 } : { atMs: 0, src: job.url("hit.wav"), volume: 0.55 },
-    ...input.shots.slice(1).map((s) => ({ atMs: s.startMs - 120, src: job.url("whoosh.wav"), volume: 0.35 })),
-    ...words.filter((w) => emphasisSet.has(plain(w.text)) && w.startMs > 900).map((w) => ({ atMs: w.startMs, src: job.url("pop.wav"), volume: 0.3 })),
-  ];
-  for (const c of cards) sfx.push({ atMs: c.startMs, src: job.url("ding.wav"), volume: 0.3 });
-  if (payoff && payoff.startMs > 3000) {
-    sfx.push({ atMs: payoff.startMs - 1200, src: job.url("riser.wav"), volume: 0.3 });
-    sfx.push({ atMs: payoff.startMs, src: job.url("hit.wav"), volume: 0.35 });
+  const cine = input.cinema ?? null;
+  let sfx: V2Props["sfx"];
+  let cinema: V2Props["cinema"] = null;
+  if (cine) {
+    // CINEMATIC sound design: fewer, better-timed effects. A whoosh only where the picture really
+    // moves (whip, zoom, flash), a soft pop on the first few key words, a bass impact (+ heartbeat
+    // for nature topics) on the big reveal, and a quiet ambience of the place under everything.
+    const kind = ambienceFor(cine.grade);
+    for (const [name, s] of Object.entries({ impact: impact(), heartbeat: heartbeat() })) await writeFile(path.join(job.dir, `${name}.wav`), toWav(s));
+    if (kind) await writeFile(path.join(job.dir, "ambience.wav"), toWav(ambience(kind, input.durationMs / 1000 + 1)));
+    const moving = new Set<TransitionKind>(["whip", "zoom", "flash"]);
+    sfx = [
+      isNews ? { atMs: 0, src: job.url("sting.wav"), volume: 0.5 } : { atMs: 0, src: job.url("impact.wav"), volume: 0.5 },
+      ...input.shots.slice(1).filter((s) => moving.has(s.transition ?? "cut")).map((s) => ({ atMs: s.startMs - 120, src: job.url("whoosh.wav"), volume: s.transition === "zoom" ? 0.16 : 0.26 })),
+      ...words.filter((w) => emphasisSet.has(plain(w.text)) && w.startMs > 2700).slice(0, 4).map((w) => ({ atMs: w.startMs, src: job.url("pop.wav"), volume: 0.18 })),
+    ];
+    for (const c of cards) sfx.push({ atMs: c.startMs, src: job.url("ding.wav"), volume: 0.22 });
+    if (payoff && payoff.startMs > 3500) {
+      if (["wildlife", "ocean", "sky", "mountain"].includes(cine.grade)) sfx.push({ atMs: payoff.startMs - 2100, src: job.url("heartbeat.wav"), volume: 0.4 });
+      sfx.push({ atMs: payoff.startMs - 1200, src: job.url("riser.wav"), volume: 0.22 });
+      sfx.push({ atMs: payoff.startMs, src: job.url("impact.wav"), volume: 0.42 });
+    }
+    cinema = { grade: cine.grade, ambienceFile: kind ? job.url("ambience.wav") : null, ambienceVolume: Number(process.env.AMBIENCE_VOLUME ?? 0.1) };
+  } else {
+    sfx = [
+      isNews ? { atMs: 0, src: job.url("sting.wav"), volume: 0.5 } : { atMs: 0, src: job.url("hit.wav"), volume: 0.55 },
+      ...input.shots.slice(1).map((s) => ({ atMs: s.startMs - 120, src: job.url("whoosh.wav"), volume: 0.35 })),
+      ...words.filter((w) => emphasisSet.has(plain(w.text)) && w.startMs > 900).map((w) => ({ atMs: w.startMs, src: job.url("pop.wav"), volume: 0.3 })),
+    ];
+    for (const c of cards) sfx.push({ atMs: c.startMs, src: job.url("ding.wav"), volume: 0.3 });
+    if (payoff && payoff.startMs > 3000) {
+      sfx.push({ atMs: payoff.startMs - 1200, src: job.url("riser.wav"), volume: 0.3 });
+      sfx.push({ atMs: payoff.startMs, src: job.url("hit.wav"), volume: 0.35 });
+    }
   }
 
   // FULL VIDEO: chapter titles. Number cards and news graphics wait until the title has gone.
@@ -163,7 +191,8 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
     cards: clear(cards),
     sfx,
     musicFile: job.url("music.wav"),
-    musicVolume: Number(process.env.MUSIC_VOLUME ?? 0.28),
+    // Cinematic: the music sits lower, so the voice is always clear.
+    musicVolume: Number(process.env.MUSIC_VOLUME ?? (cine ? 0.22 : 0.28)),
     brand: input.brand,
     brandTag: input.brandTag,
     news: input.news ? { label: input.news.label, date: input.news.date, cards: newsCards } : null,
@@ -178,6 +207,7 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
           : null,
     wide: Boolean(input.wide),
     chapters,
+    cinema,
   };
 }
 

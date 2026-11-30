@@ -32,12 +32,13 @@ const research = {
   summary: "Everest facts",
   facts: [{ claim: "Everest is 8,849 m tall", sourceUrl: "https://example.com" }],
   visualPlan: [
-    { purpose: "hook" as const, idea: "Hook", visualQuery: "everest", backupQuery: "mountain", altQuery: "", newsPhoto: "", mustShow: "Mount Everest" },
-    { purpose: "call_to_action" as const, idea: "Follow", visualQuery: "phone", backupQuery: "phone", altQuery: "", newsPhoto: "", mustShow: "a phone" },
+    { purpose: "hook" as const, idea: "Hook", visualQuery: "everest", backupQuery: "mountain", altQuery: "", newsPhoto: "", mustShow: "Mount Everest", shot: "" },
+    { purpose: "call_to_action" as const, idea: "Follow", visualQuery: "phone", backupQuery: "phone", altQuery: "", newsPhoto: "", mustShow: "a phone", shot: "" },
   ],
   focus: "Mount Everest",
   broll: [], chapters: [],
   thumbnailQuery: "mount everest",
+  grade: "",
 };
 
 function useGemini() {

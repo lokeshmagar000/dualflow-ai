@@ -57,6 +57,12 @@ export const ResearchSchema = z.object({
           .describe(
             "In plain English, exactly what the picture MUST clearly show for this scene, specific enough to reject wrong pictures, e.g. 'the national flag of Nepal: two stacked crimson triangles with a blue border' or 'red rhododendron flowers'",
           ),
+        shot: z
+          .string()
+          .default("")
+          .describe(
+            "The documentary shot this scene needs, ONE of: wide (establish the place), close (a face, an animal, a dramatic moment), macro (tiny details: eyes, fur, skin, insects), aerial (from above), underwater, tracking (follow something that moves), detail (an object), map (map or globe), archive (a real old photo, painting or document)",
+          ),
       }),
     )
     .describe("Ordered scenes, one spoken idea each. Shorts: 7-9 scenes. Full videos (4-5 minutes): 45-60 scenes."),
@@ -85,6 +91,12 @@ export const ResearchSchema = z.object({
     .string()
     .default("")
     .describe("The exact subject of the whole video in a few English words, e.g. 'Nepal\'s national flag'. Used to keep every picture on topic"),
+  grade: z
+    .string()
+    .default("")
+    .describe(
+      "The documentary colour look for the whole video, ONE of: wildlife (animals, forests), ocean (sea, underwater), mountain (Himalaya, snow), sky (space, night sky), history (old times, kings, wars), culture (festivals, temples, food), city (towns, economy, modern life), science (anything else)",
+    ),
   thumbnailQuery: z
     .string()
     .describe(
@@ -95,7 +107,9 @@ export type Research = z.infer<typeof ResearchSchema>;
 
 const RESEARCH_SYSTEM = `You are the research desk for a Nepali + English educational video channel.
 Find accurate, recent information. Prefer official, academic and established news sources.
-Only keep facts you can support with a source. If sources disagree, say so in the summary.`;
+Only keep facts you can support with a source. If sources disagree, say so in the summary.
+Never invent statistics. Write every number exactly as the source gives it (with its unit and year).
+Prefer scientific bodies, museums, universities, government and UN sources for science and history.`;
 
 /** Rules for pictures, both styles. */
 const PICTURE_RULES = `- "idea" must say the actual fact (with its number), not just "talk about the history".
@@ -125,6 +139,14 @@ const PICTURE_RULES = `- "idea" must say the actual fact (with its number), not 
 - Always prefer real places and real people. Never pictures of one object alone on a plain background.
 - Stock sites have no famous people, logos or charts: never ask for them.
 - Use different pictures for different scenes (no two scenes with the same visualQuery).
+- CINEMATIC SHOT LIST (like a wildlife / history documentary): give every scene a "shot" type and mix them.
+  Open a new place with a "wide" (or "aerial") shot, use "close" for faces, animals and dramatic moments,
+  "macro" for tiny details (eyes, fur, skin, feathers, insects), "underwater" for sea life, "tracking" for
+  movement, "map" when the line is about where something is, "archive" for real old photos or paintings.
+  The "payoff" scene gets a "close" or "macro" shot. Never the same shot type more than twice in a row.
+  Put the shot into the visualQuery when it helps the search ("snow leopard face close up", "himalaya aerial").
+- ACCURACY OVER VIRAL: every picture must show the real thing (right species, right place, right era).
+  Never ask for AI images, drawings or cartoons as a replacement for real footage.
 
 `;
 

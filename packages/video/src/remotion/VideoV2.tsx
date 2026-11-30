@@ -18,8 +18,9 @@
 import { useMemo } from "react";
 import { AbsoluteFill, Audio, Easing, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { FPS } from "../types";
-import { plain, type V2Card, type V2Props } from "../v2types";
-import { Background, Brand, HEADLINE_FONT, useFonts } from "./common";
+import { plain, type TransitionKind, type V2Card, type V2Props } from "../v2types";
+import { GRADE_LOOK, captionTop } from "../cinema";
+import { Background, Brand, CINEMA, CINEMA_FONT, HEADLINE_FONT, useFonts } from "./common";
 import { LOGO } from "./Logo";
 import { WORD_POP_FONT, buildPages } from "./WordPop";
 import { NewsCardView } from "./NewsV2";
@@ -42,14 +43,20 @@ export function useLayout() {
 }
 
 
+/** CINEMATIC: how many frames each kind of transition takes (cut = 0, an instant cut). */
+const TRANS_FRAMES: Record<TransitionKind, number> = { cut: 0, blur: 7, zoom: 9, whip: 7, light: 12, flash: 8 };
+
 export function VideoV2(props: V2Props) {
   useFonts();
   const frame = useCurrentFrame();
   const { durationInFrames } = useVideoConfig();
   const layout = useLayout();
   const emphasis = useMemo(() => new Set(props.emphasis.map(plain)), [props.emphasis]);
+  const cine = props.cinema ?? null;
+  const look = cine ? GRADE_LOOK[cine.grade] ?? null : null;
 
   // Camera punch: a quick zoom-in each time a key word starts, easing back out.
+  // Cinematic: much smaller (no "excessive zooming").
   const punchFrames = useMemo(
     () => props.words.filter((w) => emphasis.has(plain(w.text))).map((w) => ms(w.startMs)),
     [props.words, emphasis],
@@ -57,42 +64,57 @@ export function VideoV2(props: V2Props) {
   const lastPunch = punchFrames.filter((f) => f <= frame).at(-1);
   const punch = lastPunch == null ? 0 : interpolate(frame - lastPunch, [0, 3, 14], [0, 1, 0], { ...clamp, easing: Easing.out(Easing.quad) });
 
-  // Hook shake on the first frames.
-  const shake = frame < 8 ? Math.sin(frame * 2.3) * (8 - frame) * 1.6 : 0;
+  // Hook shake on the first frames (not in the cinematic look: no artificial shaking).
+  const shake = !cine && frame < 8 ? Math.sin(frame * 2.3) * (8 - frame) * 1.6 : 0;
 
   // Last frames: a quick flash, so the loop back to frame 1 feels like a cut, not an end.
   // (A full video does not loop: no flash.)
-  const endFlash = layout.wide ? 0 : interpolate(frame, [durationInFrames - 6, durationInFrames - 1], [0, 0.85], clamp);
+  const endFlash = layout.wide ? 0 : interpolate(frame, [durationInFrames - 6, durationInFrames - 1], [0, cine ? 0.6 : 0.85], clamp);
+
+  // Each shot's own transition length (cinematic) or the whip (Style V2).
+  const inFrames = (i: number) => (cine ? TRANS_FRAMES[props.shots[i]?.transition ?? "cut"] : WHIP);
 
   return (
     <AbsoluteFill style={{ backgroundColor: "black" }}>
-      <AbsoluteFill style={{ transform: `scale(${1 + 0.07 * punch}) translate(${shake}px, ${shake * 0.6}px)` }}>
+      <AbsoluteFill style={{ transform: `scale(${1 + (cine ? 0.025 : 0.07) * punch}) translate(${shake}px, ${shake * 0.6}px)` }}>
         {props.shots.map((shot, i) => {
-          const from = i === 0 ? 0 : Math.max(0, ms(shot.startMs) - Math.round(WHIP / 2));
-          const to = i === props.shots.length - 1 ? durationInFrames : ms(props.shots[i + 1]!.startMs) + WHIP;
+          const from = i === 0 ? 0 : Math.max(0, ms(shot.startMs) - Math.round(inFrames(i) / 2));
+          const to = i === props.shots.length - 1 ? durationInFrames : ms(props.shots[i + 1]!.startMs) + inFrames(i + 1);
           const length = Math.max(1, to - from);
+          const picture = (
+            <AbsoluteFill style={{ filter: look ? look.filter : "saturate(1.18) contrast(1.06)" }}>
+              <Background media={shot.media} index={i} frames={length} move={cine ? shot.move ?? "still" : undefined} focusPull={cine ? shot.focusPull : undefined} />
+            </AbsoluteFill>
+          );
           return (
             <Sequence key={i} from={from} durationInFrames={length}>
-              <Whip index={i}>
-                <AbsoluteFill style={{ filter: "saturate(1.18) contrast(1.06)" }}>
-                  <Background media={shot.media} index={i} frames={length} />
-                </AbsoluteFill>
-              </Whip>
+              {cine ? (
+                <CineIn kind={i === 0 ? "cut" : shot.transition ?? "cut"} dir={shot.move === "panLeft" ? -1 : 1}>
+                  {picture}
+                </CineIn>
+              ) : (
+                <Whip index={i}>{picture}</Whip>
+              )}
             </Sequence>
           );
         })}
       </AbsoluteFill>
 
+      {/* Cinematic: the colour grade's soft tint over all pictures (one look for the whole video). */}
+      {look ? <AbsoluteFill style={{ background: look.tint, mixBlendMode: "soft-light", opacity: look.tintOpacity }} /> : null}
+
       {/* Darker top and bottom + a soft vignette: text pops, eyes go to the middle. */}
       <AbsoluteFill
         style={{
-          background:
-            "radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0) 45%, rgba(0,0,0,0.45) 100%), linear-gradient(to bottom, rgba(0,0,0,0.5) 0%, rgba(0,0,0,0) 25%, rgba(0,0,0,0) 50%, rgba(0,0,0,0.55) 100%)",
+          background: cine
+            ? "radial-gradient(ellipse at 50% 48%, rgba(0,0,0,0) 55%, rgba(0,0,0,0.32) 100%), linear-gradient(to bottom, rgba(0,0,0,0.38) 0%, rgba(0,0,0,0) 20%, rgba(0,0,0,0) 55%, rgba(0,0,0,0.42) 100%)"
+            : "radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0) 45%, rgba(0,0,0,0.45) 100%), linear-gradient(to bottom, rgba(0,0,0,0.5) 0%, rgba(0,0,0,0) 25%, rgba(0,0,0,0) 50%, rgba(0,0,0,0.55) 100%)",
         }}
       />
 
-      <Brand name={props.brand} tag={props.brandTag} scale={layout.brandScale} opacity={0.88} />
-      <Hook props={props} />
+      {/* Cinematic: a small logo, so the documentary pictures dominate the screen. */}
+      <Brand name={props.brand} tag={props.brandTag} scale={cine ? layout.brandScale * 0.7 : layout.brandScale} opacity={cine ? 0.8 : 0.88} />
+      {cine ? <CineHook props={props} /> : <Hook props={props} />}
       <SourceRow props={props} />
       {props.cards.map((card, i) => (
         <Sequence key={i} from={ms(card.startMs)} durationInFrames={Math.max(1, ms(card.endMs - card.startMs))}>
@@ -109,7 +131,7 @@ export function VideoV2(props: V2Props) {
           <ChapterTitle chapter={c} language={props.language} />
         </Sequence>
       ))}
-      <Captions props={props} emphasis={emphasis} />
+      {cine ? <CineCaptions props={props} emphasis={emphasis} /> : <Captions props={props} emphasis={emphasis} />}
       {props.follow ? (
         <Sequence from={ms(props.follow.atMs)} durationInFrames={ms(2600)}>
           <FollowPill text={props.follow.text} language={props.language} />
@@ -118,15 +140,214 @@ export function VideoV2(props: V2Props) {
 
       <AbsoluteFill style={{ background: "white", opacity: endFlash }} />
 
-      {/* Sound: voice, music bed (ducked under the voice), and the effects. */}
+      {/* Sound: voice, music bed (ducked under the voice), ambience, and the effects. */}
       <Audio src={props.audioFile} />
       {props.musicFile ? <Music props={props} /> : null}
+      {cine?.ambienceFile ? <Audio src={cine.ambienceFile} volume={cine.ambienceVolume} /> : null}
       {props.sfx.map((s, i) => (
         <Sequence key={i} from={Math.max(0, ms(s.atMs))} durationInFrames={ms(1600)}>
           <Audio src={s.src} volume={s.volume} />
         </Sequence>
       ))}
     </AbsoluteFill>
+  );
+}
+
+/**
+ * CINEMATIC transitions (the shot list decides which one, see cinema.ts planCamera):
+ *   cut    instant
+ *   blur   the new picture slides a little in the camera's direction out of a directional blur
+ *   zoom   zooms through from slightly closer (another view of the same subject)
+ *   whip   fast whip pan with motion blur (a new part of the story)
+ *   light  a warm light leak washes over the cut (a jump in time)
+ *   flash  a short white flash (the big reveal; a bass impact plays with it)
+ */
+function CineIn({ kind, dir, children }: { kind: TransitionKind; dir: number; children: React.ReactNode }) {
+  const frame = useCurrentFrame();
+  const n = TRANS_FRAMES[kind];
+  if (n === 0) return <AbsoluteFill>{children}</AbsoluteFill>;
+  const p = interpolate(frame, [0, n], [0, 1], { ...clamp, easing: Easing.bezier(0.16, 1, 0.3, 1) });
+  let style: React.CSSProperties = {};
+  let overlay: React.ReactNode = null;
+  if (kind === "whip") style = { transform: `translateX(${(1 - p) * 100 * dir}%)`, filter: `blur(${(1 - p) * 18}px)` };
+  if (kind === "blur") style = { opacity: Math.min(1, p * 1.3), transform: `translateX(${(1 - p) * 7 * dir}%)`, filter: `blur(${(1 - p) * 16}px)` };
+  if (kind === "zoom") style = { opacity: Math.min(1, p * 1.5), transform: `scale(${1.22 - 0.22 * p})`, filter: `blur(${(1 - p) * 9}px)` };
+  if (kind === "light") {
+    style = { opacity: Math.min(1, p * 1.6) };
+    const glow = interpolate(frame, [0, n * 0.35, n], [0.15, 0.85, 0], clamp);
+    overlay = (
+      <AbsoluteFill
+        style={{
+          background: `radial-gradient(ellipse at ${30 + 40 * p}% 40%, rgba(255,214,140,1) 0%, rgba(255,140,60,0.75) 35%, rgba(255,120,40,0) 75%)`,
+          mixBlendMode: "screen",
+          opacity: glow,
+        }}
+      />
+    );
+  }
+  if (kind === "flash") overlay = <AbsoluteFill style={{ background: "white", opacity: interpolate(frame, [0, 2, n], [0.85, 0.6, 0], clamp) }} />;
+  return (
+    <AbsoluteFill>
+      <AbsoluteFill style={style}>{children}</AbsoluteFill>
+      {overlay}
+    </AbsoluteFill>
+  );
+}
+
+/**
+ * CINEMATIC hook: big white headline (Anton / Noto Sans Devanagari Black) with a soft black shadow;
+ * the key line is yellow with a red bar that wipes in under it. It rises in smoothly (no shake),
+ * then shrinks into a small navy topic chip.
+ */
+function CineHook({ props }: { props: V2Props }) {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const layout = useLayout();
+  const en = props.language === "en";
+  const font = CINEMA_FONT.headline[props.language];
+  const shrink = interpolate(frame, [fps * HOOK_HOLD, fps * HOOK_HOLD + 9], [0, 1], { ...clamp, easing: Easing.inOut(Easing.cubic) });
+  const big = (en ? 140 : 118) * layout.hookScale;
+  const shadow = "0 4px 10px rgba(0,0,0,0.55), 0 10px 40px rgba(0,0,0,0.6)";
+  if (shrink < 1) {
+    return (
+      <div
+        style={{
+          position: "absolute",
+          top: layout.hookTop,
+          left: 60,
+          right: 60,
+          textAlign: "center",
+          transform: `translateY(${-layout.hookRise * shrink}px) scale(${1 - 0.7 * shrink})`,
+          opacity: 1 - shrink,
+        }}
+      >
+        {props.hook.lines.map((line, i) => {
+          const key = i === props.hook.highlight;
+          const inn = spring({ frame: frame - i * 4, fps, config: { damping: 16, mass: 0.7, stiffness: 140 } });
+          const bar = interpolate(frame, [6 + i * 4, 18 + i * 4], [0, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
+          return (
+            <div key={i} style={{ marginBottom: 14, opacity: Math.min(1, inn * 1.5), transform: `translateY(${(1 - inn) * 50}px) scale(${1.08 - 0.08 * inn})` }}>
+              <span
+                style={{
+                  position: "relative",
+                  display: "inline-block",
+                  fontFamily: font,
+                  fontWeight: en ? 400 : 900,
+                  fontSize: big * (key ? 1 : 0.8),
+                  lineHeight: en ? 1.02 : 1.2,
+                  letterSpacing: en ? 1.5 : 0,
+                  textTransform: en ? "uppercase" : undefined,
+                  color: key ? CINEMA.yellow : CINEMA.white,
+                  WebkitTextStroke: "3px rgba(0,0,0,0.55)",
+                  paintOrder: "stroke fill",
+                  textShadow: shadow,
+                }}
+              >
+                {line}
+                {key ? (
+                  <span style={{ position: "absolute", left: "8%", right: "8%", bottom: en ? -10 : -4, height: 12, borderRadius: 6, background: CINEMA.red, transformOrigin: "0 50%", transform: `scaleX(${bar})`, boxShadow: "0 4px 14px rgba(0,0,0,0.5)" }} />
+                ) : null}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+  const chipIn = spring({ frame: frame - Math.round(fps * HOOK_HOLD + 6), fps, config: { damping: 16 } });
+  return (
+    <div style={{ position: "absolute", top: layout.chipTop, left: 0, right: 0, display: "flex", justifyContent: "center", opacity: chipIn * 0.95 }}>
+      <div
+        style={{
+          transform: `scale(${0.75 + 0.25 * chipIn}) translateY(${Math.sin(frame / 24) * 2}px)`,
+          fontFamily: CINEMA_FONT.label[props.language],
+          fontWeight: en ? 400 : 800,
+          fontSize: layout.chipSize * (en ? 1.05 : 0.9),
+          lineHeight: 1.2,
+          letterSpacing: en ? 2.5 : 0,
+          textTransform: en ? "uppercase" : undefined,
+          padding: "8px 28px 5px",
+          borderRadius: 10,
+          background: "rgba(14,26,54,0.78)",
+          borderLeft: `6px solid ${CINEMA.red}`,
+          color: CINEMA.white,
+          boxShadow: "0 8px 30px rgba(0,0,0,0.35)",
+        }}
+      >
+        {props.topic}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * CINEMATIC captions: word-by-word kinetic subtitles. Each word pops in exactly when it is spoken
+ * (white, soft black shadow); key words are yellow; key words of the big reveal get a red box.
+ * They sit away from the subject (the picture check says where the subject is) and inside the
+ * Shorts safe area (clear of the like / comment buttons on the right and the title at the bottom).
+ */
+function CineCaptions({ props, emphasis }: { props: V2Props; emphasis: Set<string> }) {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const layout = useLayout();
+  const pages = useMemo(() => buildPages(props.words), [props.words]);
+  // The big reveal: from the flash transition, for about 4 seconds.
+  const reveal = props.shots.find((s) => s.transition === "flash");
+  const nowMs = (frame / fps) * 1000;
+  const page = pages.find((p, i) => {
+    const next = pages[i + 1];
+    const until = next ? Math.min(next.startMs - 40, p.endMs + 400) : p.endMs + 400;
+    return nowMs >= p.startMs - 60 && nowMs < until;
+  });
+  if (!page || nowMs < HOOK_HOLD * 1000 - 200) return null;
+  const shot = [...props.shots].reverse().find((s) => s.startMs <= page.startMs);
+  const top = captionTop(shot?.media?.subjectZone, layout.wide);
+  const en = props.language === "en";
+  const size = (en ? 86 : 92) * layout.capScale;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: layout.wide ? layout.capSide : 70,
+        right: layout.wide ? layout.capSide : 150,
+        top,
+        textAlign: "center",
+        fontFamily: CINEMA_FONT.caption[props.language],
+        fontWeight: 800,
+        fontSize: size,
+        lineHeight: en ? 1.08 : 1.3,
+        letterSpacing: en ? 0.5 : 0,
+        textTransform: en ? "uppercase" : undefined,
+      }}
+    >
+      {page.words.map((w, i) => {
+        const said = nowMs >= w.startMs - 40;
+        const pop = said ? spring({ frame: frame - ms(w.startMs - 40), fps, config: { damping: 13, mass: 0.4, stiffness: 220 } }) : 0;
+        const key = emphasis.has(plain(w.text));
+        const surprise = key && reveal && w.startMs >= reveal.startMs - 200 && w.startMs <= reveal.startMs + 4000;
+        return (
+          <span
+            key={i}
+            style={{
+              display: "inline-block",
+              margin: en ? "0 10px" : "0 12px",
+              padding: surprise ? "0 18px" : 0,
+              borderRadius: 10,
+              background: surprise ? CINEMA.red : "transparent",
+              color: surprise ? CINEMA.white : key ? CINEMA.yellow : CINEMA.white,
+              opacity: Math.min(1, pop * 1.6),
+              transform: `translateY(${(1 - pop) * 26}px) scale(${0.7 + 0.3 * pop + (key ? 0.06 * pop : 0)})`,
+              WebkitTextStroke: surprise ? undefined : "5px rgba(0,0,0,0.7)",
+              paintOrder: "stroke fill",
+              textShadow: surprise ? undefined : "0 4px 8px rgba(0,0,0,0.55), 0 8px 30px rgba(0,0,0,0.5)",
+              boxShadow: surprise ? "0 8px 24px rgba(0,0,0,0.45)" : undefined,
+            }}
+          >
+            {w.text}
+          </span>
+        );
+      })}
+    </div>
   );
 }
 

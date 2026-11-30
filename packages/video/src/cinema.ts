@@ -1,0 +1,334 @@
+/**
+ * CINEMATIC DOCUMENTARY LOOK (the owner's "Namaste Facts master prompt", 2026-11-29).
+ *
+ * The rules a documentary editor follows, written as small functions so they can be tested:
+ *   - one colour grade for the whole video, picked from the topic (wildlife, ocean, history...)
+ *   - every shot gets a camera move that fits its shot type (wide -> slow pull-out, macro -> push-in)
+ *   - transitions follow the story (same subject = zoom, new idea = blur, time jump = light,
+ *     big reveal = flash), never a random effect on every cut
+ *   - captions move away from the subject's face
+ *   - a quality check before the video is saved (see qualityCheck)
+ *
+ * VIDEO_LOOK=v2 turns all of this off (back to the Style V2 look).
+ */
+import type { CameraMove, Grade, ShotType, TransitionKind } from "./v2types";
+
+/** Is the cinematic look on? (VIDEO_LOOK=v2 turns it off; default on.) */
+export function cinemaOn(): boolean {
+  return (process.env.VIDEO_LOOK ?? "cinematic").toLowerCase() !== "v2";
+}
+
+export const SHOT_TYPES: readonly ShotType[] = ["wide", "close", "macro", "aerial", "underwater", "tracking", "detail", "map", "archive"];
+export const GRADES: readonly Grade[] = ["wildlife", "ocean", "mountain", "sky", "history", "culture", "city", "science"];
+
+/** The AI's answer -> a known shot type ("" or anything else = guess from the picture words). */
+export function shotTypeOf(value: string | undefined | null, query = ""): ShotType {
+  const v = (value ?? "").trim().toLowerCase();
+  if ((SHOT_TYPES as readonly string[]).includes(v)) return v as ShotType;
+  const q = query.toLowerCase();
+  if (/\b(aerial|drone|from above|bird'?s? eye)\b/.test(q)) return "aerial";
+  if (/\b(underwater|under water|coral|reef|scuba)\b/.test(q)) return "underwater";
+  if (/\b(macro|eye|eyes|fur|feather|skin|insect|ant|bee|petal|dew)\b/.test(q)) return "macro";
+  if (/\b(map|globe|earth from space)\b/.test(q)) return "map";
+  if (/\b(close ?up|face|portrait)\b/.test(q)) return "close";
+  if (/\b(running|flying|walking|swimming|driving|train)\b/.test(q)) return "tracking";
+  return "wide";
+}
+
+/**
+ * Words added to the stock search so we get the right kind of shot
+ * ("snow leopard" + aerial -> "snow leopard aerial"). Empty = search as it is.
+ */
+export function shotSearchWords(shot: ShotType): string {
+  return { aerial: "aerial", underwater: "underwater", macro: "macro close up", close: "close up", tracking: "", wide: "", detail: "", map: "", archive: "" }[shot];
+}
+
+/** The search phrases for a shot: the shot-type version first, then the plain words. */
+export function cinematicQueries(queries: string[], shot: ShotType): string[] {
+  const extra = shotSearchWords(shot);
+  const first = queries[0];
+  if (!extra || !first || first.toLowerCase().includes(extra.split(" ")[0]!)) return queries;
+  return [...new Set([`${first} ${extra}`, ...queries])];
+}
+
+/** The AI's grade -> a known grade; "" = guess from the topic words. */
+export function gradeFor(value: string | undefined | null, topic: string): Grade {
+  const v = (value ?? "").trim().toLowerCase();
+  if ((GRADES as readonly string[]).includes(v)) return v as Grade;
+  const t = topic.toLowerCase();
+  if (/\b(ocean|sea|fish|shark|whale|coral|reef|underwater|octopus|dolphin)s?\b/.test(t)) return "ocean";
+  if (/\b(space|planet|moon|sun|star|galaxy|nasa|orbit|sky|comet|mars)s?\b/.test(t)) return "sky";
+  if (/\b(animal|wildlife|tiger|leopard|rhino|elephant|bird|yak|snake|insect|jungle|forest|cat|dog|bear|deer|monkey|panda)s?\b/.test(t)) return "wildlife";
+  if (/\b(everest|himalaya|mountain|peak|glacier|snow|trek)s?\b/.test(t)) return "mountain";
+  if (/\b(history|king|kingdom|war|ancient|empire|old|century|treaty|dynasty|rana|shah)s?\b/.test(t)) return "history";
+  if (/\b(festival|temple|culture|food|dance|religion|tradition|dashain|tihar|music)s?\b/.test(t)) return "culture";
+  if (/\b(city|kathmandu|traffic|building|road|economy|money|business)s?\b/.test(t)) return "city";
+  return "science";
+}
+
+/**
+ * The documentary colour grade, as CSS (drawn by VideoV2.tsx).
+ *   filter   on every picture: gentle contrast and saturation, never crushed blacks or HDR
+ *   tint     a soft colour wash on top (soft-light blend), the "look" of the film
+ */
+export const GRADE_LOOK: Record<Grade, { filter: string; tint: string; tintOpacity: number }> = {
+  // Natural forest greens and rich golden sunlight.
+  wildlife: { filter: "contrast(1.06) saturate(1.08) brightness(1.02)", tint: "linear-gradient(160deg, #ffcf7a 0%, #6f8f3a 100%)", tintOpacity: 0.16 },
+  // Deep cinematic blues, controlled highlights.
+  ocean: { filter: "contrast(1.05) saturate(1.06) brightness(0.99)", tint: "linear-gradient(180deg, #5fb4d8 0%, #0b3b66 100%)", tintOpacity: 0.2 },
+  // Cool clean snow, warm sun on the peaks.
+  mountain: { filter: "contrast(1.07) saturate(1.02) brightness(1.02)", tint: "linear-gradient(180deg, #ffd9a0 0%, #7aa6d6 100%)", tintOpacity: 0.14 },
+  // Deep blue night, cool highlights.
+  sky: { filter: "contrast(1.08) saturate(1.04) brightness(0.98)", tint: "linear-gradient(180deg, #1c2a5c 0%, #4a6fb5 100%)", tintOpacity: 0.18 },
+  // Warm, a little faded, like an old print (never sepia-brown).
+  history: { filter: "contrast(1.04) saturate(0.86) brightness(1.01) sepia(0.12)", tint: "linear-gradient(180deg, #e8c48a 0%, #6b4a2b 100%)", tintOpacity: 0.16 },
+  // Warm, rich colours of festivals and temples.
+  culture: { filter: "contrast(1.06) saturate(1.1) brightness(1.01)", tint: "linear-gradient(160deg, #ffb35c 0%, #a3203a 100%)", tintOpacity: 0.13 },
+  // Teal shadows, warm highlights (modern city look).
+  city: { filter: "contrast(1.07) saturate(1.0) brightness(1.0)", tint: "linear-gradient(180deg, #ffb070 0%, #1f6f78 100%)", tintOpacity: 0.15 },
+  // Clean and neutral, slightly cool.
+  science: { filter: "contrast(1.05) saturate(1.02) brightness(1.01)", tint: "linear-gradient(180deg, #d8ecff 0%, #3a5f8f 100%)", tintOpacity: 0.12 },
+};
+
+/** Which code-made background sound fits the grade. */
+export function ambienceFor(grade: Grade): "forest" | "ocean" | "wind" | "night" | "city" | null {
+  return ({ wildlife: "forest", ocean: "ocean", mountain: "wind", sky: "night", history: null, culture: null, city: "city", science: null } as const)[grade];
+}
+
+/** One shot before the camera plan: its line, its purpose, its shot type, and whether it continues the line before it. */
+export type PlanInput = {
+  startMs: number;
+  endMs: number;
+  /** The spoken line (scene order) this shot belongs to. */
+  order: number;
+  purpose: string | null;
+  shot: ShotType;
+  /** True when this is another piece of the SAME line (same subject). */
+  extra: boolean;
+  /** The line has a year in it (a jump in time). */
+  year?: boolean;
+  /** The picture is a photo (photos get a 2.5D dolly instead of a flat zoom). */
+  photo?: boolean;
+};
+
+/**
+ * The camera plan: a move and a transition for every shot, from the story (never random).
+ *   wide / establishing -> slow pull-out          close / macro / detail -> slow push-in (+ focus pull)
+ *   aerial / tracking   -> pan, taking turns       map -> push-in            archive photo -> dolly (2.5D)
+ *   payoff (big reveal) -> push-in + flash         hook -> push-in, hard cut (instant)
+ * Transitions:
+ *   same line, another view -> zoom (match cut)     new line -> blur in the last pan's direction, else cut
+ *   new chapter / open loop / ending -> whip         year in the line -> light leak       payoff -> flash
+ */
+export function planCamera(shots: PlanInput[]): { move: CameraMove; transition: TransitionKind; focusPull: boolean }[] {
+  let panTurn = 0;
+  let lastPan: "panLeft" | "panRight" | null = null;
+  return shots.map((s, i) => {
+    const prev = shots[i - 1];
+    const newLine = !prev || prev.order !== s.order;
+    const payoffStart = s.purpose === "payoff" && newLine;
+    let move: CameraMove;
+    if (i === 0 || payoffStart) move = "push";
+    else if (s.shot === "aerial" || s.shot === "tracking") move = panTurn++ % 2 === 0 ? "panRight" : "panLeft";
+    else if (s.shot === "close" || s.shot === "macro" || s.shot === "detail" || s.shot === "map") move = "push";
+    else if (s.shot === "archive") move = "dolly";
+    else if (s.shot === "underwater") move = "rise";
+    else move = newLine ? "pull" : "dolly";
+    // A still photo of a wide scene: the 2.5D dolly looks more alive than a flat zoom.
+    if (s.photo && move === "pull" && !newLine) move = "dolly";
+
+    let transition: TransitionKind;
+    if (i === 0) transition = "cut";
+    else if (payoffStart) transition = "flash";
+    else if (!newLine) transition = "zoom";
+    else if (s.year) transition = "light";
+    else if (s.purpose === "open_loop" || s.purpose === "loop_back" || s.purpose === "call_to_action") transition = "whip";
+    else if (lastPan) transition = "blur";
+    else transition = i % 3 === 0 ? "blur" : "cut";
+
+    if (move === "panLeft" || move === "panRight") lastPan = move;
+    else if (newLine) lastPan = null;
+    const focusPull = (s.shot === "macro" || s.shot === "close") && newLine && i > 0;
+    return { move, transition, focusPull };
+  });
+}
+
+/** Does this line talk about a year (1000-2099, or the same in Nepali digits)? */
+export function hasYear(text: string): boolean {
+  return /(^|[^\d०-९])(1[0-9]{3}|20[0-9]{2}|[१][०-९]{3}|२०[०-९]{2})([^\d०-९]|$)/.test(text);
+}
+
+/**
+ * Where the captions go so they never cover the subject (Shorts, 1080x1920):
+ * subject at the bottom -> captions high; subject in the middle -> captions low (still above the
+ * platform buttons); subject at the top or unknown -> the usual place.
+ */
+export function captionTop(zone: "top" | "middle" | "bottom" | undefined, wide: boolean): string {
+  if (wide) return zone === "bottom" ? "26%" : "72%";
+  if (zone === "bottom") return "30%";
+  if (zone === "middle") return "66%";
+  return "60%";
+}
+
+/* ------------------------------------------------------------------------------------------
+ * FACT CHECK (free, no AI): every number the narration says must be in the researched facts.
+ * ---------------------------------------------------------------------------------------- */
+
+const DEVA_DIGITS = "०१२३४५६७८९";
+const WORD_NUMBERS: Record<string, number> = {
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
+  twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+};
+
+/** The digit numbers in a text ("8,849 m", "१९६२", "4.5") as plain strings ("8849", "1962", "4.5"). */
+export function numbersIn(text: string): string[] {
+  const ascii = text.replace(/[०-९]/g, (d) => String(DEVA_DIGITS.indexOf(d)));
+  return [...ascii.matchAll(/\d[\d,]*(?:\.\d+)?/g)].map((m) => m[0].replace(/,/g, "").replace(/\.0+$/, ""));
+}
+
+/**
+ * English number words -> digits, for the check only ("three hundred" -> 300,
+ * "nineteen sixty-two" -> 1962, "five thousand five hundred" -> 5500). Unknown words stay.
+ */
+export function spokenNumbers(text: string): string[] {
+  const out: string[] = [];
+  const words = text.toLowerCase().replace(/-/g, " ").split(/[^a-z]+/).filter(Boolean);
+  let i = 0;
+  while (i < words.length) {
+    if (!(words[i]! in WORD_NUMBERS) && words[i] !== "hundred" && words[i] !== "thousand") {
+      i++;
+      continue;
+    }
+    const run: string[] = [];
+    while (i < words.length && (words[i]! in WORD_NUMBERS || ["hundred", "thousand", "million", "and"].includes(words[i]!))) run.push(words[i++]!);
+    while (run.at(-1) === "and") run.pop();
+    if (run.length === 0) continue;
+    // "nineteen sixty two" (a year said in two halves)
+    const tens = (a: string, b?: string) => (WORD_NUMBERS[a] ?? 0) + (b && WORD_NUMBERS[b]! < 10 ? WORD_NUMBERS[b]! : 0);
+    if (run.length >= 2 && WORD_NUMBERS[run[0]!]! >= 10 && WORD_NUMBERS[run[0]!]! < 100 && !run.includes("hundred") && !run.includes("thousand") && WORD_NUMBERS[run[1]!]! >= 10) {
+      out.push(String(WORD_NUMBERS[run[0]!]! * 100 + tens(run[1]!, run[2])));
+      continue;
+    }
+    let total = 0;
+    let part = 0;
+    for (const w of run) {
+      if (w === "and") continue;
+      if (w === "hundred") part = (part || 1) * 100;
+      else if (w === "thousand") (total += (part || 1) * 1000), (part = 0);
+      else if (w === "million") (total += (part || 1) * 1_000_000), (part = 0);
+      else part += WORD_NUMBERS[w]!;
+    }
+    out.push(String(total + part));
+  }
+  return out;
+}
+
+/**
+ * Numbers the narration says that NO researched fact contains (a sign of an invented number).
+ * Small counts (0-12, "one", "two"...) are ignored: they are usually words, not statistics.
+ * `facts` = the research claims (English). `cards` = big texts on the animated cards.
+ */
+export function unsupportedNumbers(spoken: string[], facts: string[], cards: string[] = []): string[] {
+  const known = new Set<string>();
+  for (const f of facts) for (const n of [...numbersIn(f), ...spokenNumbers(f)]) known.add(n);
+  const bad = new Set<string>();
+  for (const text of [...spoken, ...cards]) {
+    for (const n of [...numbersIn(text), ...spokenNumbers(text)]) {
+      if (Number(n) <= 12) continue;
+      // "8849" also matches "8,849" and "8849.86"; "300" matches "300-400".
+      const ok = known.has(n) || [...known].some((k) => k.startsWith(n) || n.startsWith(k + "."));
+      if (!ok) bad.add(n);
+    }
+  }
+  return [...bad];
+}
+
+/* ------------------------------------------------------------------------------------------
+ * NO REPEATS: a shot with no picture is not filled with a copy of another shot's picture;
+ * the shot before it simply stays on screen longer (one continuous shot, not a repeat).
+ * ---------------------------------------------------------------------------------------- */
+
+export function mergeEmptyShots<T extends { startMs: number; endMs: number }, M>(shots: T[], media: (M | null)[]): { shots: T[]; media: (M | null)[] } {
+  const outShots: T[] = [];
+  const outMedia: (M | null)[] = [];
+  shots.forEach((s, i) => {
+    const m = media[i] ?? null;
+    if (m === null && outShots.length > 0) {
+      outShots[outShots.length - 1] = { ...outShots[outShots.length - 1]!, endMs: s.endMs };
+      return;
+    }
+    outShots.push({ ...s });
+    outMedia.push(m);
+  });
+  // The first shots had no picture: the first real picture starts at 0 instead.
+  const firstReal = outMedia.findIndex((m) => m !== null);
+  if (firstReal > 0) {
+    const start = outShots[0]!.startMs;
+    outShots.splice(0, firstReal);
+    outMedia.splice(0, firstReal);
+    outShots[0] = { ...outShots[0]!, startMs: start };
+  }
+  return { shots: outShots, media: outMedia };
+}
+
+/* ------------------------------------------------------------------------------------------
+ * FINAL QUALITY CHECK (the 12 questions of the master prompt), before the video is saved.
+ * ---------------------------------------------------------------------------------------- */
+
+export type QcItem = { key: string; label: string; ok: boolean; note: string };
+export type QcReport = { score: number; total: number; items: QcItem[]; checkedAt: string };
+
+export type QcInput = {
+  language: "ne" | "en";
+  hookLines: string[];
+  /** One entry per shot after merging: an id of the picture (site:id or file), null = no picture. */
+  shots: { id: string | null; checked: boolean; lowRes: boolean; durationMs: number; transition?: TransitionKind }[];
+  spokenLines: string[];
+  captionWords: string[];
+  facts: string[];
+  cards: string[];
+  lastPurpose: string | null;
+  musicVolume: number;
+  logoScale: number;
+  /** Devanagari share of the Nepali narration (0-1); ignored for English. */
+  devanagari?: number;
+};
+
+export function qualityCheck(q: QcInput): QcReport {
+  const items: QcItem[] = [];
+  const add = (key: string, label: string, ok: boolean, note: string) => items.push({ key, label, ok, note });
+  const hookWords = q.hookLines.join(" ").split(/\s+/).filter(Boolean).length;
+  add("hook", "Opening hook is short and has a picture", hookWords > 0 && hookWords <= 8 && Boolean(q.shots[0]?.id), `${hookWords} words${q.shots[0]?.id ? "" : ", no first picture"}`);
+  const checked = q.shots.filter((s) => s.checked).length;
+  add("relevance", "Every picture was checked against the narration", q.shots.length > 0 && checked / q.shots.length >= 0.8, `${checked}/${q.shots.length} pictures passed the AI picture check`);
+  const ids = q.shots.map((s) => s.id).filter(Boolean) as string[];
+  const repeats = ids.length - new Set(ids).size;
+  add("repeats", "No picture is repeated", repeats === 0, repeats ? `${repeats} repeated` : "all different");
+  const empty = q.shots.filter((s) => !s.id).length;
+  const lowRes = q.shots.filter((s) => s.lowRes).length;
+  const long = q.shots.filter((s) => s.durationMs > 7000).length;
+  add("weak", "No empty, blurry or stuck scenes", empty === 0 && lowRes === 0 && long === 0, [empty && `${empty} without a picture`, lowRes && `${lowRes} low resolution`, long && `${long} longer than 7 s`].filter(Boolean).join(", ") || "all good");
+  const odd = q.captionWords.filter((w) => /�|[\u0000-\u0008]/.test(w)).length;
+  add("spelling", "Subtitles have no broken characters", odd === 0, odd ? `${odd} broken words` : "clean");
+  if (q.language === "ne") add("nepali", "Nepali text is in Devanagari", (q.devanagari ?? 0) >= 0.6, `${Math.round((q.devanagari ?? 0) * 100)}% Devanagari`);
+  else add("nepali", "Nepali text is in Devanagari", true, "English video");
+  add("readable", "Subtitles readable on a phone", true, "1-3 big words at a time, inside the safe area (by design)");
+  const tr = q.shots.slice(1).map((s) => s.transition ?? "cut");
+  const loud = tr.filter((t) => t === "whip" || t === "flash").length;
+  add("transitions", "Transitions follow the story (not random)", tr.length === 0 || loud / tr.length <= 0.35, `${loud} whip/flash of ${tr.length} cuts`);
+  add("music", "Music stays under the voice", q.musicVolume <= 0.3, `music ${Math.round(q.musicVolume * 100)}%, ducked under the voice`);
+  const unsupported = unsupportedNumbers(q.spokenLines, q.facts, q.cards);
+  add("claims", "Every number is in the researched facts", unsupported.length === 0, unsupported.length ? `not in the facts: ${unsupported.join(", ")}` : "all numbers found in the sources");
+  add("logo", "Logo is small", q.logoScale <= 0.75, `badge at ${Math.round(q.logoScale * 100)}% size`);
+  const lastText = q.spokenLines.at(-1) ?? "";
+  add("ending", "Ending loops back or asks a question", q.lastPurpose === "loop_back" || q.lastPurpose === "call_to_action" || /[?？]/.test(lastText), q.lastPurpose ?? "no purpose");
+  const score = items.filter((i) => i.ok).length;
+  return { score, total: items.length, items, checkedAt: new Date().toISOString() };
+}
+
+/** One line for the logs: "QC 11/12 · weak: 1 without a picture". */
+export function qcSummary(r: QcReport): string {
+  const bad = r.items.filter((i) => !i.ok).map((i) => `${i.key}: ${i.note}`);
+  return `QC ${r.score}/${r.total}${bad.length ? ` · ${bad.join(" · ")}` : " · all good"}`;
+}

@@ -17,6 +17,9 @@ import "@fontsource/anton/400.css";
 import "@fontsource/khand/700.css";
 // Thumbnail labels (series ribbon): League Spartan, the second font next to Anton.
 import "@fontsource/league-spartan/800.css";
+// Cinematic look: Bebas Neue (English labels) and Noto Sans Devanagari Black (Nepali headlines).
+import "@fontsource/bebas-neue/400.css";
+import "@fontsource/noto-sans-devanagari/900.css";
 import { FPS, sizeFor, storyFrames, storyStartFrame, thumbnailSizeFor, type ThumbnailProps, type VideoProps } from "../types";
 import { Video } from "./Video";
 import { Thumbnail } from "./Thumbnail";
@@ -71,6 +74,8 @@ const sampleV2: V2Props = {
   // Tall short by default; full videos send wide: true (1920x1080).
   wide: false,
   chapters: [],
+  // Remotion fills missing props from here: null = Style V2 look unless the worker sends the cinematic look.
+  cinema: null,
 };
 
 export function Root() {

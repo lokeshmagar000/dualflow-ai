@@ -19,6 +19,13 @@ export type Media = {
   credit?: string;
   /** "contain": show the WHOLE photo (news photos: no cut-off heads) on a blurred copy of itself. */
   fit?: "contain";
+  /**
+   * CINEMATIC: where the main subject (a face, an animal, the landmark) sits in the frame, from the
+   * picture check. Captions move to the other part of the screen so they never cover it.
+   */
+  subjectZone?: "top" | "middle" | "bottom";
+  /** CINEMATIC: the picture passed the AI picture check (false = tags only). Used by the quality check. */
+  checked?: boolean;
 };
 
 export type VideoScene = {

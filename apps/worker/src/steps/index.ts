@@ -55,6 +55,8 @@ import {
 } from "../budget";
 import { planStory } from "../publishing";
 import { planShots, type ScenePart } from "./shots";
+import { cinemaOn, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, planCamera, qcSummary, qualityCheck, shotTypeOf } from "@dualflow/video";
+import { devanagariShare } from "@dualflow/ai";
 import { fetchFlag, findCommonsPhoto, type CommonsPhoto, type NewsCardInput, type V2NewsCard, type V2Props } from "@dualflow/video";
 import { fullVideoExtras, makeShorts, sharedPictures, type SavedClip } from "./full";
 import { findNewsPhoto, newsPhotoCheck } from "@dualflow/video";
@@ -115,6 +117,8 @@ const research: Step = async ({ storyId, run = 1 }) => {
           thumbnailQuery: research.thumbnailQuery,
           focus: research.focus,
           broll: research.broll,
+          // Cinematic look: the documentary colour grade of the whole video.
+          grade: research.grade ?? "",
           // Full video: its parts (each one can also become a short).
           chapters: research.chapters ?? [],
           // The web pages the research used (shown as "Source:" in politics videos).
@@ -138,7 +142,7 @@ const script: Step = async (data) => {
   await prisma.variant.update({ where: { id: variant.id }, data: { status: "GENERATING", lastError: null } });
 
   // Rebuild the Research object saved by the research step.
-  const saved = story.research as unknown as (Pick<Research, "summary" | "facts" | "thumbnailQuery"> & { focus?: string; broll?: Research["broll"]; chapters?: Research["chapters"] }) | null;
+  const saved = story.research as unknown as (Pick<Research, "summary" | "facts" | "thumbnailQuery"> & { focus?: string; broll?: Research["broll"]; chapters?: Research["chapters"]; grade?: string }) | null;
   const visualPlan = story.visualPlan as unknown as Research["visualPlan"] | null;
   if (!saved || !visualPlan) throw new Error("Research is missing for this story.");
 
@@ -146,7 +150,7 @@ const script: Step = async (data) => {
     language: variant.language as Language,
     title: story.topic.title,
     format: story.format,
-    research: { ...saved, thumbnailQuery: saved.thumbnailQuery ?? "", focus: saved.focus ?? "", broll: saved.broll ?? [], chapters: saved.chapters ?? [], visualPlan },
+    research: { ...saved, thumbnailQuery: saved.thumbnailQuery ?? "", focus: saved.focus ?? "", broll: saved.broll ?? [], chapters: saved.chapters ?? [], grade: saved.grade ?? "", visualPlan },
     politics: story.topic.category === POLITICS_CATEGORY,
     headlines: ((story.topic.sources as TopicSource[] | null) ?? []).map((h) => ({ title: h.title, publisher: h.publisher })),
   });
@@ -373,6 +377,8 @@ const render: Step = async (data) => {
     // A FULL VIDEO always uses the new look (in wide 16:9). Its pictures change about every
     // 3-4 seconds (a short: every ~2 seconds), so a 5-minute video needs fewer searches.
     const v2 = long || (videoStyle() === "v2" && format === "SHORT");
+    // CINEMATIC documentary look on top of Style V2 (VIDEO_LOOK=v2 turns it off).
+    const cine = v2 && cinemaOn();
     const shots = long ? splitLongShots(lineShots, 6500, 3500) : v2 ? splitLongShots(lineShots) : lineShots.map((s) => ({ ...s, extra: false }));
     const broll = ((story.research as { broll?: { query: string; mustShow?: string }[] } | null)?.broll ?? []).filter((b) => b?.query);
     let nextBroll = 0;
@@ -467,7 +473,9 @@ const render: Step = async (data) => {
       // The second shot of a long line uses the simpler backup words first, for variety.
       const planned = shot.part === 0 ? [p?.visualQuery, p?.altQuery, p?.backupQuery] : [p?.backupQuery, p?.altQuery, p?.visualQuery];
       // The video's title is a poor stock search; a full video never uses it.
-      const queries = clean([shot.visualQuery, ...planned, long ? undefined : story.topic.title]);
+      let queries = clean([shot.visualQuery, ...planned, long ? undefined : story.topic.title]);
+      // CINEMATIC: ask the stock sites for the planned kind of shot first ("... aerial", "... macro close up").
+      if (cine) queries = cinematicQueries(queries, shotTypeOf(p?.shot, p?.visualQuery));
       let found = await find(`p${shot.order}-${shot.part}`, queries, lineMustShow, `shot-${i + 1}`, seconds);
       if (!found && !long && v2 && broll.length) {
         // Short: nothing passed for this line, so show a variety picture of the same topic.
@@ -477,8 +485,34 @@ const render: Step = async (data) => {
       }
       media.push(found);
     }
+    // CINEMATIC: replace weak scenes instead of hiding them. A shot with no picture gets one more
+    // try with an on-topic b-roll idea that is not used yet; if that also fails, the shot before
+    // simply stays on screen longer (one continuous shot), never a copy of another shot's picture.
+    let finalShots: typeof shots = shots;
+    let finalMedia: (FoundMedia | null)[] = media;
+    if (cine) {
+      for (let i = 0; i < media.length; i++) {
+        if (media[i] || !broll.length) continue;
+        const seconds = (shots[i]!.endMs - shots[i]!.startMs) / 1000;
+        for (let tries = 0; tries < Math.min(2, broll.length) && !media[i]; tries++) {
+          const bi = nextBroll++ % broll.length;
+          const b = broll[bi]!;
+          media[i] = await find(`b${bi}-r${i}`, [b.query], b.mustShow || b.query, `shot-${i + 1}-r`, seconds);
+        }
+      }
+      // No repeats: the same clip twice (it can happen across parts of one line) counts as empty.
+      const seen = new Set<string>();
+      for (let i = 0; i < media.length; i++) {
+        const m = media[i];
+        if (!m) continue;
+        const id = m.id ? `${m.provider}:${m.id}` : m.sourceUrl || m.file;
+        if (seen.has(id)) media[i] = null;
+        else seen.add(id);
+      }
+      ({ shots: finalShots, media: finalMedia } = mergeEmptyShots(shots, media));
+    }
     // Still nothing? Keep the picture before (or after) on screen: a plain colour looks cheap.
-    if (v2) {
+    if (v2 && !cine) {
       for (let i = 0; i < media.length; i++) media[i] ??= media.slice(0, i).reverse().find(Boolean) ?? media.slice(i + 1).find(Boolean) ?? null;
     }
 
@@ -488,7 +522,16 @@ const render: Step = async (data) => {
     const accent = process.env.VIDEO_ACCENT || BRAND_COLORS.marigold;
     // durationSec lets the video loop a short clip smoothly instead of freezing on its last frame.
     const toMedia = (m: FoundMedia | null | undefined) =>
-      m ? { src: job.url(m.file), kind: m.kind, durationSec: m.durationSec, ...(m.credit ? { credit: m.credit } : {}), ...(m.fit ? { fit: m.fit } : {}) } : null;
+      m
+        ? {
+            src: job.url(m.file),
+            kind: m.kind,
+            durationSec: m.durationSec,
+            ...(m.credit ? { credit: m.credit } : {}),
+            ...(m.fit ? { fit: m.fit } : {}),
+            ...(m.subjectZone ? { subjectZone: m.subjectZone } : {}),
+          }
+        : null;
 
     const videoFile = path.join(job.dir, "video.mp4");
     const started = Date.now();
@@ -496,6 +539,22 @@ const render: Step = async (data) => {
     if (v2) {
       // STYLE V2: hook on frame 1 (no logo intro), music + sound effects, key-word stickers,
       // number card, follow pill in the middle and a loop ending (no like & follow card).
+      // CINEMATIC: the camera plan (a move + a transition per shot, from the story, never random).
+      const lineOf = new Map(variant.scenes.map((sc) => [sc.order, sc]));
+      const camera = cine
+        ? planCamera(
+            finalShots.map((s, i) => ({
+              startMs: s.startMs,
+              endMs: s.endMs,
+              order: s.order,
+              purpose: lineOf.get(s.order)?.purpose ?? null,
+              shot: shotTypeOf(plan[s.order - 1]?.shot, plan[s.order - 1]?.visualQuery),
+              extra: i > 0 && finalShots[i - 1]!.order === s.order,
+              year: hasYear(lineOf.get(s.order)?.text ?? ""),
+              photo: finalMedia[i]?.kind === "image",
+            })),
+          )
+        : null;
       const props = await prepareV2({
         job,
         language,
@@ -503,7 +562,7 @@ const render: Step = async (data) => {
         durationMs,
         words,
         lines: variant.scenes.map((s) => ({ order: s.order, purpose: s.purpose, startMs: s.startMs ?? 0, endMs: s.endMs ?? durationMs })),
-        shots: shots.map((s, i) => ({ startMs: s.startMs, endMs: s.endMs, media: toMedia(media[i]) })),
+        shots: finalShots.map((s, i) => ({ startMs: s.startMs, endMs: s.endMs, media: toMedia(finalMedia[i]), ...(camera?.[i] ?? {}) })),
         text: variant.style as Partial<V2Text> | null,
         fallbackHook: variant.thumbnailHeadline || variant.title || story.topic.title,
         brand,
@@ -511,8 +570,43 @@ const render: Step = async (data) => {
         ...politicsOnScreen(story, language),
         news: await prepareNews(story, language, variant.style as Partial<V2Text> | null, job.dir, job.url),
         ...(long ? fullVideoExtras(story.research, variant.style as Partial<V2Text> | null, variant.scenes, language, durationMs) : {}),
+        cinema: cine ? { grade: gradeFor((story.research as { grade?: string } | null)?.grade, `${focus} ${story.topic.title}`) } : null,
       });
       fullProps = props;
+      if (cine) {
+        // FINAL QUALITY CHECK (the 12 questions of the owner's master prompt). Weak scenes were
+        // already replaced above; the report is saved with the video and printed in the log.
+        const facts = ((story.research as { facts?: { claim: string }[] } | null)?.facts ?? []).map((f) => f.claim);
+        const qc = qualityCheck({
+          language,
+          hookLines: props.hook.lines,
+          shots: finalShots.map((s, i) => {
+            const m = finalMedia[i];
+            return {
+              id: m ? (m.id ? `${m.provider}:${m.id}` : m.sourceUrl || m.file) : null,
+              checked: Boolean(m && ((m as { checked?: boolean }).checked || m.provider === "mine" || m.provider === "commons")),
+              lowRes: (m?.sharpness ?? 1) < 0.6,
+              durationMs: s.endMs - s.startMs,
+              transition: props.shots[i]?.transition,
+            };
+          }),
+          spokenLines: variant.scenes.map((sc) => sc.text),
+          captionWords: words.map((w) => w.text),
+          // English videos are checked against the English facts. Nepali lines say numbers as words, so the
+          // number check only sees the card numbers there.
+          facts,
+          cards: props.cards.map((c) => c.big),
+          lastPurpose: [...variant.scenes].sort((a, b) => a.order - b.order).at(-1)?.purpose ?? null,
+          musicVolume: props.musicVolume,
+          logoScale: 0.7,
+          devanagari: language === "ne" ? devanagariShare(variant.scenes.map((sc) => sc.text).join(" ")) : undefined,
+        });
+        console.log(`[render] ${language} ${qcSummary(qc)}`);
+        await prisma.variant.update({
+          where: { id: variant.id },
+          data: { style: { ...((variant.style as Record<string, unknown> | null) ?? {}), qc } as unknown as Prisma.InputJsonValue },
+        });
+      }
       const raw = path.join(job.dir, "video-raw.mp4");
       await renderVideoV2(props, raw);
       if (!(await normaliseLoudness(raw, videoFile))) await copyFile(raw, videoFile);

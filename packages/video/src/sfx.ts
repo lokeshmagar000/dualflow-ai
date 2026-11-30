@@ -257,3 +257,95 @@ export function newsBed(seconds: number): Float32Array {
   }
   return out;
 }
+
+/* ---------- CINEMATIC sound design (all code-made: no licence, no Content ID claims) ---------- */
+
+/** Heartbeat: two soft low thumps ("lub-dub"), for tense moments before a reveal. */
+export function heartbeat(seconds = 0.9): Float32Array {
+  const out = buf(seconds);
+  for (const [start, amp] of [
+    [0, 1],
+    [0.24, 0.7],
+  ] as const) {
+    let phase = 0;
+    for (let i = Math.round(start * RATE); i < out.length; i++) {
+      const t = i / RATE - start;
+      phase += (2 * Math.PI * (48 + 30 * Math.exp(-t * 30))) / RATE;
+      out[i]! += Math.sin(phase) * Math.exp(-t * 14) * amp * Math.min(1, t / 0.005);
+    }
+  }
+  return out;
+}
+
+/** Bass impact: a deeper, longer boom than `hit`, with no crack (the big reveal). */
+export function impact(seconds = 1.4): Float32Array {
+  const out = buf(seconds);
+  const noise = noiseMaker(19);
+  let phase = 0;
+  let low = 0;
+  for (let i = 0; i < out.length; i++) {
+    const t = i / RATE;
+    phase += (2 * Math.PI * (34 + 70 * Math.exp(-t * 9))) / RATE;
+    low += 0.02 * (noise() - low);
+    out[i] = Math.sin(phase) * Math.exp(-t * 2.6) + low * 3 * Math.exp(-t * 6);
+  }
+  return out;
+}
+
+/**
+ * Background ambience, very quiet under the voice and music (the "air" of a place):
+ *   forest  soft leaves/air + a few distant bird chirps
+ *   ocean   slow waves (noise that swells every ~6 s)
+ *   wind    mountain wind with gusts
+ *   night   crickets
+ *   city    distant low traffic rumble
+ */
+export function ambience(kind: "forest" | "ocean" | "wind" | "night" | "city", seconds: number): Float32Array {
+  const out = buf(seconds);
+  const noise = noiseMaker(kind.length * 7 + 3);
+  let a = 0;
+  let b = 0;
+  for (let i = 0; i < out.length; i++) {
+    const t = i / RATE;
+    const n = noise();
+    if (kind === "ocean") {
+      const swell = 0.35 + 0.65 * Math.sin((2 * Math.PI * t) / 6.5) ** 2;
+      a += (0.02 + 0.08 * swell) * (n - a);
+      out[i] = a * 2.2 * swell;
+    } else if (kind === "wind") {
+      const gust = 0.4 + 0.6 * (0.5 + 0.5 * Math.sin(t * 0.7) * Math.sin(t * 0.23 + 1));
+      a += 0.015 * gust * (n - a);
+      b += 0.5 * (a - b);
+      out[i] = (a - b * 0.3) * 4 * gust;
+    } else if (kind === "city") {
+      a += 0.006 * (n - a);
+      out[i] = a * 6 * (0.8 + 0.2 * Math.sin(t * 0.5));
+    } else if (kind === "night") {
+      a += 0.05 * (n - a);
+      const chirp = Math.sin(2 * Math.PI * 4600 * t) * (Math.sin(2 * Math.PI * 28 * t) > 0.3 ? 1 : 0) * (Math.sin(2 * Math.PI * 0.6 * t) > 0 ? 1 : 0);
+      out[i] = a * 0.5 + chirp * 0.05;
+    } else {
+      // forest: soft air + leaves
+      a += 0.03 * (n - a);
+      b += 0.3 * (a - b);
+      out[i] = (a - b * 0.5) * 1.2;
+    }
+  }
+  if (kind === "forest") {
+    // A few distant birds: short falling-then-rising chirps at fixed "random" times.
+    const pick = noiseMaker(41);
+    for (let at = 1.3; at < seconds - 0.5; at += 2.2 + (pick() + 1) * 2.4) {
+      const f0 = 2600 + (pick() + 1) * 900;
+      for (let c = 0; c < 3; c++) {
+        const start = Math.round((at + c * 0.13) * RATE);
+        let phase = 0;
+        for (let k = 0; k < RATE * 0.09 && start + k < out.length; k++) {
+          const p = k / (RATE * 0.09);
+          phase += (2 * Math.PI * (f0 + 900 * Math.sin(Math.PI * p))) / RATE;
+          out[start + k]! += Math.sin(phase) * Math.sin(Math.PI * p) * 0.12;
+        }
+      }
+    }
+  }
+  return out;
+}
