@@ -268,6 +268,9 @@ importers:
       '@fontsource/baloo-2':
         specifier: 5.3.0
         version: 5.3.0
+      '@fontsource/bebas-neue':
+        specifier: 5.2.7
+        version: 5.2.7
       '@fontsource/khand':
         specifier: 5.3.0
         version: 5.3.0
@@ -794,6 +797,9 @@ packages:
 
   '@fontsource/baloo-2@5.3.0':
     resolution: {integrity: sha512-CBuxZ27jvMmD5+KaaPkMWv/yjdRNppVAd5/002yAyvyQyLNL3aZCbkx6gbAT/bjxPd1A0VMdDQjfcELI8chccQ==}
+
+  '@fontsource/bebas-neue@5.2.7':
+    resolution: {integrity: sha512-DsmBrmq55d9BCU0mt4DT4RZDdH8vhWRKEUOfbuNB1EEjMuwbtFvM8N+3gIlkYSFbsb10P8Q19BV5OdpMu2h0fA==}
 
   '@fontsource/khand@5.3.0':
     resolution: {integrity: sha512-XgRPIi8UxIdvugPUPTjv2tQMSyqAvsZS5dnpvugLAMwnxIrbFM+4uSjpg6psTlTsN5AigUAnoX1Xum0o2OtA5w==}
@@ -3321,6 +3327,8 @@ snapshots:
   '@fontsource/anton@5.3.0': {}
 
   '@fontsource/baloo-2@5.3.0': {}
+
+  '@fontsource/bebas-neue@5.2.7': {}
 
   '@fontsource/khand@5.3.0': {}
 

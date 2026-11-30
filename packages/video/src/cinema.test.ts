@@ -1,0 +1,111 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { captionTop, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, numbersIn, planCamera, qualityCheck, shotTypeOf, spokenNumbers, unsupportedNumbers } from "./cinema";
+import { pickFile, sharpnessOf } from "./stock";
+
+test("shot types: the AI's answer, else a guess from the words", () => {
+  assert.equal(shotTypeOf("macro"), "macro");
+  assert.equal(shotTypeOf("", "himalaya aerial view"), "aerial");
+  assert.equal(shotTypeOf("nonsense", "coral reef fish"), "underwater");
+  assert.equal(shotTypeOf("", "kathmandu city"), "wide");
+});
+
+test("search asks for the planned kind of shot first", () => {
+  assert.deepEqual(cinematicQueries(["snow leopard", "leopard"], "macro"), ["snow leopard macro close up", "snow leopard", "leopard"]);
+  assert.deepEqual(cinematicQueries(["himalaya aerial"], "aerial"), ["himalaya aerial"]);
+  assert.deepEqual(cinematicQueries(["kathmandu"], "wide"), ["kathmandu"]);
+});
+
+test("grade from the topic", () => {
+  assert.equal(gradeFor("ocean", "anything"), "ocean");
+  assert.equal(gradeFor("", "Why snow leopards cannot roar"), "wildlife");
+  assert.equal(gradeFor("", "The Rana dynasty of Nepal"), "history");
+  assert.equal(gradeFor("", "How batteries work"), "science");
+});
+
+test("camera plan follows the story", () => {
+  const base = { startMs: 0, endMs: 1000, photo: false };
+  const plan = planCamera([
+    { ...base, order: 1, purpose: "hook", shot: "close", extra: false },
+    { ...base, order: 2, purpose: "point", shot: "aerial", extra: false },
+    { ...base, order: 2, purpose: "point", shot: "aerial", extra: true },
+    { ...base, order: 3, purpose: "point", shot: "wide", extra: false, year: true },
+    { ...base, order: 4, purpose: "open_loop", shot: "wide", extra: false },
+    { ...base, order: 5, purpose: "payoff", shot: "macro", extra: false },
+  ]);
+  assert.deepEqual(plan.map((p) => p.transition), ["cut", "cut", "zoom", "light", "whip", "flash"]);
+  assert.equal(plan[0]!.move, "push");
+  assert.equal(plan[1]!.move, "panRight");
+  assert.equal(plan[2]!.move, "panLeft");
+  assert.equal(plan[3]!.move, "pull");
+  assert.equal(plan[5]!.move, "push");
+});
+
+test("years, captions away from the subject", () => {
+  assert.ok(hasYear("It became official in 1962."));
+  assert.ok(hasYear("सन् १९६२ मा"));
+  assert.ok(!hasYear("about 300 to 400 animals"));
+  assert.equal(captionTop("bottom", false), "30%");
+  assert.equal(captionTop("middle", false), "66%");
+  assert.equal(captionTop(undefined, false), "60%");
+});
+
+test("numbers: digits, Nepali digits and English words", () => {
+  assert.deepEqual(numbersIn("8,849 m and १९६२"), ["8849", "1962"]);
+  assert.deepEqual(spokenNumbers("nineteen sixty-two"), ["1962"]);
+  assert.deepEqual(spokenNumbers("one hundred ninety-three countries"), ["193"]);
+  assert.deepEqual(spokenNumbers("five thousand five hundred metres"), ["5500"]);
+});
+
+test("fact check flags numbers that no fact contains", () => {
+  const facts = ["Snow leopards live at 3,000 to 5,500 metres.", "Nepal has an estimated 301-400 snow leopards."];
+  assert.deepEqual(unsupportedNumbers(["They live up to five thousand five hundred metres high."], facts), []);
+  assert.deepEqual(unsupportedNumbers(["They can jump fifteen metres."], facts), ["15"]);
+  assert.deepEqual(unsupportedNumbers(["Two cubs"], facts), []);
+});
+
+test("empty shots are merged into the one before (no repeated pictures)", () => {
+  const shots = [
+    { startMs: 0, endMs: 1000 },
+    { startMs: 1000, endMs: 2000 },
+    { startMs: 2000, endMs: 3000 },
+  ];
+  const r = mergeEmptyShots(shots, ["a", null, "c"]);
+  assert.deepEqual(r.media, ["a", "c"]);
+  assert.equal(r.shots[0]!.endMs, 2000);
+  const r2 = mergeEmptyShots(shots, [null, "b", "c"]);
+  assert.deepEqual(r2.media, ["b", "c"]);
+  assert.equal(r2.shots[0]!.startMs, 0);
+});
+
+test("sharpness: a wide clip in a tall Short needs a big file", () => {
+  assert.equal(sharpnessOf(1080, 1920, true), 1);
+  assert.ok(Math.abs(sharpnessOf(1920, 1080, true) - 0.5625) < 0.001);
+  const files = [
+    { width: 1280, height: 720 },
+    { width: 1920, height: 1080 },
+    { width: 3840, height: 2160 },
+  ];
+  assert.equal(pickFile(files, false)!.width, 1920);
+  assert.equal(pickFile(files, true)!.width, 3840);
+});
+
+test("quality check lists the problems", () => {
+  const r = qualityCheck({
+    language: "en",
+    hookLines: ["This big cat", "cannot roar"],
+    shots: [
+      { id: "p:1", checked: true, lowRes: false, durationMs: 2000, transition: "cut" },
+      { id: "p:1", checked: false, lowRes: true, durationMs: 9000, transition: "whip" },
+    ],
+    spokenLines: ["This big cat cannot roar.", "It can jump fifteen metres?"],
+    captionWords: ["This"],
+    facts: ["Snow leopards cannot roar."],
+    cards: [],
+    lastPurpose: "loop_back",
+    musicVolume: 0.22,
+    logoScale: 0.7,
+  });
+  const bad = r.items.filter((i) => !i.ok).map((i) => i.key);
+  assert.deepEqual(bad.sort(), ["claims", "relevance", "repeats", "transitions", "weak"]);
+});

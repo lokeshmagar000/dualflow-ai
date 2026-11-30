@@ -9,5 +9,5 @@ export { suggestTopic, topicNotes, TopicIdeaSchema, DEFAULT_NICHE, type TopicIde
 export { findHashtags, mergeHashtags, parseHashtags, cleanTag, MAX_HASHTAGS } from "./hashtags";
 export { suggestPoliticsTopic, PoliticsIdeaSchema, dayMonth, type TopicSource } from "./politics";
 export { fetchNepalPoliticsNews, parseNewsRss, dedupeNews, type NewsItem } from "./news";
-export { scriptText, trustedNewsCards, trustedPeople } from "./script";
+export { scriptText, trustedNewsCards, trustedPeople, devanagariShare } from "./script";
 export { claudeCheckPictures, type PictureForCheck } from "./vision";

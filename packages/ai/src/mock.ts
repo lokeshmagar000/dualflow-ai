@@ -28,16 +28,17 @@ export function mockResearch(input: { title: string; format: "SHORT" | "LONG" })
     ],
     // The same 5 scenes are used by BOTH languages, like the real pipeline.
     visualPlan: [
-      { purpose: "hook", idea: `Grab attention with a question about ${t}`, visualQuery: "curious person looking up", backupQuery: "curious person", altQuery: "", newsPhoto: "", mustShow: "a curious person" },
-      { purpose: "point", idea: `First main point about ${t}`, visualQuery: "nepal landscape", backupQuery: "nepal", altQuery: "", newsPhoto: "", mustShow: "a landscape in Nepal" },
-      { purpose: "point", idea: `Second main point about ${t}`, visualQuery: "city street kathmandu", backupQuery: "kathmandu", altQuery: "", newsPhoto: "", mustShow: "a street in Kathmandu" },
-      { purpose: "example", idea: `A simple real-life example`, visualQuery: "people talking", backupQuery: "people", altQuery: "", newsPhoto: "", mustShow: "people talking" },
-      { purpose: "call_to_action", idea: "Ask viewers to like and follow", visualQuery: "phone like button", backupQuery: "smartphone", altQuery: "", newsPhoto: "", mustShow: "a smartphone" },
+      { purpose: "hook", idea: `Grab attention with a question about ${t}`, visualQuery: "curious person looking up", backupQuery: "curious person", altQuery: "", newsPhoto: "", mustShow: "a curious person", shot: "" },
+      { purpose: "point", idea: `First main point about ${t}`, visualQuery: "nepal landscape", backupQuery: "nepal", altQuery: "", newsPhoto: "", mustShow: "a landscape in Nepal", shot: "" },
+      { purpose: "point", idea: `Second main point about ${t}`, visualQuery: "city street kathmandu", backupQuery: "kathmandu", altQuery: "", newsPhoto: "", mustShow: "a street in Kathmandu", shot: "" },
+      { purpose: "example", idea: `A simple real-life example`, visualQuery: "people talking", backupQuery: "people", altQuery: "", newsPhoto: "", mustShow: "people talking", shot: "" },
+      { purpose: "call_to_action", idea: "Ask viewers to like and follow", visualQuery: "phone like button", backupQuery: "smartphone", altQuery: "", newsPhoto: "", mustShow: "a smartphone", shot: "" },
     ],
     focus: t,
     broll: [],
     chapters: [],
     thumbnailQuery: "nepal mountains",
+    grade: "",
   };
 }
 
@@ -52,6 +53,7 @@ function mockLongResearch(t: string): Research {
     altQuery: places[(i + 1) % places.length]!,
     newsPhoto: "",
     mustShow: places[i % places.length]!,
+    shot: "",
   });
   const visualPlan = [scene("hook", 0), scene("point", 1)];
   const chapters: Research["chapters"] = [];
@@ -69,6 +71,7 @@ function mockLongResearch(t: string): Research {
     focus: t,
     broll: places.map((q) => ({ query: q, mustShow: q })),
     thumbnailQuery: "nepal mountains",
+    grade: "",
   };
 }
 

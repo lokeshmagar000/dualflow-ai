@@ -31,6 +31,10 @@ export type FoundMedia = {
   credit?: string;
   /** News photos: show the whole photo (see Media.fit). */
   fit?: "contain";
+  /** How sharp it looks at our video size: 1 = full resolution, 0.5 = blown up 2x (blurry). */
+  sharpness?: number;
+  /** Where the main subject is in the picture (from the picture check), so captions avoid it. */
+  subjectZone?: "top" | "middle" | "bottom";
 };
 
 /** Which stock site to use, or null for colour backgrounds. */
@@ -98,7 +102,32 @@ export type Candidate = {
   sourceUrl: string;
   /** A small picture of the clip/photo, so the picture check can look at it before we download. */
   preview?: string;
+  /** 1 = sharp at our video size; under 0.6 = blown up a lot (looks blurry). Unknown = 1. */
+  sharpness?: number;
+  /** From the picture check: where the main subject sits in the frame. */
+  zone?: "top" | "middle" | "bottom";
 };
+
+/**
+ * How sharp a file looks when it fills our frame ("cover"): 1 = at least full resolution,
+ * 0.5 = it has to be blown up 2x. A wide clip in a tall Short is cut at the sides, so it needs a
+ * much bigger file (a 1920x1080 clip fills a 1080x1920 Short only at 0.56).
+ */
+export function sharpnessOf(w: number, h: number, tall: boolean): number {
+  if (!(w > 0 && h > 0)) return 1;
+  const [tw, th] = tall ? [1080, 1920] : [1920, 1080];
+  return Math.min(1, 1 / Math.max(tw / w, th / h));
+}
+
+/**
+ * The best file of a clip for our size: the smallest one that is sharp enough (0.75+, so we do not
+ * download huge 4K files for nothing), else the sharpest one there is (at most 4K).
+ */
+export function pickFile<T extends { width: number; height: number }>(files: T[], tall: boolean): T | undefined {
+  const ok = files.filter((f) => f.width > 0 && f.height > 0 && f.width <= 3840 && f.height <= 3840);
+  const sharpEnough = ok.filter((f) => sharpnessOf(f.width, f.height, tall) >= 0.75).sort((a, b) => a.width * a.height - b.width * b.height);
+  return sharpEnough[0] ?? ok.sort((a, b) => sharpnessOf(b.width, b.height, tall) - sharpnessOf(a.width, a.height, tall))[0];
+}
 
 const STOP_WORDS = new Set(["a", "an", "the", "of", "in", "on", "at", "with", "and", "or", "to", "for", "from", "by"]);
 
@@ -131,7 +160,9 @@ export function rankCandidates(query: string, candidates: Candidate[], minSecond
       const match = tagMatch(query, c.tags);
       const longEnough = c.kind === "image" || c.duration >= Math.max(4, minSeconds) ? 1 : 0;
       // The site's own order counts a little too (its first results are usually the best).
-      const score = match * 4 + (c.rightShape ? 1.5 : 0) + longEnough - position * 0.05;
+      // Blurry (blown-up) footage loses points: "replace weak footage instead of hiding it".
+      const blurry = (c.sharpness ?? 1) < 0.6 ? 1.5 : 0;
+      const score = match * 4 + (c.rightShape ? 1.5 : 0) + longEnough - blurry - position * 0.05;
       return { ...c, score, match };
     })
     .sort((a, b) => b.score - a.score);
@@ -145,7 +176,6 @@ async function search(
   photos: boolean,
 ): Promise<Candidate[]> {
   const tall = format === "SHORT";
-  const targetWidth = tall ? 1080 : 1920;
   if (provider === "pixabay") {
     const key = encodeURIComponent(process.env.PIXABAY_API_KEY!);
     const q = encodeURIComponent(query.trim().slice(0, 100));
@@ -153,24 +183,29 @@ async function search(
       const { hits } = await pixabay<{ hits: PixabayImage[] }>(
         `https://pixabay.com/api/?key=${key}&q=${q}&image_type=photo&orientation=${tall ? "vertical" : "horizontal"}&safesearch=true&per_page=20`,
       );
-      return (hits ?? []).map((i) => ({
-        id: i.id,
-        kind: "image" as const,
-        tags: i.tags ?? "",
-        duration: 0,
-        rightShape: true,
-        downloadUrl: i.largeImageURL,
-        sourceUrl: i.pageURL,
-        preview: i.webformatURL ?? i.previewURL,
-      }));
+      return (hits ?? []).map((i) => {
+        // largeImageURL is at most 1280 px on its long side.
+        const k = Math.min(1, 1280 / Math.max(i.imageWidth || 1280, i.imageHeight || 1280));
+        return {
+          id: i.id,
+          kind: "image" as const,
+          tags: i.tags ?? "",
+          duration: 0,
+          rightShape: true,
+          downloadUrl: i.largeImageURL,
+          sourceUrl: i.pageURL,
+          preview: i.webformatURL ?? i.previewURL,
+          sharpness: sharpnessOf((i.imageWidth || 1280) * k, (i.imageHeight || 1280) * k, tall),
+        };
+      });
     }
     const { hits } = await pixabay<{ hits: PixabayVideo[] }>(
       `https://pixabay.com/api/videos/?key=${key}&q=${q}&safesearch=true&per_page=20`,
     );
     return (hits ?? []).flatMap((v) => {
-      // The file closest to our video size (not a huge 4K file).
+      // The smallest file that is still sharp at our size (a wide clip in a tall Short needs a bigger one).
       const sizes = Object.values(v.videos ?? {}).filter((f) => f?.url && f.width > 0);
-      const best = sizes.sort((a, b) => Math.abs(a.width - targetWidth) - Math.abs(b.width - targetWidth))[0];
+      const best = pickFile(sizes, tall);
       if (!best) return [];
       return [
         {
@@ -182,6 +217,7 @@ async function search(
           downloadUrl: best.url,
           sourceUrl: v.pageURL,
           preview: best.thumbnail ?? v.videos?.tiny?.thumbnail ?? v.videos?.small?.thumbnail,
+          sharpness: sharpnessOf(best.width, best.height, tall),
         },
       ];
     });
@@ -203,7 +239,8 @@ async function search(
       tags: `${p.alt ?? ""} ${slugWords(p.url)}`,
       duration: 0,
       rightShape: true,
-      downloadUrl: p.src[orientation] ?? p.src.large2x ?? p.src.original!,
+      // Pexels' ready-made sizes are small (portrait = 800x1200): ask for our exact size from the original.
+      downloadUrl: p.src.original ? `${p.src.original}?auto=compress&cs=tinysrgb&fit=crop&w=${tall ? 1080 : 1920}&h=${tall ? 1920 : 1080}` : p.src[orientation] ?? p.src.large2x!,
       sourceUrl: p.url,
       preview: p.src.medium ?? p.src.small,
     }));
@@ -213,9 +250,10 @@ async function search(
     key,
   );
   return (videos ?? []).flatMap((v) => {
-    const best = v.video_files
-      .filter((f) => f.file_type === "video/mp4" && f.width)
-      .sort((a, b) => Math.abs(a.width! - targetWidth) - Math.abs(b.width! - targetWidth))[0];
+    const best = pickFile(
+      v.video_files.filter((f) => f.file_type === "video/mp4" && f.width && f.height).map((f) => ({ ...f, width: f.width!, height: f.height! })),
+      tall,
+    );
     if (!best) return [];
     return [
       {
@@ -227,6 +265,7 @@ async function search(
         downloadUrl: best.link,
         sourceUrl: v.url,
         preview: v.image,
+        sharpness: sharpnessOf(best.width, best.height, tall),
       },
     ];
   });
@@ -439,7 +478,7 @@ export let visionRequests = 0;
 export type PictureChecker = (
   pictures: { mimeType: string; base64: string }[],
   instructions: string,
-) => Promise<{ pass: number[]; cost: { provider: string; units: number; unitType: string; usd: number } }>;
+) => Promise<{ pass: number[]; zones?: { n: number; zone: string }[]; cost: { provider: string; units: number; unitType: string; usd: number } }>;
 let otherChecker: { check: PictureChecker; first: boolean } | null = null;
 /** Money spent by the other checker (Claude), for the cost page. */
 export const visionCosts: { provider: string; units: number; unitType: string; usd: number }[] = [];
@@ -501,7 +540,14 @@ Be STRICT. Say a picture passes ONLY if a viewer would instantly see that exact 
 - FAIL pictures with AI-made or fake-looking faces, and any picture that pretends to show a specific,
   named real person who is not really in it.
 - Prefer real places, real people and real life with depth and movement.
-Answer with the numbers of the pictures that pass, BEST FIRST (the most lively, real, high-quality scene first).`;
+- DOCUMENTARY QUALITY: FAIL blurry, pixelated, low-resolution, badly lit or badly composed pictures,
+  drawings, cartoons, illustrations and AI-generated images. Animals must be REAL photos or footage
+  with correct anatomy and natural behaviour (never a toy, statue, costume or render), unless the line
+  is clearly about a statue or a toy.
+Answer with the numbers of the pictures that pass, BEST FIRST (the most cinematic, sharp, real scene first:
+wildlife-documentary quality, good light, the subject clear and big).
+For every picture that passes, also say in "zones" where its main subject (a face, the animal, the
+landmark) is in the frame, from top to bottom: "top", "middle" or "bottom".`;
   parts.push({ text: instructions });
   const body = {
     contents: [{ role: "user", parts }],
@@ -509,19 +555,33 @@ Answer with the numbers of the pictures that pass, BEST FIRST (the most lively, 
       responseMimeType: "application/json",
       responseJsonSchema: {
         type: "object",
-        properties: { pass: { type: "array", items: { type: "integer" } }, note: { type: "string" } },
+        properties: {
+          pass: { type: "array", items: { type: "integer" } },
+          zones: {
+            type: "array",
+            items: { type: "object", properties: { n: { type: "integer" }, zone: { type: "string", enum: ["top", "middle", "bottom"] } }, required: ["n", "zone"] },
+          },
+          note: { type: "string" },
+        },
         required: ["pass"],
       },
     },
   };
-  const pick = (pass: number[]) => pass.map((n) => withPictures[n - 1]?.c).filter((c): c is Candidate => Boolean(c));
+  const pick = (pass: number[], zones: { n: number; zone: string }[] = []) =>
+    pass
+      .map((n) => {
+        const c = withPictures[n - 1]?.c;
+        const zone = zones.find((z) => z.n === n)?.zone;
+        return c && (zone === "top" || zone === "middle" || zone === "bottom") ? { ...c, zone: zone as Candidate["zone"] } : c;
+      })
+      .filter((c): c is Candidate => Boolean(c));
   const askOther = async () => {
     if (!otherChecker) return null;
     try {
       const pictures = withPictures.map(({ part }) => ({ mimeType: part.inline_data.mime_type, base64: part.inline_data.data }));
-      const { pass, cost } = await otherChecker.check(pictures, instructions);
+      const { pass, cost, zones } = await otherChecker.check(pictures, instructions);
       visionCosts.push(cost);
-      return pick(pass);
+      return pick(pass, zones);
     } catch (err) {
       console.warn(`Picture check (Claude) failed (${(err as Error).message}).`);
       return null;
@@ -547,9 +607,9 @@ Answer with the numbers of the pictures that pass, BEST FIRST (the most lively, 
         }
         const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
         const text = (data.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? "").join("");
-        const { pass } = JSON.parse(text) as { pass: number[] };
+        const { pass, zones } = JSON.parse(text) as { pass: number[]; zones?: { n: number; zone: string }[] };
         visionRequests++;
-        return pick(pass);
+        return pick(pass, zones ?? []);
       } catch (err) {
         console.warn(`Picture check: ${model} failed (${(err as Error).message}).`);
       }
@@ -618,7 +678,17 @@ export async function findCheckedMedia(
     const file = `${name}.${pick.kind === "video" ? "mp4" : "jpg"}`;
     await download(pick.downloadUrl, path.join(dir, file));
     used.add(pick.id);
-    return { file, kind: pick.kind, sourceUrl: pick.sourceUrl, provider: pick.provider ?? provider, id: pick.id, durationSec: pick.duration, checked };
+    return {
+      file,
+      kind: pick.kind,
+      sourceUrl: pick.sourceUrl,
+      provider: pick.provider ?? provider,
+      id: pick.id,
+      durationSec: pick.duration,
+      checked,
+      sharpness: pick.sharpness,
+      subjectZone: pick.zone,
+    };
   };
   for (let i = 0; i < Math.min(ordered.length, CHECK_BATCH * 3); i += CHECK_BATCH) {
     const batch = ordered.slice(i, i + CHECK_BATCH);

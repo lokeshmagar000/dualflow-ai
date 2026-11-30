@@ -10,7 +10,7 @@ on:
       what:
         description: "style-v2 = before/after videos; thumbnails = the 5 thumbnail styles (NE + EN, 3 sizes)"
         type: choice
-        options: [style-v2, thumbnails]
+        options: [style-v2, thumbnails, cinematic]
         default: style-v2
 permissions:
   contents: write
@@ -42,8 +42,11 @@ jobs:
       - name: Render the 5 thumbnail styles (English and Nepali, 3 sizes)
         if: inputs.what == 'thumbnails'
         run: pnpm --filter @dualflow/video exec tsx src/thumbnail.sample.ts "$GITHUB_WORKSPACE/samples/thumbnails"
+      - name: Render the cinematic documentary sample (English and Nepali)
+        if: inputs.what == 'cinematic'
+        run: pnpm --filter @dualflow/worker exec tsx src/cinema-sample.ts "$GITHUB_WORKSPACE/samples/cinematic"
       - name: Render before + after (English and Nepali)
-        if: inputs.what != 'thumbnails'
+        if: inputs.what == 'style-v2'
         run: pnpm --filter @dualflow/worker exec tsx src/style-v2-sample.ts "$GITHUB_WORKSPACE/samples/style-v2"
       - name: Save the videos to the branch
         run: |

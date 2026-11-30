@@ -4,7 +4,54 @@
  */
 import type { Media, VideoWord } from "./types";
 
-export type V2Shot = { startMs: number; endMs: number; media?: Media | null };
+/**
+ * CINEMATIC (documentary look). What kind of shot a scene needs, like a film-maker's shot list:
+ *   wide        establishes the place (landscape, city, habitat)
+ *   close       a face, an animal, an emotional or dramatic moment
+ *   macro       tiny details: eyes, skin, fur, insects, textures
+ *   aerial      from above (drone): mountains, rivers, cities
+ *   underwater  under the sea or a lake
+ *   tracking    the camera follows something that moves
+ *   detail      an object or a part of something
+ *   map         a map, the globe, the earth from space
+ *   archive     a real old photo, painting or document (history)
+ */
+export type ShotType = "wide" | "close" | "macro" | "aerial" | "underwater" | "tracking" | "detail" | "map" | "archive";
+/** The camera move on a shot (see Background in common.tsx). */
+export type CameraMove = "push" | "pull" | "panLeft" | "panRight" | "rise" | "dolly" | "still";
+/**
+ * How a shot starts (chosen by the story, never at random; see cinema.ts planCamera):
+ *   cut    hard cut, the documentary default inside one idea
+ *   blur   short directional blur in the camera's direction (motion match between ideas)
+ *   zoom   smooth zoom-through: another view of the SAME subject
+ *   whip   fast whip pan: a NEW part of the story ("but that's not all")
+ *   light  warm light flash: a jump in time (a year, history)
+ *   flash  white flash + bass hit: the big reveal (payoff)
+ */
+export type TransitionKind = "cut" | "blur" | "zoom" | "whip" | "light" | "flash";
+/** The documentary colour grade of the whole video (one per video, so it stays consistent). */
+export type Grade = "wildlife" | "ocean" | "mountain" | "sky" | "history" | "culture" | "city" | "science";
+
+export type V2Shot = {
+  startMs: number;
+  endMs: number;
+  media?: Media | null;
+  /** CINEMATIC: camera move, how the shot starts, and a soft focus pull at the start (macro / close-ups). */
+  move?: CameraMove;
+  transition?: TransitionKind;
+  focusPull?: boolean;
+};
+
+/**
+ * CINEMATIC look settings (null = the older Style V2 look).
+ * Remotion fills a missing prop from Root.tsx's example, so always send it.
+ */
+export type V2Cinema = {
+  grade: Grade;
+  /** Quiet nature / city sound under everything (code-made, so we own it). */
+  ambienceFile: string | null;
+  ambienceVolume: number;
+};
 
 /** What kind of animation a card gets. */
 export type V2CardKind = "number" | "year" | "date" | "time";
@@ -78,6 +125,8 @@ export type V2Props = {
   wide?: boolean;
   /** FULL VIDEO: chapter titles ([] = none). */
   chapters?: V2Chapter[];
+  /** CINEMATIC documentary look (null = Style V2 look). Always send it (see V2Cinema). */
+  cinema?: V2Cinema | null;
 };
 
 /** Lower case, no punctuation: used to match key words. */

@@ -11,6 +11,10 @@ import { claudeCost, type CostLine } from "./cost";
 
 const PassSchema = z.object({
   pass: z.array(z.number().int()).describe("Numbers of the pictures that pass, best first. Empty if none pass."),
+  zones: z
+    .array(z.object({ n: z.number().int(), zone: z.enum(["top", "middle", "bottom"]) }))
+    .default([])
+    .describe("For each passing picture: where its main subject is in the frame (top, middle or bottom)."),
   note: z.string().describe("One short sentence about why."),
 });
 
@@ -27,7 +31,7 @@ export interface PictureForCheck {
  * Ask Claude which pictures pass. `instructions` = the same strict rules the Gemini check uses.
  * Returns 1-based picture numbers, best first.
  */
-export async function claudeCheckPictures(pictures: PictureForCheck[], instructions: string): Promise<{ pass: number[]; cost: CostLine }> {
+export async function claudeCheckPictures(pictures: PictureForCheck[], instructions: string): Promise<{ pass: number[]; zones: { n: number; zone: string }[]; cost: CostLine }> {
   const content: ({ type: "text"; text: string } | { type: "image"; source: { type: "base64"; media_type: ClaudeImageType; data: string } })[] = [];
   pictures.forEach((p, i) => {
     const mediaType = (CLAUDE_IMAGE_TYPES as readonly string[]).includes(p.mimeType) ? (p.mimeType as ClaudeImageType) : "image/jpeg";
@@ -45,5 +49,5 @@ export async function claudeCheckPictures(pictures: PictureForCheck[], instructi
   });
   if (res.stop_reason === "refusal") throw new Error("Picture check was declined by the model.");
   if (!res.parsed_output) throw new Error("Could not read the picture check answer.");
-  return { pass: res.parsed_output.pass, cost: claudeCost(model, res.usage) };
+  return { pass: res.parsed_output.pass, zones: res.parsed_output.zones ?? [], cost: claudeCost(model, res.usage) };
 }
