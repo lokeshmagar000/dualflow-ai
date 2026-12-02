@@ -33,15 +33,12 @@
  */
 import { prisma } from "@dualflow/db";
 import { enqueue } from "@dualflow/queue";
-import { GROWTH_CATEGORY, JOB_NAMES, LANGUAGES } from "@dualflow/shared";
-import { aiProvider, currentQuotaDayStart, suggestTopic, topicNotes } from "@dualflow/ai";
+import { GEMINI_REQUESTS_PER_STORY, GROWTH_CATEGORY, JOB_NAMES, LANGUAGES } from "@dualflow/shared";
+import { aiProvider, currentQuotaDayStart, nextQuotaReset, suggestTopic, topicNotes } from "@dualflow/ai";
 import { calendarNote, growthSettings, nextSeriesEpisode } from "./growth-topic";
 import { geminiDailyLimit } from "./budget";
 import { createPoliticsTopic, isPoliticsTurn, politicsSettings } from "./politics-topic";
 import { applyDashboardAiChoice } from "./ai-choice";
-
-/** Gemini requests one whole story needs: 1 topic + 2 research + 2 scripts, plus room for one retry. */
-const GEMINI_REQUESTS_PER_STORY = 6;
 
 /** Midnight of today in the given time zone, as a UTC Date. */
 export function startOfLocalDay(timeZone: string, now = new Date()): Date {
@@ -168,7 +165,17 @@ async function main() {
         where: { workspaceId: workspace.id, provider: { startsWith: "gemini:" }, createdAt: { gte: currentQuotaDayStart() } },
       });
       if ((used._sum.units ?? 0) + GEMINI_REQUESTS_PER_STORY > geminiDailyLimit()) {
-        console.log("Not enough free Gemini requests left today for a whole story. Trying again after the reset.");
+        const resetAt = nextQuotaReset().toLocaleTimeString("en-US", { timeZone, hour: "numeric", minute: "2-digit" });
+        const msg =
+          `No video made: the free Gemini requests for today are used up (${used._sum.units ?? 0} of ${geminiDailyLimit()}). ` +
+          `They reset at ${resetAt} (${timeZone}). To make a video now, choose Claude in Settings > AI for writing.`;
+        if (force) {
+          // "Generate now" was pressed: make the run RED so it does not look like it worked.
+          console.log(`::error title=No video made::${msg}`);
+          process.exitCode = 1;
+        } else {
+          console.log(msg);
+        }
         return;
       }
     }

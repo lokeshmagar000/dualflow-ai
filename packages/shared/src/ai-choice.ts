@@ -12,6 +12,9 @@ export const AI_SETTING_KEYS = {
 export const AI_TEXT_PROVIDERS = ["claude", "gemini"] as const;
 export type AITextProvider = (typeof AI_TEXT_PROVIDERS)[number];
 
+/** Gemini requests one whole story needs: 1 topic + 2 research + 2 scripts, plus room for one retry. */
+export const GEMINI_REQUESTS_PER_STORY = 6;
+
 /** Used until the owner picks one on the dashboard. */
 export const DEFAULT_AI_TEXT_PROVIDER: AITextProvider = "claude";
 

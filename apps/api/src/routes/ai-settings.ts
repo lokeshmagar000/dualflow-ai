@@ -20,7 +20,7 @@ import {
 } from "@dualflow/shared";
 import { getDefaultWorkspace } from "../workspace";
 
-async function readSettings(workspaceId: string) {
+export async function readSettings(workspaceId: string) {
   const rows = await prisma.appSetting.findMany({ where: { workspaceId, key: { startsWith: "ai." } } });
   const get = (key: string) => rows.find((r) => r.key === key)?.value;
   const provider = get(AI_SETTING_KEYS.provider);
