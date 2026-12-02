@@ -97,7 +97,8 @@ export function hookFromTitle(title: string): string[] {
   return [words.slice(0, half).join(" "), words.slice(half).join(" ")];
 }
 
-export type SavedClip = { key: string; title: string; startSec: number; durationSec: number };
+/** thumbKey: the short's own 9:16 thumbnail (made since 2026-12-02; older shorts have none). */
+export type SavedClip = { key: string; title: string; startSec: number; durationSec: number; thumbKey?: string };
 
 /** Cut, re-draw tall and upload 2-3 shorts. Returns what was saved (for the Ready page). */
 export async function makeShorts(input: {
@@ -108,6 +109,8 @@ export async function makeShorts(input: {
   research: unknown;
   text: Partial<V2Text> | null;
   scenes: SceneRow[];
+  /** Draws the short's own 9:16 thumbnail (title = the chapter title) into `file`. */
+  thumbnail?: (title: string, n: number, file: string) => Promise<void>;
 }): Promise<SavedClip[]> {
   const { props, job, folder, language } = input;
   const max = Number(process.env.FULL_SHORTS ?? 3);
@@ -141,7 +144,20 @@ export async function makeShorts(input: {
     const key = `${folder}/${name}.mp4`;
     await saveFile(key, await readFile(file));
     await Promise.all([raw, file].map((f) => rm(f, { force: true }))); // free the runner's disk
-    saved.push({ key, title, startSec: Math.round(w.fromMs / 100) / 10, durationSec: Math.round(durationMs / 100) / 10 });
+    // Its own thumbnail (9:16). A failed thumbnail never loses the short.
+    let thumbKey: string | undefined;
+    if (input.thumbnail) {
+      try {
+        const thumbFile = path.join(job.dir, `${name}-thumbnail.jpg`);
+        await input.thumbnail(title, i + 1, thumbFile);
+        thumbKey = `${folder}/${name}-thumbnail.jpg`;
+        await saveFile(thumbKey, await readFile(thumbFile));
+      } catch (err) {
+        thumbKey = undefined;
+        console.warn(`[shorts] ${language} short ${i + 1}: no thumbnail (${(err as Error).message}).`);
+      }
+    }
+    saved.push({ key, title, startSec: Math.round(w.fromMs / 100) / 10, durationSec: Math.round(durationMs / 100) / 10, ...(thumbKey ? { thumbKey } : {}) });
     console.log(`[shorts] ${language} short ${i + 1} (${Math.round(durationMs / 1000)} s, "${title}") made in ${Math.round((Date.now() - started) / 1000)} s`);
   }
   return saved;

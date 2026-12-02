@@ -12,7 +12,7 @@
 import { prisma, Prisma } from "@dualflow/db";
 import { findHashtags, researchTopic, writeScript, type Research, type TopicSource } from "@dualflow/ai";
 import { GROWTH_CATEGORY, growthSeries, seriesFollowText, seriesLabel, seriesPlaylist, seriesTitle } from "@dualflow/shared";
-import { BRAND_COLORS, brandFor, politicsSeries, POLITICS_CATEGORY, sourceLine, JOB_NAMES, THUMBNAIL_SIZE_NAMES, thumbnailKeyFor, videoStyle, type JobName, type Language, type PipelineJobData } from "@dualflow/shared";
+import { BRAND_COLORS, brandFor, politicsSeries, POLITICS_CATEGORY, sourceLine, JOB_NAMES, videoStyle, type JobName, type Language, type PipelineJobData } from "@dualflow/shared";
 import { AIQuotaError, nextQuotaReset } from "@dualflow/ai";
 import {
   buildCues,
@@ -639,54 +639,53 @@ const render: Step = async (data) => {
     }
     console.log(`[render] ${language} video made in ${Math.round((Date.now() - started) / 1000)} s`);
 
-    // Thumbnails: one per platform size, with a photo of the video's main subject
-    // (the research step picks the search words). No photo found: a frame from the first clip.
+    // Thumbnail: ONE picture in the video's own shape (owner's rule, 2026-12-02):
+    //   short video -> 1080x1920 (9:16, Shorts / Reels / TikTok)
+    //   full video  -> 1280x720 (16:9, YouTube)
+    // It uses a photo of the video's main subject (the research step picks the search words).
+    // No photo found: a frame from the first clip.
     const research = story.research as { thumbnailQuery?: string } | null;
     const thumbQuery = research?.thumbnailQuery || plan[0]?.visualQuery || story.topic.title;
     const photoIds = new Set<number>();
     // Picture check: the photo must really show the subject (no wrong place, no fake faces).
     const thumbCheck = { mustShow: thumbQuery, topic: story.topic.title };
-    const tallPhoto = await findPhoto(thumbQuery, true, job.dir, "thumb-photo-tall", photoIds, thumbCheck);
-    const widePhoto = await findPhoto(thumbQuery, false, job.dir, "thumb-photo-wide", photoIds, thumbCheck);
+    const mainSize = mainThumbnailSize(format);
+    const tall = mainSize === "shorts";
+    // First a photo in the right shape; only if none is found, try the other shape.
+    const thumbPhoto =
+      (await findPhoto(thumbQuery, tall, job.dir, "thumb-photo", photoIds, thumbCheck)) ??
+      (await findPhoto(thumbQuery, !tall, job.dir, "thumb-photo-other", photoIds, thumbCheck));
     const firstClip = media.find((m) => m) ?? null;
     const clipFrame: Media | null = firstClip ? { ...toMedia(firstClip)!, atSec: 1.5 } : null;
-    const mainSize = mainThumbnailSize(format);
     const thumbEp = seriesEpisodeOf(story.topic, language);
     const thumbSeries = thumbEp ? { label: thumbEp.label, color: thumbEp.color, ink: thumbEp.ink } : null;
-    const thumbFiles: Record<string, string> = {};
     // One of 5 styles (number / question / cinematic / close-up / Nepal map), rotated per story.
     const thumbHeadline = variant.thumbnailHeadline || variant.title || story.topic.title;
     const thumbStyle = pickThumbnailStyle({
       headline: thumbHeadline,
       seed: story.id,
       topic: `${story.topic.title} ${thumbQuery}`,
-      hasPicture: Boolean(tallPhoto ?? widePhoto ?? clipFrame),
+      hasPicture: Boolean(thumbPhoto ?? clipFrame),
       forced: process.env.THUMBNAIL_STYLE,
     });
-    console.log(`[render] ${language} thumbnail style: ${thumbStyle}`);
-    for (const size of THUMBNAIL_SIZE_NAMES) {
-      const photo = size === "youtube" ? (widePhoto ?? tallPhoto) : (tallPhoto ?? widePhoto);
-      const file = path.join(job.dir, size === mainSize ? "thumbnail.jpg" : `thumbnail-${size}.jpg`);
-      await renderThumbnail(
-        {
-          format,
-          size,
-          language,
-          headline: thumbHeadline,
-          style: thumbStyle,
-          media: photo ? toMedia(photo) : clipFrame,
-          brand,
-          brandTag: brandInfo.tag, // always a string: "" = no label (see Root.tsx)
-          accent,
-          // Growth series: the same coloured "NEPAL FACT #12" badge on every episode.
-          ...(thumbSeries ? { series: thumbSeries } : {}),
-        },
-        file,
-      );
-      thumbFiles[size] = file;
-    }
-    const thumbFile = thumbFiles[mainSize]!;
-    const extraSizes = THUMBNAIL_SIZE_NAMES.filter((size) => size !== mainSize);
+    console.log(`[render] ${language} thumbnail: ${mainSize} size, style ${thumbStyle}`);
+    const thumbFile = path.join(job.dir, "thumbnail.jpg");
+    await renderThumbnail(
+      {
+        format,
+        size: mainSize,
+        language,
+        headline: thumbHeadline,
+        style: thumbStyle,
+        media: thumbPhoto ? toMedia(thumbPhoto) : clipFrame,
+        brand,
+        brandTag: brandInfo.tag, // always a string: "" = no label (see Root.tsx)
+        accent,
+        // Growth series: the same coloured "NEPAL FACT #12" badge on every episode.
+        ...(thumbSeries ? { series: thumbSeries } : {}),
+      },
+      thumbFile,
+    );
 
     // Upload. The run number in the folder keeps a retry from overwriting older files.
     const folder = `stories/${story.id}/${language}/run-${data.run ?? 1}`;
@@ -694,21 +693,48 @@ const render: Step = async (data) => {
     const thumbKey = `${folder}/thumbnail.jpg`;
     await saveFile(videoKey, await readLocal(videoFile));
     await saveFile(thumbKey, await readLocal(thumbFile));
-    for (const size of extraSizes) await saveFile(thumbnailKeyFor(thumbKey, size), await readLocal(thumbFiles[size]!));
     // Optional: also keep a copy here (GitHub shows them as a download, so you can watch them).
     if (process.env.VIDEO_COPY_DIR) {
       await mkdir(process.env.VIDEO_COPY_DIR, { recursive: true });
       const name = `${story.topic.title}-${language}`.replace(/[^\p{L}\p{N}]+/gu, "-").slice(0, 80);
       await copyFile(videoFile, path.join(process.env.VIDEO_COPY_DIR, `${name}.mp4`));
       await copyFile(thumbFile, path.join(process.env.VIDEO_COPY_DIR, `${name}.jpg`));
-      for (const size of extraSizes) await copyFile(thumbFiles[size]!, path.join(process.env.VIDEO_COPY_DIR, `${name}-${size}.jpg`));
     }
 
     // FULL VIDEO: cut 2-3 shorts out of it (same voice, pictures and cards; no AI cost).
     let clips: SavedClip[] | null = null;
     if (long && fullProps) {
       try {
-        clips = await makeShorts({ props: fullProps, job, folder, language, research: story.research, text: variant.style as Partial<V2Text> | null, scenes: variant.scenes });
+        // Each short gets its own tall (9:16) thumbnail. One tall photo is found once and shared.
+        let shortPhoto: Media | null | undefined;
+        const shortThumb = async (title: string, n: number, file: string) => {
+          if (shortPhoto === undefined) {
+            const found = await findPhoto(thumbQuery, true, job.dir, "thumb-photo-short", photoIds, thumbCheck);
+            shortPhoto = found ? toMedia(found) : (thumbPhoto ? toMedia(thumbPhoto) : clipFrame);
+          }
+          await renderThumbnail(
+            {
+              format: "SHORT",
+              size: "shorts",
+              language,
+              headline: title || thumbHeadline,
+              style: pickThumbnailStyle({
+                headline: title || thumbHeadline,
+                seed: `${story.id}-short-${n}`,
+                topic: `${story.topic.title} ${thumbQuery}`,
+                hasPicture: Boolean(shortPhoto),
+                forced: process.env.THUMBNAIL_STYLE,
+              }),
+              media: shortPhoto,
+              brand,
+              brandTag: brandInfo.tag,
+              accent,
+              ...(thumbSeries ? { series: thumbSeries } : {}),
+            },
+            file,
+          );
+        };
+        clips = await makeShorts({ props: fullProps, job, folder, language, research: story.research, text: variant.style as Partial<V2Text> | null, scenes: variant.scenes, thumbnail: shortThumb });
       } catch (err) {
         // The full video is fine: never lose it because a short failed.
         console.warn(`[shorts] ${language}: could not make the shorts (${(err as Error).message}).`);
@@ -750,7 +776,7 @@ const render: Step = async (data) => {
       }),
       prisma.thumbnail.deleteMany({ where: { variantId: variant.id } }),
       prisma.thumbnail.create({
-        data: { variantId: variant.id, storageKey: thumbKey, headline: variant.thumbnailHeadline, sizes: [...extraSizes] },
+        data: { variantId: variant.id, storageKey: thumbKey, headline: variant.thumbnailHeadline, sizes: [] },
       }),
       prisma.renderJob.update({ where: { id: renderJob.id }, data: { status: "DONE", outputKey: videoKey } }),
       prisma.variant.update({

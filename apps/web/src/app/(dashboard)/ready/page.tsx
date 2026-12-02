@@ -186,13 +186,6 @@ export default async function ReadyPage({ searchParams }: { searchParams: Promis
   );
 }
 
-/** Names for the thumbnail sizes (the button text, and the full name when you point at it). */
-const SIZE_LABELS: Record<string, { short: string; title: string }> = {
-  shorts: { short: "Shorts / Reels", title: "1080x1920: YouTube Shorts, TikTok, Instagram and Facebook Reels" },
-  youtube: { short: "YouTube", title: "1280x720: normal YouTube videos" },
-  feed: { short: "FB / Insta post", title: "1080x1350: Facebook and Instagram feed posts" },
-};
-
 function VideoCard({ v, canUpload, tiktok, wide = false }: { v: ReadyVariant; canUpload: boolean; tiktok: boolean; wide?: boolean }) {
   const tags = (v.hashtags ?? []).map((h) => `#${h.replace(/^#/, "")}`);
   const hashtags = tags.join(" ");
@@ -232,7 +225,7 @@ function VideoCard({ v, canUpload, tiktok, wide = false }: { v: ReadyVariant; ca
             )}
           </div>
           {hasThumb && poster && (
-            <div className="w-32">
+            <div className={wide ? "w-56" : "w-32"}>
               <p className="mb-1 text-xs font-semibold text-fg3">{langName} thumbnail</p>
               {/* A plain link: opens the full-size picture. */}
               <a href={`/download/${v.id}/thumbnail?inline=1`} target="_blank" rel="noreferrer" title="Open full size">
@@ -240,20 +233,9 @@ function VideoCard({ v, canUpload, tiktok, wide = false }: { v: ReadyVariant; ca
                 <img src={poster} alt={`${langName} thumbnail`} loading="lazy"
                   className={`${wide ? "aspect-video" : "aspect-[9/16]"} w-full rounded-md bg-subtle object-cover ring-1 ring-stroke`} />
               </a>
-              <a href={`/download/${v.id}/thumbnail`} className="btn btn-sm mt-2 w-full justify-center" title="The size that fits this video">
+              <a href={`/download/${v.id}/thumbnail`} className="btn btn-sm mt-2 w-full justify-center" title={wide ? "1280x720 (16:9) for the full YouTube video" : "1080x1920 (9:16) for Shorts, Reels and TikTok"}>
                 <IconDownload className="h-4 w-4" /> Thumbnail
               </a>
-              {(v.thumbnailSizes?.length ?? 0) > 0 && (
-                <div className="mt-2 space-y-1">
-                  <p className="text-xs text-fg3">Other sizes:</p>
-                  {v.thumbnailSizes!.map((size) => (
-                    <a key={size} href={`/download/${v.id}/thumbnail?size=${size}`} className="btn btn-sm w-full justify-center"
-                      title={SIZE_LABELS[size]?.title}>
-                      <IconDownload className="h-4 w-4" /> {SIZE_LABELS[size]?.short ?? size}
-                    </a>
-                  ))}
-                </div>
-              )}
             </div>
           )}
         </div>
@@ -342,12 +324,18 @@ function Shorts({ v, langName }: { v: ReadyVariant; langName: string }) {
         {v.clips!.map((c) => (
           <li key={c.n} className="w-28">
             <video controls preload="none" src={`/download/${v.id}/clip?n=${c.n}&inline=1`}
+              poster={c.hasThumb ? `/download/${v.id}/clipthumb?n=${c.n}&inline=1` : undefined}
               className="aspect-[9/16] w-full rounded-md bg-[#1f1f1f] object-cover" />
             <p lang={v.language} className="mt-1 line-clamp-2 text-xs font-semibold" title={c.title}>{c.n}. {c.title}</p>
             <p className="text-xs text-fg3">{Math.round(c.durationSec)} seconds</p>
             <a href={`/download/${v.id}/clip?n=${c.n}`} className="btn btn-sm mt-1 w-full justify-center">
               <IconDownload className="h-4 w-4" /> Short {c.n}
             </a>
+            {c.hasThumb && (
+              <a href={`/download/${v.id}/clipthumb?n=${c.n}`} className="btn btn-sm mt-1 w-full justify-center" title="1080x1920 (9:16) thumbnail for this short">
+                <IconDownload className="h-4 w-4" /> Thumbnail
+              </a>
+            )}
           </li>
         ))}
       </ul>

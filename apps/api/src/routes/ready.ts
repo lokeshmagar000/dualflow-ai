@@ -6,7 +6,8 @@
  *   GET  /ready/zip?story=<id>                     "Download this topic": only that topic's Nepali + English pair
  *   GET  /variants/:id/download/:kind              video, thumbnail, srt or clip (?inline=1 to play/show it,
  *                                                  thumbnail: ?size=shorts|youtube|feed for another size,
- *                                                  clip: ?n=1|2|3 = a short cut from a full video)
+ *                                                  clip: ?n=1|2|3 = a short cut from a full video,
+ *                                                  clipthumb: ?n=1|2|3 = that short's own 9:16 thumbnail)
  *   POST /variants/:id/uploaded                    { uploaded: true | false } = the "Mark as uploaded" button
  */
 import { myPictureRows } from "./mypictures";
@@ -18,7 +19,7 @@ import { GROWTH_CATEGORY, growthSeries, pinnedComment, postAtFor, seriesLabel, s
 import { POLITICS_CATEGORY, politicsSeries, sourceName, THUMBNAIL_SIZE_NAMES, thumbnailKeyFor, type ThumbnailSizeName } from "@dualflow/shared";
 import { getDefaultWorkspace } from "../workspace";
 
-const KINDS = ["video", "thumbnail", "srt", "clip"] as const;
+const KINDS = ["video", "thumbnail", "srt", "clip", "clipthumb"] as const;
 type Kind = (typeof KINDS)[number];
 
 /** "Why Mount Everest grows!" -> "why-mount-everest-grows" (letters a-z and numbers only). */
@@ -36,9 +37,9 @@ export function slugify(text: string, max = 50): string {
 
 /** e.g. "2026-11-20-en-why-mount-everest-grows.mp4". Nepali titles use the English title for the name. */
 export function downloadName(opts: { createdAt: Date; language: string; englishTitle: string; kind: Kind; size?: string; n?: number }): string {
-  const ext = { video: "mp4", thumbnail: "jpg", srt: "srt", clip: "mp4" }[opts.kind];
+  const ext = { video: "mp4", thumbnail: "jpg", srt: "srt", clip: "mp4", clipthumb: "jpg" }[opts.kind];
   const extra =
-    opts.kind === "thumbnail" ? `-thumbnail${opts.size ? `-${opts.size}` : ""}` : opts.kind === "srt" ? "-subtitles" : opts.kind === "clip" ? `-short-${opts.n ?? 1}` : "";
+    opts.kind === "thumbnail" ? `-thumbnail${opts.size ? `-${opts.size}` : ""}` : opts.kind === "srt" ? "-subtitles" : opts.kind === "clip" ? `-short-${opts.n ?? 1}` : opts.kind === "clipthumb" ? `-short-${opts.n ?? 1}-thumbnail` : "";
   return `${opts.createdAt.toISOString().slice(0, 10)}-${opts.language}-${slugify(opts.englishTitle)}${extra}.${ext}`;
 }
 
@@ -65,7 +66,7 @@ function storyFilterFor(workspaceId: string, show: string): Prisma.StoryWhereInp
 }
 
 /** FULL VIDEO: the shorts cut from it (Variant.clips), safely read. */
-export type Clip = { key: string; title: string; startSec: number; durationSec: number };
+export type Clip = { key: string; title: string; startSec: number; durationSec: number; thumbKey?: string };
 export function clipsOf(value: unknown): Clip[] {
   if (!Array.isArray(value)) return [];
   return value.filter((c): c is Clip => Boolean(c) && typeof (c as Clip).key === "string" && typeof (c as Clip).durationSec === "number");
@@ -161,10 +162,8 @@ export async function readyRoutes(app: FastifyInstance) {
             ...v,
             ...growthFor({ language: v.language as Language, format: s.format, createdAt: s.createdAt, topic, style, slot: slotOfDay(s.createdAt, dayList) }),
             // Full video: its shorts (title and length only; the download asks for the file).
-            clips: clipsOf(clips).map((c, i) => ({ n: i + 1, title: c.title, durationSec: c.durationSec })),
+            clips: clipsOf(clips).map((c, i) => ({ n: i + 1, title: c.title, durationSec: c.durationSec, hasThumb: Boolean(c.thumbKey) })),
             thumbnails: thumbnails.map(() => ({ id: "latest" })),
-            // Extra sizes (YouTube, Shorts, Facebook/Instagram post) for the download buttons.
-            thumbnailSizes: thumbnails[0]?.sizes ?? [],
             thumbnailUrl: thumbnails[0] && v.outputKey ? await downloadUrlFor(thumbnails[0].storageKey, { inline: true }) : null,
           })),
         ),
@@ -231,17 +230,15 @@ export async function readyRoutes(app: FastifyInstance) {
           await addAndWait(zip, await readStream(v.outputKey!), `${folder}/${videoName}`);
           const thumb = v.thumbnails[0]?.storageKey;
           if (thumb) {
+            // Only the ONE thumbnail in the video's own shape (short = 9:16, full = 16:9).
             await addAndWait(zip, await readStream(thumb).catch(() => null), `${folder}/${downloadName({ ...base, kind: "thumbnail" })}`);
-            for (const size of (v.thumbnails[0]?.sizes ?? []) as ThumbnailSizeName[]) {
-              const name = `${folder}/${downloadName({ ...base, kind: "thumbnail", size })}`;
-              await addAndWait(zip, await readStream(thumbnailKeyFor(thumb, size)).catch(() => null), name);
-            }
           }
           const srt = v.subtitles[0]?.storageKey;
           if (srt) await addAndWait(zip, await readStream(srt).catch(() => null), `${folder}/${downloadName({ ...base, kind: "srt" })}`);
           // Full video: its shorts go in a "Shorts" folder next to it.
           for (const [i, c] of clipsOf(v.clips).entries()) {
             await addAndWait(zip, await readStream(c.key).catch(() => null), `${folder}/Shorts/${downloadName({ ...base, kind: "clip", n: i + 1 })}`);
+            if (c.thumbKey) await addAndWait(zip, await readStream(c.thumbKey).catch(() => null), `${folder}/Shorts/${downloadName({ ...base, kind: "clipthumb", n: i + 1 })}`);
           }
           const comment = growthFor({ language: v.language as Language, format: v.story.format, createdAt: v.story.createdAt, topic: v.story.topic, style: v.style, slot: 0 }).pinnedComment;
           zip.append(uploadText({ ...v, comment }), { name: `${folder}/${videoName.replace(/\.mp4$/, "")}-text.txt` });
@@ -278,9 +275,9 @@ export async function readyRoutes(app: FastifyInstance) {
       });
       if (!variant) return reply.code(404).send({ error: "Video not found" });
       // Full video: ?n=1|2|3 = which short.
-      const n = kind === "clip" ? Math.floor(Number(req.query.n) || 1) : undefined;
+      const n = kind === "clip" || kind === "clipthumb" ? Math.floor(Number(req.query.n) || 1) : undefined;
       const clip = n ? clipsOf(variant.clips)[n - 1] : undefined;
-      let key = { video: variant.outputKey, thumbnail: variant.thumbnails[0]?.storageKey, srt: variant.subtitles[0]?.storageKey, clip: clip?.key }[kind];
+      let key = { video: variant.outputKey, thumbnail: variant.thumbnails[0]?.storageKey, srt: variant.subtitles[0]?.storageKey, clip: clip?.key, clipthumb: clip?.thumbKey }[kind];
       // Another thumbnail size: only one that was really made for this video.
       const size = kind === "thumbnail" ? (req.query.size as ThumbnailSizeName | undefined) : undefined;
       if (size) {
