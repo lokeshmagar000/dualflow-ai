@@ -14,6 +14,32 @@ import { prisma } from "@dualflow/db";
 import { githubRepo, githubRunConfigured, pipelinePageUrl, triggerPipelineRun } from "../github";
 import { getDefaultWorkspace } from "../workspace";
 import { backupTick } from "../backup-timer";
+import { currentQuotaDayStart, nextQuotaReset } from "@dualflow/ai";
+import { GEMINI_REQUESTS_PER_STORY } from "@dualflow/shared";
+import { readSettings } from "./ai-settings";
+
+/**
+ * When Gemini does the writing and today's free requests are used up, a run makes nothing
+ * (the robot waits for the reset). Returns a plain-words reason, or null when a video can be made.
+ */
+export async function geminiLimitBlocks(workspaceId: string, now = new Date()): Promise<string | null> {
+  const ai = await readSettings(workspaceId);
+  if (!ai.saved || ai.provider !== "gemini") return null; // Claude (or the GitHub setting) does the writing
+  // Your own waiting ideas skip the topic step, but research and scripts still need Gemini.
+  const used = await prisma.costEvent.aggregate({
+    _sum: { units: true },
+    where: { workspaceId, provider: { startsWith: "gemini:" }, createdAt: { gte: currentQuotaDayStart(now) } },
+  });
+  const limit = Number(process.env.GEMINI_DAILY_REQUESTS ?? 20);
+  const usedNow = used._sum.units ?? 0;
+  if (usedNow + GEMINI_REQUESTS_PER_STORY <= limit) return null;
+  const resetAt = nextQuotaReset(now).toLocaleTimeString("en-US", { timeZone: process.env.AUTO_TIMEZONE || "Asia/Kathmandu", hour: "numeric", minute: "2-digit" });
+  return (
+    `Not started: the free Gemini requests for today are used up (${usedNow} of ${limit}), so no video would be made. ` +
+    `They reset at ${resetAt} Nepal time; press Generate now again after that. ` +
+    `Or choose Claude in Settings > AI for writing (a few cents a story) and press it now.`
+  );
+}
 
 /** The scheduled times in .github/workflows/pipeline.yml, in UTC: 19:20 and 19:50 (= 1:05 and 1:35 AM Nepal). */
 export const SCHEDULE_UTC = [
@@ -93,6 +119,8 @@ export async function autoRoutes(app: FastifyInstance) {
     if (await prisma.budget.findFirst({ where: { workspaceId: ws.id, paused: true } })) {
       return reply.code(409).send({ started: false, message: "Automation is paused (kill switch on Costs & limits). Turn it back on first." });
     }
+    const blocked = await geminiLimitBlocks(ws.id);
+    if (blocked) return reply.code(409).send({ started: false, message: blocked });
     const result = await triggerPipelineRun(undefined, { auto_now: "true" });
     await prisma.auditLog.create({ data: { workspaceId: ws.id, actor: "owner", action: "auto.generate_now" } });
     if (!result.started) return reply.code(409).send(result);

@@ -19,6 +19,7 @@ import {
 } from "@dualflow/shared";
 import { githubRunConfigured, triggerPipelineRun } from "../github";
 import { getDefaultWorkspace } from "../workspace";
+import { geminiLimitBlocks } from "./auto";
 
 async function readSettings(workspaceId: string) {
   const rows = await prisma.appSetting.findMany({ where: { workspaceId, key: { startsWith: "politics." } } });
@@ -87,6 +88,8 @@ export async function politicsRoutes(app: FastifyInstance) {
     if (await prisma.budget.findFirst({ where: { workspaceId: ws.id, paused: true } })) {
       return reply.code(409).send({ started: false, message: "Automation is paused (kill switch on Costs & limits). Turn it back on first." });
     }
+    const blocked = await geminiLimitBlocks(ws.id);
+    if (blocked) return reply.code(409).send({ started: false, message: blocked });
     const result = await triggerPipelineRun(undefined, { auto_now: "true", politics_series: wanted });
     await prisma.auditLog.create({ data: { workspaceId: ws.id, actor: "owner", action: "politics.generate_now", target: wanted } });
     if (!result.started) return reply.code(409).send(result);
