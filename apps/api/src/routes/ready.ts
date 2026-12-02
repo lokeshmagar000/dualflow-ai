@@ -163,8 +163,6 @@ export async function readyRoutes(app: FastifyInstance) {
             // Full video: its shorts (title and length only; the download asks for the file).
             clips: clipsOf(clips).map((c, i) => ({ n: i + 1, title: c.title, durationSec: c.durationSec })),
             thumbnails: thumbnails.map(() => ({ id: "latest" })),
-            // Extra sizes (YouTube, Shorts, Facebook/Instagram post) for the download buttons.
-            thumbnailSizes: thumbnails[0]?.sizes ?? [],
             thumbnailUrl: thumbnails[0] && v.outputKey ? await downloadUrlFor(thumbnails[0].storageKey, { inline: true }) : null,
           })),
         ),
@@ -231,11 +229,8 @@ export async function readyRoutes(app: FastifyInstance) {
           await addAndWait(zip, await readStream(v.outputKey!), `${folder}/${videoName}`);
           const thumb = v.thumbnails[0]?.storageKey;
           if (thumb) {
+            // Only the ONE thumbnail in the video's own shape (short = 9:16, full = 16:9).
             await addAndWait(zip, await readStream(thumb).catch(() => null), `${folder}/${downloadName({ ...base, kind: "thumbnail" })}`);
-            for (const size of (v.thumbnails[0]?.sizes ?? []) as ThumbnailSizeName[]) {
-              const name = `${folder}/${downloadName({ ...base, kind: "thumbnail", size })}`;
-              await addAndWait(zip, await readStream(thumbnailKeyFor(thumb, size)).catch(() => null), name);
-            }
           }
           const srt = v.subtitles[0]?.storageKey;
           if (srt) await addAndWait(zip, await readStream(srt).catch(() => null), `${folder}/${downloadName({ ...base, kind: "srt" })}`);
