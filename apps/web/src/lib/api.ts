@@ -313,7 +313,7 @@ export interface ReadyVariant {
   thumbnailUrl: string | null; // direct address of the preview picture (fast), or null
   subtitles: { id: string }[];
   /** Full video: the shorts cut from it (download: /download/<id>/clip?n=<n>). */
-  clips?: { n: number; title: string; durationSec: number }[];
+  clips?: { n: number; title: string; durationSec: number; hasThumb?: boolean }[]; // hasThumb: the short has its own 9:16 thumbnail
   /** Growth plan: when to post it (ISO time; shown in Nepal time). */
   postAt?: string;
   /** Growth plan: the easy comment question, and the whole pinned comment to paste. */

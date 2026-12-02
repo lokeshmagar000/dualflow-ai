@@ -705,7 +705,36 @@ const render: Step = async (data) => {
     let clips: SavedClip[] | null = null;
     if (long && fullProps) {
       try {
-        clips = await makeShorts({ props: fullProps, job, folder, language, research: story.research, text: variant.style as Partial<V2Text> | null, scenes: variant.scenes });
+        // Each short gets its own tall (9:16) thumbnail. One tall photo is found once and shared.
+        let shortPhoto: Media | null | undefined;
+        const shortThumb = async (title: string, n: number, file: string) => {
+          if (shortPhoto === undefined) {
+            const found = await findPhoto(thumbQuery, true, job.dir, "thumb-photo-short", photoIds, thumbCheck);
+            shortPhoto = found ? toMedia(found) : (thumbPhoto ? toMedia(thumbPhoto) : clipFrame);
+          }
+          await renderThumbnail(
+            {
+              format: "SHORT",
+              size: "shorts",
+              language,
+              headline: title || thumbHeadline,
+              style: pickThumbnailStyle({
+                headline: title || thumbHeadline,
+                seed: `${story.id}-short-${n}`,
+                topic: `${story.topic.title} ${thumbQuery}`,
+                hasPicture: Boolean(shortPhoto),
+                forced: process.env.THUMBNAIL_STYLE,
+              }),
+              media: shortPhoto,
+              brand,
+              brandTag: brandInfo.tag,
+              accent,
+              ...(thumbSeries ? { series: thumbSeries } : {}),
+            },
+            file,
+          );
+        };
+        clips = await makeShorts({ props: fullProps, job, folder, language, research: story.research, text: variant.style as Partial<V2Text> | null, scenes: variant.scenes, thumbnail: shortThumb });
       } catch (err) {
         // The full video is fine: never lose it because a short failed.
         console.warn(`[shorts] ${language}: could not make the shorts (${(err as Error).message}).`);

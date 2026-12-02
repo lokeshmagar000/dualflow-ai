@@ -324,12 +324,18 @@ function Shorts({ v, langName }: { v: ReadyVariant; langName: string }) {
         {v.clips!.map((c) => (
           <li key={c.n} className="w-28">
             <video controls preload="none" src={`/download/${v.id}/clip?n=${c.n}&inline=1`}
+              poster={c.hasThumb ? `/download/${v.id}/clipthumb?n=${c.n}&inline=1` : undefined}
               className="aspect-[9/16] w-full rounded-md bg-[#1f1f1f] object-cover" />
             <p lang={v.language} className="mt-1 line-clamp-2 text-xs font-semibold" title={c.title}>{c.n}. {c.title}</p>
             <p className="text-xs text-fg3">{Math.round(c.durationSec)} seconds</p>
             <a href={`/download/${v.id}/clip?n=${c.n}`} className="btn btn-sm mt-1 w-full justify-center">
               <IconDownload className="h-4 w-4" /> Short {c.n}
             </a>
+            {c.hasThumb && (
+              <a href={`/download/${v.id}/clipthumb?n=${c.n}`} className="btn btn-sm mt-1 w-full justify-center" title="1080x1920 (9:16) thumbnail for this short">
+                <IconDownload className="h-4 w-4" /> Thumbnail
+              </a>
+            )}
           </li>
         ))}
       </ul>
