@@ -15,7 +15,7 @@ import type { FastifyInstance } from "fastify";
 import archiver from "archiver";
 import { prisma, type Prisma } from "@dualflow/db";
 import { contentTypeFor, downloadUrlFor, fileExists, fileSize, readFile, readStream, storageDriver, storageLabel, storageProblem } from "@dualflow/storage";
-import { GROWTH_CATEGORY, growthSeries, pinnedComment, postAtFor, seriesLabel, seriesPlaylist, slotOfDay, type Language } from "@dualflow/shared";
+import { captionText, contentRules, GROWTH_CATEGORY, growthSeries, pinnedComment, postAtFor, seriesLabel, seriesPlaylist, slotOfDay, type Language } from "@dualflow/shared";
 import { POLITICS_CATEGORY, politicsSeries, sourceName, THUMBNAIL_SIZE_NAMES, thumbnailKeyFor, type ThumbnailSizeName } from "@dualflow/shared";
 import { getDefaultWorkspace } from "../workspace";
 
@@ -40,7 +40,9 @@ export function downloadName(opts: { createdAt: Date; language: string; englishT
   const ext = { video: "mp4", thumbnail: "jpg", srt: "srt", clip: "mp4", clipthumb: "jpg" }[opts.kind];
   const extra =
     opts.kind === "thumbnail" ? `-thumbnail${opts.size ? `-${opts.size}` : ""}` : opts.kind === "srt" ? "-subtitles" : opts.kind === "clip" ? `-short-${opts.n ?? 1}` : opts.kind === "clipthumb" ? `-short-${opts.n ?? 1}-thumbnail` : "";
-  return `${opts.createdAt.toISOString().slice(0, 10)}-${opts.language}-${slugify(opts.englishTitle)}${extra}.${ext}`;
+  // CONTENT RULES V3: the language in BIG letters first, so a Nepali video never goes to the English page by mistake.
+  const lang = contentRules() === "v3" ? `${opts.language === "ne" ? "NEPALI" : "ENGLISH"}-` : "";
+  return `${lang}${opts.createdAt.toISOString().slice(0, 10)}-${opts.language}-${slugify(opts.englishTitle)}${extra}.${ext}`;
 }
 
 /** How many stories one page shows. Fewer stories = a faster page. */
@@ -72,7 +74,20 @@ export function clipsOf(value: unknown): Clip[] {
   return value.filter((c): c is Clip => Boolean(c) && typeof (c as Clip).key === "string" && typeof (c as Clip).durationSec === "number");
 }
 
-/** The text file put next to each video in the zip: title, description and hashtags, ready to paste. */
+/**
+ * CONTENT RULES V3: the text files put next to each video in the zip, with NO labels inside
+ * (people pasted the old file whole, so captions started with "TITLE:"):
+ *   <video>-caption.txt         paste it whole in TikTok, Facebook and Instagram. For YouTube, line 1 is the
+ *                               title and the rest is the description (with the hashtags at the end).
+ *   <video>-pinned-comment.txt  the comment to post and pin (only when there is one)
+ */
+export function uploadFiles(v: { title: string | null; description: string | null; hashtags: string[]; comment?: string | null }): { suffix: string; text: string }[] {
+  const files = [{ suffix: "-caption.txt", text: `${captionText(v)}\n` }];
+  if (v.comment?.trim()) files.push({ suffix: "-pinned-comment.txt", text: `${v.comment.trim()}\n` });
+  return files;
+}
+
+/** The text file put next to each video in the zip (CONTENT_RULES=v2): title, description and hashtags, ready to paste. */
 export function uploadText(v: { title: string | null; description: string | null; hashtags: string[]; comment?: string | null }): string {
   const tags = v.hashtags.map((h) => `#${h.replace(/^#/, "")}`).join(" ");
   const parts = [`TITLE:\n${v.title ?? ""}`, `DESCRIPTION:\n${v.description ?? ""}`, `HASHTAGS:\n${tags}`];
@@ -241,7 +256,11 @@ export async function readyRoutes(app: FastifyInstance) {
             if (c.thumbKey) await addAndWait(zip, await readStream(c.thumbKey).catch(() => null), `${folder}/Shorts/${downloadName({ ...base, kind: "clipthumb", n: i + 1 })}`);
           }
           const comment = growthFor({ language: v.language as Language, format: v.story.format, createdAt: v.story.createdAt, topic: v.story.topic, style: v.style, slot: 0 }).pinnedComment;
-          zip.append(uploadText({ ...v, comment }), { name: `${folder}/${videoName.replace(/\.mp4$/, "")}-text.txt` });
+          if (contentRules() === "v3") {
+            for (const f of uploadFiles({ ...v, comment })) zip.append(f.text, { name: `${folder}/${videoName.replace(/\.mp4$/, "")}${f.suffix}` });
+          } else {
+            zip.append(uploadText({ ...v, comment }), { name: `${folder}/${videoName.replace(/\.mp4$/, "")}-text.txt` });
+          }
         }
         await zip.finalize();
       } catch (err) {

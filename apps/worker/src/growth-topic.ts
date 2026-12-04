@@ -7,6 +7,7 @@
  */
 import { prisma } from "@dualflow/db";
 import {
+  contentRules,
   DEFAULT_GROWTH_SERIES,
   GROWTH_CATEGORY,
   GROWTH_SERIES_IDS,
@@ -15,6 +16,7 @@ import {
   isEverestSeason,
   MOON_FESTIVALS,
   nextGrowthSeries,
+  nextSeriesByShare,
   upcomingEvents,
   type GrowthSeries,
 } from "@dualflow/shared";
@@ -62,7 +64,27 @@ export async function nextSeriesEpisode(workspaceId: string, settings: GrowthSet
     lastEpisode[r.series] = r._max.episode ?? 0;
   }
   const soon = upcomingEvents(now);
-  const id = nextGrowthSeries({ enabled: settings.series, lastUsed, eventSoon: soon.length > 0, now });
+  let id: string | null;
+  if (contentRules() === "v3") {
+    // CONTENT RULES V3 (views report, 2026-12-04): about 70% Nepal Fact + Nepal vs World.
+    // The series furthest below its share in the last 20 AI-picked videos goes next.
+    const recent = await prisma.topic.findMany({
+      where: { workspaceId, category: GROWTH_CATEGORY, series: { not: null } },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+      select: { series: true },
+    });
+    const calendar = settings.series.map((s) => growthSeries(s)).find((s) => s?.calendar);
+    const lastCalendar = calendar ? lastUsed[calendar.id] : undefined;
+    id = nextSeriesByShare({
+      enabled: settings.series,
+      recent: recent.map((r) => r.series!).filter(Boolean),
+      calendarId: calendar?.id ?? null,
+      calendarDue: soon.length > 0 && (!lastCalendar || now.getTime() - lastCalendar.getTime() > 4 * 86_400_000),
+    });
+  } else {
+    id = nextGrowthSeries({ enabled: settings.series, lastUsed, eventSoon: soon.length > 0, now });
+  }
   const series = growthSeries(id);
   if (!series) return null;
   const note = series.calendar && soon.length ? `The big day: ${soon[0]!.name} (${soon[0]!.date}).` : "";

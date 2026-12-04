@@ -11,7 +11,7 @@ import { claudeCost, type CostLine } from "./cost";
 import { isMockAI, mockResearch } from "./mock";
 import { withGeminiBackup } from "./provider";
 import { askGemini, askGeminiJson } from "./gemini";
-import { NEUTRAL_RULES, videoStyle } from "@dualflow/shared";
+import { contentRules, NEUTRAL_RULES, videoStyle } from "@dualflow/shared";
 import type { TopicSource } from "./politics";
 
 export const ResearchSchema = z.object({
@@ -57,6 +57,10 @@ export const ResearchSchema = z.object({
           .describe(
             "In plain English, exactly what the picture MUST clearly show for this scene, specific enough to reject wrong pictures, e.g. 'the national flag of Nepal: two stacked crimson triangles with a blue border' or 'red rhododendron flowers'",
           ),
+        proves: z
+          .string()
+          .default("")
+          .describe("Only when the scene states a fact: that fact in 3-8 English words (the picture must prove it, e.g. 'only 100 rhinos were left' -> one lone rhino). Empty otherwise"),
         shot: z
           .string()
           .default("")
@@ -102,6 +106,19 @@ export const ResearchSchema = z.object({
     .describe(
       "Short English stock PHOTO search phrase for the thumbnail: the main subject of the video, striking and easy to recognise, e.g. 'mount everest summit sunrise'",
     ),
+  subject: z
+    .string()
+    .default("")
+    .describe(
+      "The ONE thing a camera can film that the whole video is about, in plain English, e.g. 'Indian one-horned rhinoceros', 'Mount Everest', 'the national flag of Nepal'. For a comparison video name both sides: 'map of Nepal and Chile'",
+    ),
+  heroShot: z
+    .object({
+      query: z.string().describe("2-5 English words for stock footage of the MOST striking real picture of the subject, e.g. 'rhino walking towards camera grass'"),
+      mustShow: z.string().describe("Plain English: what that picture must clearly show, as the big main subject, e.g. 'a one-horned rhinoceros, large and close'"),
+    })
+    .default({ query: "", mustShow: "" })
+    .describe("The opening picture (frame 1, under the hook) and the thumbnail picture: the most eye-catching real shot of the subject"),
 });
 export type Research = z.infer<typeof ResearchSchema>;
 
@@ -176,6 +193,36 @@ const V2_PLAN_RULES = `How to build the visual plan (the pictures must match the
   when the video replays (e.g. hook "Every flag is a rectangle. Except one." -> last line
   "That's why it's the only flag on Earth that breaks the rule."). NO "like and follow", no goodbye.
 ${PICTURE_RULES}`;
+
+/**
+ * CONTENT RULES V3 (views report, 2026-12-04): the winners (rhino 100 -> 752, Nepal fits inside Chile)
+ * said the big number in the FIRST second and showed the real subject the whole time.
+ * Same story shape as Style V2, but the hook gives the shock at once, and the pictures follow the subject.
+ */
+const V3_PLAN_RULES = `How to build the visual plan (the pictures must match the story). Shorts: 7-9 scenes, 30-45 seconds in total:
+- Each scene is ONE spoken idea: one short sentence, about 3-5 seconds of speech.
+- Scene 1 (purpose "hook"): ONE sentence under 8 words that says the BIG NUMBER or COMPARISON at once, in its first 4 words:
+  "100 rhinos left. Now 752." / "Nepal fits inside Chile five times." / "8 of the 14 highest peaks: Nepal."
+  The shock comes first; the "how?" or "why?" comes in the next scenes. No greeting, no "in this video", no "did you know".
+- Scene 2 (purpose "point"): the "how is that possible?" question or the first fact, fast.
+- One scene in the middle (purpose "open_loop") promises more: "But that's not even the strangest part."
+- Then the other facts (purpose "point" or "example").
+- The second-to-last scene (purpose "payoff") is the biggest surprise.
+- The last scene (purpose "loop_back") leads straight back into the hook, so the video loops. NO "like and follow", no goodbye.
+${PICTURE_RULES}
+PICTURES FOLLOW THE SUBJECT (most important, our viewers left when the pictures showed other things):
+- "subject" = the one filmable thing the video is about. The subject is on screen in almost every scene.
+  A rhino video shows rhinos: a herd in Chitwan grass, a rhino walking, a mother and calf, a mud bath, the horn close up,
+  rangers on patrol, Chitwan from above. Each scene takes the shot of the subject that fits what it says.
+- A side word in a sentence never gets its own picture: "bigger than a football field" or "as heavy as a car" in a rhino
+  video still shows a rhino. Only a real comparison video (Nepal vs Chile) shows both sides, because both ARE the subject.
+- Every fact gets a PROOF picture ("proves"): "only 100 were left" -> one lone rhino; "poachers killed them for their horns" ->
+  a rhino horn close up or rangers on patrol; "now there are 752" -> a big herd. Put the subject's name in every visualQuery.
+- "heroShot": the single most striking real picture of the subject. It plays under the hook on frame 1 and is the thumbnail.
+- "broll": 6-10 pictures of THE SUBJECT ITSELF in other moments (other angles, actions, places, its young, people with it),
+  never "things around the topic". Example for rhinos: "rhino calf mother", "rhino mud bath", "rhinos grazing grassland",
+  "rhino close up eye", "chitwan national park aerial", "elephant safari rhino".
+`;
 
 /**
  * NEWS / POLITICS story shape (overrides the hook and ending rules above).
@@ -276,7 +323,13 @@ Write research notes: key facts (each with its source URL), useful numbers, and 
 }
 function planPrompt(input: ResearchInput, notes: string) {
   const long = input.format === "LONG";
-  const shape = long ? LONG_PLAN_RULES : videoStyle() === "v2" ? V2_PLAN_RULES : CLASSIC_PLAN_RULES;
+  const shape = long
+    ? LONG_PLAN_RULES
+    : videoStyle() === "v2"
+      ? contentRules() === "v3" && !input.politics
+        ? V3_PLAN_RULES
+        : V2_PLAN_RULES
+      : CLASSIC_PLAN_RULES;
   const news = input.politics ? `\n${long ? LONG_NEWS_RULES : NEWS_STORY_RULES(input.politics.seriesName)}` : "";
   return `Topic: "${input.title}". Video format: ${input.format === "SHORT" ? (videoStyle() === "v2" ? "vertical short, 30-45 seconds" : "vertical short, about 60 seconds") : "FULL VIDEO, 4-5 minutes, wide 16:9 for YouTube"}.
 Using ONLY these research notes, produce the facts list${long ? " (12-20 facts for a full video)" : ""}, the visual plan${long ? " and the chapters" : ""}.

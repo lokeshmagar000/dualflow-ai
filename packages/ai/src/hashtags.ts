@@ -14,7 +14,7 @@
  *
  * Setting: HASHTAG_SEARCH=off turns the Google search off (saves 1 Gemini request per video).
  */
-import { brandFor, type Language } from "@dualflow/shared";
+import { brandFor, pickV3Hashtags, type Language } from "@dualflow/shared";
 import type { CostLine } from "./cost";
 import { askGemini } from "./gemini";
 import { aiProvider, geminiKeySet } from "./provider";
@@ -97,10 +97,17 @@ export async function findHashtags(input: {
   scriptHashtags: string[];
   /** false = do not call Gemini (for example: today's free limit is almost used up). */
   allowSearch?: boolean;
+  /**
+   * CONTENT RULES V3: every word the video says (title, summary, facts, subject). When set, the video gets
+   * 5 hashtags and only tags that are about this video (no "#banana" on a wombat video).
+   */
+  v3VideoText?: string;
 }): Promise<{ hashtags: string[]; costs: CostLine[] }> {
   const brand = brandFor(input.language).hashtags;
   const merge = (trending: string[]) =>
-    mergeHashtags({ language: input.language, format: input.format, trending, script: input.scriptHashtags, brand });
+    input.v3VideoText
+      ? pickV3Hashtags({ language: input.language, format: input.format, candidates: [...input.scriptHashtags, ...trending], videoText: input.v3VideoText, brand })
+      : mergeHashtags({ language: input.language, format: input.format, trending, script: input.scriptHashtags, brand });
 
   const searchOn = (process.env.HASHTAG_SEARCH ?? "on").toLowerCase() !== "off";
   // Uses free Gemini + Google Search even when Claude writes the scripts (Claude search costs money).

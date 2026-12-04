@@ -5,7 +5,21 @@
  */
 import { z } from "zod/v4";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
-import { judgementWordsIn, NEUTRAL_RULES, videoStyle, type Language } from "@dualflow/shared";
+import {
+  contentRules,
+  hasNumber,
+  hookIsStrong,
+  judgementWordsIn,
+  namesSubject,
+  NEUTRAL_RULES,
+  numbersOf,
+  pickBestHook,
+  stripLabels,
+  subjectWords,
+  thumbnailMatchesTitle,
+  videoStyle,
+  type Language,
+} from "@dualflow/shared";
 import { claude, currentModel, fallbackOptions } from "./client";
 import { claudeCost, type CostLine } from "./cost";
 import type { Research } from "./research";
@@ -51,6 +65,10 @@ export const ScriptSchema = z.object({
     .default([])
     .describe("The big hook text on the first frame, target language: 1-2 short lines, 2-4 words each, e.g. ['Only 1 flag', 'breaks the rule']. A promise or shock, not the topic name"),
   hookHighlight: z.number().int().default(0).describe("Which hook line (0 or 1) gets the marigold box: the most surprising words"),
+  hookOptions: z
+    .array(z.string())
+    .default([])
+    .describe("3 DIFFERENT spoken hook sentences for scene 1 (target language, under 8 words each, the big number or comparison in the first 4 words). Our code picks the strongest one"),
   topicChip: z.string().default("").describe("2-3 words naming the topic, target language, shown at the top after the hook, e.g. 'Nepal\'s flag'"),
   emphasis: z
     .array(z.string())
@@ -163,6 +181,43 @@ const V2_SCRIPT_RULES = `- Scene 1 is the hook: one sentence under 8 words, so i
   NO call to action, no "like and follow", no goodbye.
 - No filler ("interestingly", "let's find out"). Each fact only once. Energetic, curious, spoken style.`;
 
+/**
+ * CONTENT RULES V3 (views report, 2026-12-04): the shock number in the first second, the subject on screen
+ * the whole time, and a title, description, hashtags and thumbnail that all say the same promise.
+ */
+const V3_SCRIPT_RULES = `- Scene 1 is the hook: one sentence under 8 words, spoken in the FIRST 2 SECONDS, that says the BIG NUMBER or
+  COMPARISON in its first 4 words (e.g. "100 rhinos left. Now 752." / "Nepal fits inside Chile five times.").
+  The shock comes first; the "how?" comes after. No greeting, no "namaste", no "did you know", no topic introduction.
+- hookOptions: write 3 DIFFERENT versions of that hook sentence (all true, all from the facts). Scene 1's text is your best one.
+- The "open_loop" scene promises more ("But that's not even the strangest part.").
+- The "payoff" scene gives the biggest surprise.
+- The last ("loop_back") scene leads straight back into the hook, so the video loops when it replays.
+  NO call to action, no "like and follow", no goodbye.
+- No filler ("interestingly", "let's find out"). Each fact only once. Energetic, curious, spoken style.`;
+
+/** V3: the pictures inside a line stay on the subject (replaces the "start a part at every visible thing" rule). */
+const V3_PARTS_RULES = (subject: string) => `Pictures inside a line ("parts"):
+- The video is about: ${subject}. EVERY part shows ${subject} (other angles, actions, places, its young, people with it).
+- Cut a line of more than 6 words into 2-3 parts so the picture changes, but each part is ANOTHER view of ${subject}
+  that fits the words: "Only a hundred were left," = "lone rhino grassland", "hunted for their horns." = "rhino horn close up".
+- A side word NEVER gets its own picture: "bigger than a football field" or "as heavy as a car" still shows ${subject}.
+  Only when the video compares two things (Nepal vs Chile) can a part show the other side, because then it IS the subject.
+- Each part has at least 4 words. Do not cut in the middle of a name.
+- visualQuery is always in ENGLISH and always NAMES the subject ("rhino mud bath", never just "mud").
+- mustShow says exactly what that picture must show, including the subject (a picture check rejects wrong pictures).`;
+
+/** V3: title, description, hashtags and thumbnail all repeat the hook's promise. */
+const V3_META_RULES = `Title, description, hashtags and thumbnail (they must match the video exactly):
+- title: the hook's promise with the number and the subject, like a headline: "Nepal had 100 rhinos left. Now 752." (under 70 characters).
+  No clickbait the video does not answer, no hashtags in the title, never a label like "TITLE:".
+- description: the FIRST line repeats the hook (Facebook and TikTok show only one line). Then 2 short lines: the key fact
+  with its number, and one easy question. No labels like "DESCRIPTION:", no hashtags inside it.
+- hashtags: 6-8 tags that name THIS video's subject and place (e.g. rhino, onehornedrhino, chitwan, wildlife). Every tag must
+  be about what the video shows; never unrelated trending tags.
+- thumbnailHeadline: 2-4 words taken from the TITLE's promise, with the number in digits:
+  "100 → 752 RHINOS", "NEPAL × 5 = CHILE", Nepali: "१०० → ७५२ गैँडा". The number is the most important word (put it last or make it stand out).
+- hookLines (the big text on frame 1): the same shock, short, WITH the number in digits: ["100 left", "→ 752 today"].`;
+
 type ScriptInput = {
   language: Language;
   title: string;
@@ -185,6 +240,9 @@ function scriptPrompt(input: ScriptInput): { system: string; prompt: string } {
     .join("\n");
   const factsText = research.facts.map((f) => `- ${f.claim}`).join("\n");
   const long = input.format === "LONG";
+  // CONTENT RULES V3: shorts (not news) follow the views report's rules.
+  const v3 = isV3(input);
+  const subject = research.subject?.trim() || research.focus?.trim() || input.title;
   const length =
     input.format === "SHORT"
       ? videoStyle() === "v2"
@@ -208,10 +266,16 @@ Rules (the picture changes with every scene, so the words must fit the picture):
 - Each entry says ONLY that scene's "say" idea, and talks about what is "on screen" at that moment.
   Never talk about the next scene's thing early, and never go back to an earlier one.
 - Each entry: one or two short sentences, at most ${MAX_SCENE_WORDS[language]} words.
-${long ? LONG_SCRIPT_RULES : videoStyle() === "v2" ? V2_SCRIPT_RULES : CLASSIC_SCRIPT_RULES}
+${long ? LONG_SCRIPT_RULES : v3 ? V3_SCRIPT_RULES : videoStyle() === "v2" ? V2_SCRIPT_RULES : CLASSIC_SCRIPT_RULES}
 - Plain spoken words only: no emojis, hashtags, brackets, stage directions or "Scene 1:" labels.
 
-Pictures inside a line ("parts"):
+${v3 ? `${V3_PARTS_RULES(subject)}
+
+${V3_META_RULES}
+
+Ignore the older picture rules below where they disagree with the two blocks above.
+
+` : ""}Pictures inside a line ("parts"):
 - Cut each line into 1-3 parts, word for word, so that the picture can change the moment
   the narrator names a new thing. In Style V2 cut every line of more than 6 words into 2-3 parts, and give
   each part a DIFFERENT picture: when a line keeps talking about one thing (for example Nepal's flag),
@@ -457,8 +521,104 @@ function finish(script: Script, planLength: number, language: Language, format: 
   return { ...tidy, scenes };
 }
 
+/** CONTENT RULES V3 applies to Style V2 shorts that are not news / politics videos. */
+export function isV3(input: Pick<ScriptInput, "format" | "politics">): boolean {
+  return contentRules() === "v3" && videoStyle() === "v2" && input.format === "SHORT" && !input.politics;
+}
+
+/**
+ * CONTENT RULES V3, after the AI answered (plain code, no AI call, so it is free):
+ *   1. HOOK: scene 1 becomes the strongest of the AI's hook options (number first, short, names the subject).
+ *   2. PICTURES: a line part whose picture does not name the subject ("football field" in a rhino video)
+ *      gets the scene's own planned view of the subject instead.
+ *   3. HOOK TEXT on frame 1 shows the number in digits (from the first number card) when the AI left it out.
+ *   4. TITLE / DESCRIPTION: no "TITLE:" labels, no hashtags inside the description.
+ *   5. THUMBNAIL words repeat the title's number.
+ * `hookStrong` = false when even the best hook has no number or comparison (the caller asks once more).
+ */
+export function applyV3(script: Script, research: Pick<Research, "subject" | "focus" | "visualPlan">): { script: Script; hookStrong: boolean; hookScore: number } {
+  const subject = subjectWords(research.subject, research.focus);
+  const out: Script = { ...script, scenes: script.scenes.map((sc) => ({ ...sc, parts: sc.parts.map((p) => ({ ...p })) })) };
+
+  // 1. The strongest hook.
+  const first = out.scenes[0];
+  let hookStrong = true;
+  let hookScore = 0;
+  if (first && first.order === 1) {
+    const best = pickBestHook([first.text, ...(out.hookOptions ?? [])].map(cleanLine), { subject: [...subject, ...subjectWords(out.topicChip)] });
+    if (best) {
+      hookScore = best.score;
+      hookStrong = hookIsStrong(best.text);
+      if (best.text && best.text !== first.text) {
+        console.log(`Hook: using "${best.text}" (score ${best.score}: ${best.reasons.join(", ")}) instead of "${first.text}".`);
+        out.scenes[0] = { order: 1, text: best.text, parts: [] };
+      }
+    }
+  }
+
+  // 2. Every part shows the subject.
+  if (subject.length) {
+    for (const sc of out.scenes) {
+      const plan = research.visualPlan[sc.order - 1];
+      if (!plan) continue;
+      const views = [plan.visualQuery, plan.altQuery, plan.backupQuery].filter((q): q is string => Boolean(q?.trim()));
+      sc.parts = sc.parts.map((part, k) => {
+        if (namesSubject(part.visualQuery, subject) || namesSubject(part.mustShow, subject)) return part;
+        const view = views[k % Math.max(1, views.length)] ?? plan.visualQuery;
+        console.log(`Pictures: "${part.visualQuery}" is off the subject, using "${view}".`);
+        return { ...part, visualQuery: view, mustShow: plan.mustShow || part.mustShow };
+      });
+    }
+  }
+
+  // 3. The number in digits on frame 1.
+  const hookText = out.scenes[0]?.text ?? "";
+  if (out.hookLines.length && hasNumber(hookText) && !/[0-9०-९]/.test(out.hookLines.join(" "))) {
+    const card = out.cards.find((c) => c.order <= 2 && /[0-9]/.test(c.big));
+    if (card) {
+      const line = `${card.big} ${card.small}`.trim().split(/\s+/).slice(0, 4).join(" ");
+      const at = Math.min(out.hookLines.length - 1, Math.max(0, out.hookHighlight ?? 0));
+      out.hookLines = out.hookLines.map((l, i) => (i === at ? line : l));
+    }
+  }
+
+  // 4. Clean title and description.
+  out.title = stripLabels(out.title).replace(/\s*#[\p{L}\p{M}\p{N}_]+/gu, "").trim();
+  out.description = stripLabels(out.description)
+    .split("\n")
+    .map((l) => l.replace(/(^|\s)#[\p{L}\p{M}\p{N}_]+/gu, "").trimEnd())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+  // 5. The thumbnail repeats the title's number.
+  const titleNumbers = numbersOf(out.title);
+  if (titleNumbers.length && !thumbnailMatchesTitle(out.thumbnailHeadline, out.title)) {
+    // The hook line with the number ("100 → 752 rhinos") first, else both hook lines, else the title's numbers + topic.
+    const options = [...out.hookLines, out.hookLines.join(" "), `${titleNumbers.slice(0, 2).join(" → ")} ${out.topicChip}`.trim()];
+    const pick = options.find((o) => o && thumbnailMatchesTitle(o, out.title)) ?? options.at(-1)!;
+    out.thumbnailHeadline = pick.split(/\s+/).slice(0, 5).join(" ");
+  }
+  return { script: out, hookStrong, hookScore };
+}
+
 export async function writeScript(input: ScriptInput): Promise<{ script: Script; costs: CostLine[] }> {
   const result = await writeScriptChecked(input);
+  if (isV3(input) && !isMockAI()) {
+    let polished = applyV3(result.script, input.research);
+    if (!polished.hookStrong) {
+      // Even the best hook has no number or comparison: ask once more (our winners all had one).
+      console.warn(`Script (${input.language}): no hook with a number or comparison. Asking once more.`);
+      const again = await writeScriptOnce({
+        ...input,
+        extraNote: "Your last hook had no big number or comparison. Scene 1 and every hookOption MUST say the big number or comparison from the facts in the first 4 words.",
+      });
+      const second = applyV3(again.script, input.research);
+      result.costs.push(...again.costs);
+      if (second.hookScore >= polished.hookScore) polished = second;
+    }
+    result.script = polished.script;
+  }
   // News graphics only for news / politics videos, and only the ones we can trust.
   result.script.newsCards = input.politics && !isMockAI() ? trustedNewsCards(result.script.newsCards, input.research, input.headlines, limitsFor(input.format).newsCards) : input.politics ? result.script.newsCards : [];
   if (input.format !== "LONG") result.script.chapterTitles = [];

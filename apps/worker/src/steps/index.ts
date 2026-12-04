@@ -11,7 +11,7 @@
  */
 import { prisma, Prisma } from "@dualflow/db";
 import { findHashtags, researchTopic, writeScript, type Research, type TopicSource } from "@dualflow/ai";
-import { GROWTH_CATEGORY, growthSeries, seriesFollowText, seriesLabel, seriesPlaylist, seriesTitle } from "@dualflow/shared";
+import { contentRules, hookIsStrong, namesSubject, subjectWords, GROWTH_CATEGORY, growthSeries, seriesFollowText, seriesLabel, seriesPlaylist, seriesTitle } from "@dualflow/shared";
 import { BRAND_COLORS, brandFor, politicsSeries, POLITICS_CATEGORY, sourceLine, JOB_NAMES, videoStyle, type JobName, type Language, type PipelineJobData } from "@dualflow/shared";
 import { AIQuotaError, nextQuotaReset } from "@dualflow/ai";
 import {
@@ -117,6 +117,9 @@ const research: Step = async ({ storyId, run = 1 }) => {
           thumbnailQuery: research.thumbnailQuery,
           focus: research.focus,
           broll: research.broll,
+          // CONTENT RULES V3: the filmable subject and the opening (hero) picture.
+          subject: research.subject ?? "",
+          heroShot: research.heroShot ?? { query: "", mustShow: "" },
           // Cinematic look: the documentary colour grade of the whole video.
           grade: research.grade ?? "",
           // Full video: its parts (each one can also become a short).
@@ -142,7 +145,7 @@ const script: Step = async (data) => {
   await prisma.variant.update({ where: { id: variant.id }, data: { status: "GENERATING", lastError: null } });
 
   // Rebuild the Research object saved by the research step.
-  const saved = story.research as unknown as (Pick<Research, "summary" | "facts" | "thumbnailQuery"> & { focus?: string; broll?: Research["broll"]; chapters?: Research["chapters"]; grade?: string }) | null;
+  const saved = story.research as unknown as (Pick<Research, "summary" | "facts" | "thumbnailQuery"> & { focus?: string; broll?: Research["broll"]; chapters?: Research["chapters"]; grade?: string; subject?: string; heroShot?: Research["heroShot"] }) | null;
   const visualPlan = story.visualPlan as unknown as Research["visualPlan"] | null;
   if (!saved || !visualPlan) throw new Error("Research is missing for this story.");
 
@@ -150,7 +153,17 @@ const script: Step = async (data) => {
     language: variant.language as Language,
     title: story.topic.title,
     format: story.format,
-    research: { ...saved, thumbnailQuery: saved.thumbnailQuery ?? "", focus: saved.focus ?? "", broll: saved.broll ?? [], chapters: saved.chapters ?? [], grade: saved.grade ?? "", visualPlan },
+    research: {
+      ...saved,
+      thumbnailQuery: saved.thumbnailQuery ?? "",
+      focus: saved.focus ?? "",
+      broll: saved.broll ?? [],
+      chapters: saved.chapters ?? [],
+      grade: saved.grade ?? "",
+      subject: saved.subject ?? "",
+      heroShot: saved.heroShot ?? { query: "", mustShow: "" },
+      visualPlan,
+    },
     politics: story.topic.category === POLITICS_CATEGORY,
     headlines: ((story.topic.sources as TopicSource[] | null) ?? []).map((h) => ({ title: h.title, publisher: h.publisher })),
   });
@@ -166,6 +179,11 @@ const script: Step = async (data) => {
     summary: saved.summary,
     scriptHashtags: script.hashtags,
     allowSearch: searchAllowed,
+    // CONTENT RULES V3: 5 hashtags, all about what this video says and shows.
+    v3VideoText:
+      contentRules() === "v3" && story.topic.category !== POLITICS_CATEGORY
+        ? [script.title, story.topic.title, saved.summary, saved.focus, saved.subject, script.topicChip, ...saved.facts.map((f) => f.claim), ...script.scenes.map((sc) => sc.text)].filter(Boolean).join("\n")
+        : undefined,
   });
   await recordCosts(story.workspaceId, story.id, tags.costs);
 
@@ -391,10 +409,24 @@ const render: Step = async (data) => {
     const visionCostsBefore = visionCosts.length;
     // Full video: one picture search per plan scene / b-roll idea, shared by both languages.
     const shared = long ? sharedPictures(story.id) : null;
-    const find = (key: string, queries: string[], mustShow: string, name: string, seconds: number) =>
-      shared
+    // CONTENT RULES V3 (shorts, not news): the subject is on screen the whole time, and the strongest
+    // picture of it (the research's "hero shot") plays under the hook on frame 1.
+    const v3Research = story.research as { subject?: string; heroShot?: { query?: string; mustShow?: string } } | null;
+    const v3Render = contentRules() === "v3" && v2 && !long && story.topic.category !== POLITICS_CATEGORY;
+    const subject = v3Render ? (v3Research?.subject ?? "").trim() : "";
+    const subjectList = subject ? subjectWords(subject) : [];
+    // The picture check also fails a picture where the subject is not clearly visible
+    // (only when the line itself does not already name the subject).
+    const withSubject = (mustShow: string) =>
+      subject && !namesSubject(mustShow, subjectList) ? `${mustShow}. ${subject} must be clearly visible in the picture` : mustShow;
+    const find = (key: string, queries: string[], mustShowRaw: string, name: string, seconds: number) => {
+      const mustShow = withSubject(mustShowRaw);
+      return shared
         ? shared.find(key, (dir, used2) => findCheckedMedia(queries, mustShow, focus, format, dir, `m-${key}`, used2, Math.max(seconds, 4)), job.dir, name)
         : findCheckedMedia(queries, mustShow, focus, format, job.dir, name, used, seconds);
+    };
+    const hero = v3Render && v3Research?.heroShot?.query?.trim() ? v3Research.heroShot : null;
+    let heroUsed = false;
     // EVERY picture shows what ITS line talks about (owner's rule: hydropower line -> hydropower,
     // heritage line -> heritage, mountains -> mountains). A line split into pieces shows other views
     // of the SAME subject (altQuery / backupQuery), not a random b-roll idea of the whole topic.
@@ -434,6 +466,17 @@ const render: Step = async (data) => {
     for (const [i, shot] of shots.entries()) {
       const p = plan[shot.order - 1];
       const seconds = (shot.endMs - shot.startMs) / 1000;
+      // V3: frame 1 = the hero shot (your own picture for this line still wins).
+      if (i === 0 && hero && mySpots.get(shot.order) === undefined) {
+        const queries = [...new Set([hero.query, p?.visualQuery].map((q) => q?.trim() ?? "").filter(Boolean))];
+        const best = await find("hero", queries, `${hero.mustShow || hero.query}, as the BIG main subject that fills most of the picture`, `shot-${i + 1}`, seconds);
+        if (best) {
+          console.log(`[render] ${language} hero shot on frame 1: ${hero.query}`);
+          heroUsed = true;
+          media.push(best);
+          continue;
+        }
+      }
       if (!shot.extra && shot.part === 0) {
         const k = mySpots.get(shot.order);
         const own = k === undefined ? null : await myMedia(k, `shot-${i + 1}`);
@@ -600,6 +643,12 @@ const render: Step = async (data) => {
           musicVolume: props.musicVolume,
           logoScale: 0.7,
           devanagari: language === "ne" ? devanagariShare(variant.scenes.map((sc) => sc.text).join(" ")) : undefined,
+          v3: v3Render
+            ? (() => {
+                const hookText = [...variant.scenes].sort((a, b) => a.order - b.order)[0]?.text ?? "";
+                return { hookStrong: hookIsStrong(hookText), hookText, heroFirst: heroUsed && Boolean(finalMedia[0]) };
+              })()
+            : undefined,
         });
         console.log(`[render] ${language} ${qcSummary(qc)}`);
         await prisma.variant.update({
@@ -645,10 +694,11 @@ const render: Step = async (data) => {
     // It uses a photo of the video's main subject (the research step picks the search words).
     // No photo found: a frame from the first clip.
     const research = story.research as { thumbnailQuery?: string } | null;
-    const thumbQuery = research?.thumbnailQuery || plan[0]?.visualQuery || story.topic.title;
+    // V3: the thumbnail shows the same hero subject as frame 1, so title, thumbnail and video match.
+    const thumbQuery = hero?.query?.trim() || research?.thumbnailQuery || plan[0]?.visualQuery || story.topic.title;
     const photoIds = new Set<number>();
     // Picture check: the photo must really show the subject (no wrong place, no fake faces).
-    const thumbCheck = { mustShow: thumbQuery, topic: story.topic.title };
+    const thumbCheck = { mustShow: hero?.mustShow?.trim() || thumbQuery, topic: story.topic.title };
     const mainSize = mainThumbnailSize(format);
     const tall = mainSize === "shorts";
     // First a photo in the right shape; only if none is found, try the other shape.

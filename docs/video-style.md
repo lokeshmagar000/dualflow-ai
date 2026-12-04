@@ -26,6 +26,8 @@ The picture check uses free Gemini requests (about one per picture). They are sh
 
 ## See it
 
+Content rules (Dec 2026): see [content-rules-v3.md](content-rules-v3.md) for the hook, picture, caption and thumbnail rules from the views report.
+
 Run the **Style sample** workflow on the branch: it renders the same story in the old and the new style (English and Nepali) into `samples/style-v2/`.
 
 ## Cinematic documentary look (2026-11-30, default)
