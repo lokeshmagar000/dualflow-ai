@@ -32,19 +32,23 @@ const research = {
   summary: "Everest facts",
   facts: [{ claim: "Everest is 8,849 m tall", sourceUrl: "https://example.com" }],
   visualPlan: [
-    { purpose: "hook" as const, idea: "Hook", visualQuery: "everest", backupQuery: "mountain", altQuery: "", newsPhoto: "", mustShow: "Mount Everest", shot: "" },
-    { purpose: "call_to_action" as const, idea: "Follow", visualQuery: "phone", backupQuery: "phone", altQuery: "", newsPhoto: "", mustShow: "a phone", shot: "" },
+    { purpose: "hook" as const, idea: "Hook", visualQuery: "everest", backupQuery: "mountain", altQuery: "", newsPhoto: "", mustShow: "Mount Everest", proves: "", shot: "" },
+    { purpose: "call_to_action" as const, idea: "Follow", visualQuery: "phone", backupQuery: "phone", altQuery: "", newsPhoto: "", mustShow: "a phone", proves: "", shot: "" },
   ],
   focus: "Mount Everest",
   broll: [], chapters: [],
   thumbnailQuery: "mount everest",
   grade: "",
+  subject: "",
+  heroShot: { query: "", mustShow: "" },
 };
 
 function useGemini() {
   process.env.AI_PROVIDER = "gemini";
   process.env.GEMINI_API_KEY = "test-key";
   delete process.env.AI_MODE;
+  // These tests check the Gemini calls themselves; the V3 hook retry has its own tests.
+  process.env.CONTENT_RULES = "v2";
 }
 
 test("writes a Nepali script with Gemini and normalises the Unicode", async () => {

@@ -316,6 +316,7 @@ export function isEverestSeason(now = new Date()): boolean {
 export const GROWTH_RULES = {
   hook: [
     "The first sentence is spoken from frame 1 and is under 8 words (about 2 seconds).",
+    "Views report (Dec 2026): the hook says the big number or comparison in its first 4 words (\"100 rhinos left. Now 752.\"), over the strongest picture of the subject.",
     "It starts with the most surprising part, never \"Namaste, today we will learn...\". Example: \"Nepal's flag breaks a world rule.\"",
     "A big hook text is on screen from the first frame, saying the same promise.",
     "The topic picker chooses topics that HAVE a surprising-fact hook.",

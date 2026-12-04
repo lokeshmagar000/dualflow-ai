@@ -10,7 +10,7 @@ import { setUploaded, uploadAll, uploadVideo } from "./actions";
 import { TikTokUploadButton } from "@/components/TikTokUploadButton";
 import { MyPictures } from "@/components/MyPictures";
 import { ShortsPinnedComment } from "@/components/GrowthControls";
-import { LONG_LINK_PLACEHOLDER, pinnedComment } from "@dualflow/shared";
+import { captionText, LONG_LINK_PLACEHOLDER, pinnedComment } from "@dualflow/shared";
 
 /**
  * Ready to upload: every finished video, Nepali and English side by side.
@@ -190,6 +190,8 @@ function VideoCard({ v, canUpload, tiktok, wide = false }: { v: ReadyVariant; ca
   const tags = (v.hashtags ?? []).map((h) => `#${h.replace(/^#/, "")}`);
   const hashtags = tags.join(" ");
   const fullText = [v.description, hashtags].filter(Boolean).join("\n\n");
+  // The whole caption for TikTok, Facebook and Instagram: title, description, hashtags. No labels.
+  const caption = captionText({ title: v.title, description: v.description, hashtags: v.hashtags ?? [] });
   const hasVideo = Boolean(v.outputKey);
   const hasThumb = (v.thumbnails?.length ?? 0) > 0 && hasVideo;
   // Direct R2 address when there is one (fast); otherwise through the dashboard.
@@ -244,6 +246,12 @@ function VideoCard({ v, canUpload, tiktok, wide = false }: { v: ReadyVariant; ca
           <Field label="Title" text={v.title ?? ""} lang={v.language} big />
           <Field label="Description" text={v.description ?? ""} lang={v.language} />
           <Hashtags tags={tags} lang={v.language} />
+          {caption && (
+            <div className="flex items-center justify-between gap-2 rounded-md bg-brand-tint px-3 py-2">
+              <span className="text-xs text-brand-fg">Caption for TikTok, Facebook and Instagram ({langName} page)</span>
+              <CopyButton text={caption} label="Copy caption" />
+            </div>
+          )}
           {fullText && (
             <div className="flex items-center justify-between gap-2 rounded-md bg-subtle px-3 py-2">
               <span className="text-xs text-fg3">Description + hashtags in one go</span>

@@ -14,6 +14,7 @@ import { claudeCost, type CostLine } from "./cost";
 import { isMockAI } from "./mock";
 import { withGeminiBackup } from "./provider";
 import { askGeminiJson } from "./gemini";
+import { contentRules, hookIsStrong, isWeakTopic, LOSING_EXAMPLES, WINNING_EXAMPLES } from "@dualflow/shared";
 
 export const TopicIdeaSchema = z.object({
   title: z.string().describe("The video topic in English, 4-12 words, e.g. 'Why Mount Everest grows taller every year'"),
@@ -45,13 +46,35 @@ Rules:
   in the first 2 seconds. Topics without a surprise are boring: skip them.
 - Never repeat or closely copy a recent topic.`;
 
+/**
+ * CONTENT RULES V3 (views report, 2026-12-04): our winners were Nepal stories with ONE big number
+ * or comparison; space and weather facts were the weakest everywhere.
+ */
+const V3_RULES = `
+What our viewers REALLY watch (our own numbers, December 2026):
+- Winners: ${WINNING_EXAMPLES.join("; ")}.
+- Losers: ${LOSING_EXAMPLES.join("; ")}.
+So:
+- The topic MUST carry ONE big, checkable number or comparison that can be said in the first second
+  ("only 100 left, now 752", "Nepal fits inside Chile 5 times", "8 of the 14 highest peaks").
+  The "hook" field says that number or comparison in its first 4 words. No number or comparison = pick another topic.
+- Prefer Nepal: its animals, places, people, records, and Nepal compared with the world.
+- NO space or weather topics for now (planets, stars, the moon, clouds, rain, storms, the sky), unless the topic is about Nepal.
+- The subject must be something a camera can film (an animal, a place, people, a building, a mountain), so every
+  second of the video can show it.`;
+
+/** The system prompt for the current content rules. */
+function systemPrompt() {
+  return contentRules() === "v3" ? `${SYSTEM}\n${V3_RULES}` : SYSTEM;
+}
+
 /** A growth-plan series episode the topic must fit (packages/shared/src/growth.ts). */
 export type TopicSeries = { name: string; episode: number; brief: string };
 
 function prompt(niche: string, recentTitles: string[], series?: TopicSeries, extra?: string) {
   const recent = recentTitles.length ? recentTitles.map((t) => `- ${t}`).join("\n") : "(none yet)";
   const seriesText = series
-    ? `\nThis video is episode #${series.episode} of the series "${series.name}". The topic must be: ${series.brief}.\n`
+    ? `\nThis video is episode #${series.episode} of the series "${series.name}". The topic must be: ${series.brief}.${contentRules() === "v3" ? " It must have a big number or comparison, and it must NOT be about space or weather." : ""}\n`
     : "";
   return `Channel niche: ${niche}
 ${seriesText}${extra ? `\n${extra}\n` : ""}
@@ -90,14 +113,32 @@ export async function suggestTopic(input: {
   }
 
   const text = prompt(niche, input.recentTitles, input.series, input.extra);
-  return withGeminiBackup(
-    "Topic",
-    () => topicWithClaude(text),
-    async () => {
-      const { value, cost } = await askGeminiJson(TopicIdeaSchema, { system: SYSTEM, prompt: text });
-      return { idea: value, costs: [cost] };
-    },
-  );
+  const ask = (t: string) =>
+    withGeminiBackup(
+      "Topic",
+      () => topicWithClaude(t),
+      async () => {
+        const { value, cost } = await askGeminiJson(TopicIdeaSchema, { system: systemPrompt(), prompt: t });
+        return { idea: value, costs: [cost] };
+      },
+    );
+  const first = await ask(text);
+  if (contentRules() !== "v3") return first;
+  // V3: a space/weather topic or a hook without a number or comparison gets ONE more try.
+  const problem = topicProblem(first.idea);
+  if (!problem) return first;
+  console.warn(`Topic: "${first.idea.title}" ${problem}. Asking once more.`);
+  const again = await ask(`${text}\n\nYour last idea "${first.idea.title}" was rejected: it ${problem}. Pick a DIFFERENT topic that follows every rule.`);
+  const costs = [...first.costs, ...again.costs];
+  // Still not right: keep the better of the two (the second unless it is a space/weather topic).
+  return { idea: isWeakTopic(again.idea.title) && !isWeakTopic(first.idea.title) ? first.idea : again.idea, costs };
+}
+
+/** Why a V3 topic idea is not good enough, or "" when it is fine. */
+export function topicProblem(idea: Pick<TopicIdea, "title" | "hook" | "notes">): string {
+  if (isWeakTopic(idea.title)) return "is a space or weather topic (our weakest kind)";
+  if (!hookIsStrong(idea.hook ?? "")) return "has no big number or comparison in its hook";
+  return "";
 }
 
 /** Topic notes saved for research: the angle plus the hook idea (the script's first line builds on it). */
@@ -112,7 +153,7 @@ async function topicWithClaude(text: string): Promise<{ idea: TopicIdea; costs: 
     max_tokens: 2000,
     ...fallbackOptions(),
     output_config: { effort: "low", format: betaZodOutputFormat(TopicIdeaSchema) },
-    system: SYSTEM,
+    system: systemPrompt(),
     messages: [{ role: "user", content: text }],
   });
   if (!res.parsed_output) throw new Error("Could not read the topic from the model.");

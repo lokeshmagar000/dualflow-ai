@@ -109,3 +109,22 @@ test("quality check lists the problems", () => {
   const bad = r.items.filter((i) => !i.ok).map((i) => i.key);
   assert.deepEqual(bad.sort(), ["claims", "relevance", "repeats", "transitions", "weak"]);
 });
+
+test("qualityCheck: V3 adds the hook-number and hero-shot checks (and only then)", () => {
+  const base = {
+    language: "en" as const,
+    hookLines: ["100 left", "now 752"],
+    shots: [{ id: "p:1", checked: true, lowRes: false, durationMs: 2000, transition: "cut" as const }],
+    spokenLines: ["100 rhinos left. Now 752."],
+    captionWords: ["100"],
+    facts: ["Only 100 rhinos were left; now there are 752."],
+    cards: [],
+    lastPurpose: "loop_back",
+    musicVolume: 0.22,
+    logoScale: 0.7,
+  };
+  assert.equal(qualityCheck(base).total, 12);
+  const v3 = qualityCheck({ ...base, v3: { hookStrong: true, hookText: "100 rhinos left. Now 752.", heroFirst: false } });
+  assert.equal(v3.total, 14);
+  assert.deepEqual(v3.items.filter((i) => !i.ok).map((i) => i.key), ["heroFirst"]);
+});

@@ -1,0 +1,35 @@
+/** CONTENT RULES V3: zip text files without "TITLE:" labels, and the language first in file names. */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { downloadName, uploadFiles, uploadText } from "./routes/ready";
+
+const video = {
+  title: "Nepal had 100 rhinos left. Now 752.",
+  description: "100 rhinos left. Now 752.\nHow did Nepal do it?",
+  hashtags: ["rhino", "nepal", "shorts", "NamasteFacts"],
+  comment: "💬 Did you know this?",
+};
+
+test("the caption file holds only what you paste: no TITLE: or DESCRIPTION: labels", () => {
+  const files = uploadFiles(video);
+  assert.deepEqual(files.map((f) => f.suffix), ["-caption.txt", "-pinned-comment.txt"]);
+  assert.equal(files[0]!.text, "Nepal had 100 rhinos left. Now 752.\n\n100 rhinos left. Now 752.\nHow did Nepal do it?\n\n#rhino #nepal #shorts #NamasteFacts\n");
+  assert.doesNotMatch(files[0]!.text, /TITLE:|DESCRIPTION:|HASHTAGS:/);
+  assert.equal(uploadFiles({ ...video, comment: "" }).length, 1);
+});
+
+test("CONTENT_RULES=v2 keeps the old text file", () => {
+  assert.match(uploadText(video), /^TITLE:\n/);
+});
+
+test("file names start with the language in big letters (v3) or not (v2)", () => {
+  const base = { createdAt: new Date("2026-12-04T01:00:00Z"), englishTitle: "Nepal had 100 rhinos left", kind: "video" as const };
+  const before = process.env.CONTENT_RULES;
+  delete process.env.CONTENT_RULES;
+  assert.match(downloadName({ ...base, language: "ne" }), /^NEPALI-2026-12-04-ne-/);
+  assert.match(downloadName({ ...base, language: "en" }), /^ENGLISH-2026-12-04-en-/);
+  process.env.CONTENT_RULES = "v2";
+  assert.match(downloadName({ ...base, language: "ne" }), /^2026-12-04-ne-/);
+  if (before === undefined) delete process.env.CONTENT_RULES;
+  else process.env.CONTENT_RULES = before;
+});

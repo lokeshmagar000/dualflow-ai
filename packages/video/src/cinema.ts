@@ -293,6 +293,11 @@ export type QcInput = {
   logoScale: number;
   /** Devanagari share of the Nepali narration (0-1); ignored for English. */
   devanagari?: number;
+  /**
+   * CONTENT RULES V3 only (left out = not checked, so older reports keep their 12 checks):
+   * the spoken hook has a number or comparison, and frame 1 shows the hero shot of the subject.
+   */
+  v3?: { hookStrong: boolean; hookText: string; heroFirst: boolean };
 };
 
 export function qualityCheck(q: QcInput): QcReport {
@@ -323,6 +328,10 @@ export function qualityCheck(q: QcInput): QcReport {
   add("logo", "Logo is small", q.logoScale <= 0.75, `badge at ${Math.round(q.logoScale * 100)}% size`);
   const lastText = q.spokenLines.at(-1) ?? "";
   add("ending", "Ending loops back or asks a question", q.lastPurpose === "loop_back" || q.lastPurpose === "call_to_action" || /[?？]/.test(lastText), q.lastPurpose ?? "no purpose");
+  if (q.v3) {
+    add("hookNumber", "Hook says the big number or comparison at once", q.v3.hookStrong, `"${q.v3.hookText.slice(0, 60)}"`);
+    add("heroFirst", "Frame 1 shows the strongest picture of the subject", q.v3.heroFirst, q.v3.heroFirst ? "hero shot" : "no hero shot found, scene 1's picture used");
+  }
   const score = items.filter((i) => i.ok).length;
   return { score, total: items.length, items, checkedAt: new Date().toISOString() };
 }
