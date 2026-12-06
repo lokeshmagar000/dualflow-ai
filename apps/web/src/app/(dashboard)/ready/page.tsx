@@ -252,6 +252,7 @@ function VideoCard({ v, canUpload, tiktok, wide = false }: { v: ReadyVariant; ca
               <CopyButton text={caption} label="Copy caption" />
             </div>
           )}
+          {v.facebook && <FacebookCheckBox check={v.facebook} />}
           {fullText && (
             <div className="flex items-center justify-between gap-2 rounded-md bg-subtle px-3 py-2">
               <span className="text-xs text-fg3">Description + hashtags in one go</span>
@@ -344,6 +345,33 @@ function Shorts({ v, langName }: { v: ReadyVariant; langName: string }) {
                 <IconDownload className="h-4 w-4" /> Thumbnail
               </a>
             )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * FACEBOOK CHECK: Facebook viewers often scroll with the sound off, so frame 1 text and a clean
+ * caption decide if they stop. Green when all is good; otherwise lists what to fix before posting.
+ */
+function FacebookCheckBox({ check }: { check: NonNullable<ReadyVariant["facebook"]> }) {
+  const bad = check.items.filter((i) => !i.ok);
+  if (bad.length === 0) {
+    return (
+      <p className="flex items-center gap-1 rounded-md bg-ok-tint px-3 py-2 text-xs text-fg2">
+        <IconCheck className="h-4 w-4 text-ok" /> Facebook check {check.score}/{check.total}: ready for a Reel
+      </p>
+    );
+  }
+  return (
+    <div className="rounded-md border border-warn-stroke bg-warn-tint px-3 py-2 text-xs">
+      <p className="mb-1 font-semibold text-warn">Facebook check {check.score}/{check.total}: fix before posting the Reel</p>
+      <ul className="list-disc space-y-0.5 pl-4 text-fg2">
+        {bad.map((i) => (
+          <li key={i.key}>
+            <b>{i.label}</b>: <span className="break-words">{i.note}</span>
           </li>
         ))}
       </ul>

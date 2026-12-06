@@ -1,7 +1,7 @@
 /** CONTENT RULES V3: zip text files without "TITLE:" labels, and the language first in file names. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { downloadName, uploadFiles, uploadText } from "./routes/ready";
+import { downloadName, hookLinesOf, uploadFiles, uploadText } from "./routes/ready";
 
 const video = {
   title: "Nepal had 100 rhinos left. Now 752.",
@@ -32,4 +32,10 @@ test("file names start with the language in big letters (v3) or not (v2)", () =>
   assert.match(downloadName({ ...base, language: "ne" }), /^2026-12-04-ne-/);
   if (before === undefined) delete process.env.CONTENT_RULES;
   else process.env.CONTENT_RULES = before;
+});
+
+test("hookLinesOf reads frame 1 text from the saved style, safely", () => {
+  assert.deepEqual(hookLinesOf({ hookLines: ["8 of 10", " ", "highest peaks", "x"] }), ["8 of 10", "highest peaks"]);
+  assert.deepEqual(hookLinesOf(null), []);
+  assert.deepEqual(hookLinesOf({ hookLines: "oops" }), []);
 });

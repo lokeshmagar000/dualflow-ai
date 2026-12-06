@@ -322,6 +322,8 @@ export interface ReadyVariant {
   /** Growth series: "Nepal Fact #12" and the playlist to add it to (this language). */
   seriesLabel?: string | null;
   playlist?: string | null;
+  /** Facebook check (shorts only; missing on an older API): frame 1 text with the sound off + clean caption. */
+  facebook?: { score: number; total: number; items: { key: string; label: string; ok: boolean; note: string }[] } | null;
   /** Where this video was sent (Upload buttons or Auto upload). */
   publications?: { status: string; postUrl: string | null; error: string | null; scheduledAt: string | null; channel: { name: string; platform: string } }[];
 }

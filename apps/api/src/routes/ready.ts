@@ -15,7 +15,7 @@ import type { FastifyInstance } from "fastify";
 import archiver from "archiver";
 import { prisma, type Prisma } from "@dualflow/db";
 import { contentTypeFor, downloadUrlFor, fileExists, fileSize, readFile, readStream, storageDriver, storageLabel, storageProblem } from "@dualflow/storage";
-import { captionText, contentRules, GROWTH_CATEGORY, growthSeries, pinnedComment, postAtFor, seriesLabel, seriesPlaylist, slotOfDay, type Language } from "@dualflow/shared";
+import { captionText, contentRules, facebookCheck, GROWTH_CATEGORY, growthSeries, pinnedComment, postAtFor, seriesLabel, seriesPlaylist, slotOfDay, type Language } from "@dualflow/shared";
 import { POLITICS_CATEGORY, politicsSeries, sourceName, THUMBNAIL_SIZE_NAMES, thumbnailKeyFor, type ThumbnailSizeName } from "@dualflow/shared";
 import { getDefaultWorkspace } from "../workspace";
 
@@ -85,6 +85,12 @@ export function uploadFiles(v: { title: string | null; description: string | nul
   const files = [{ suffix: "-caption.txt", text: `${captionText(v)}\n` }];
   if (v.comment?.trim()) files.push({ suffix: "-pinned-comment.txt", text: `${v.comment.trim()}\n` });
   return files;
+}
+
+/** The big text on frame 1, as the script saved it (variant.style.hookLines); [] when there is none. */
+export function hookLinesOf(style: unknown): string[] {
+  const lines = (style as { hookLines?: unknown } | null)?.hookLines;
+  return Array.isArray(lines) ? lines.filter((l): l is string => typeof l === "string" && l.trim() !== "").slice(0, 2) : [];
 }
 
 /** The text file put next to each video in the zip (CONTENT_RULES=v2): title, description and hashtags, ready to paste. */
@@ -178,6 +184,9 @@ export async function readyRoutes(app: FastifyInstance) {
             ...growthFor({ language: v.language as Language, format: s.format, createdAt: s.createdAt, topic, style, slot: slotOfDay(s.createdAt, dayList) }),
             // Full video: its shorts (title and length only; the download asks for the file).
             clips: clipsOf(clips).map((c, i) => ({ n: i + 1, title: c.title, durationSec: c.durationSec, hasThumb: Boolean(c.thumbKey) })),
+            // FACEBOOK CHECK: frame 1 text with the sound off + clean caption (shorts only; a full video's
+            // Reels are its cut shorts, which start mid-story).
+            facebook: s.format === "LONG" ? null : facebookCheck({ language: v.language as Language, hookLines: hookLinesOf(style), title: v.title, description: v.description, hashtags: v.hashtags }),
             thumbnails: thumbnails.map(() => ({ id: "latest" })),
             thumbnailUrl: thumbnails[0] && v.outputKey ? await downloadUrlFor(thumbnails[0].storageKey, { inline: true }) : null,
           })),
