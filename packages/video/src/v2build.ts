@@ -48,6 +48,8 @@ export type V2Text = {
   chapterTitles?: string[];
   /** Growth plan: the easy question for the pinned comment. */
   commentQuestion?: string;
+  /** V3 series shorts: the previous episode ("Nepal Fact #5" + its title) for the pinned comment. Not shown in the video. */
+  previousEpisode?: { label: string; title: string } | null;
   /** Growth series episode: label "Nepal Fact #12", the playlist name and the badge colours. */
   series?: { id: string; episode: number; label: string; playlist: string; color: string; ink: string } | null;
 };

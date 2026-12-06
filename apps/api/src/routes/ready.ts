@@ -405,6 +405,12 @@ function seriesInfo(topic: { category: string | null; series: string | null; epi
   return { id: series.id, label: seriesLabel(series, "en", topic.episode!), color: series.color, ink: series.ink };
 }
 
+/** The previous series episode saved with the video (V3 shorts), or null. */
+function previousOf(style: unknown): { label: string; title: string } | null {
+  const p = (style as { previousEpisode?: { label?: unknown; title?: unknown } } | null)?.previousEpisode;
+  return p && typeof p.label === "string" && typeof p.title === "string" && p.title.trim() ? { label: p.label, title: p.title } : null;
+}
+
 /**
  * Growth plan extras of one video: when to post it (Nepal time), and the pinned comment
  * (comment question + series playlist). Full videos also get the comment for their shorts.
@@ -423,7 +429,7 @@ export function growthFor(opts: {
   return {
     postAt: postAtFor({ language: opts.language, format: opts.format, createdAt: opts.createdAt, slot: opts.slot }).toISOString(),
     commentQuestion: question || null,
-    pinnedComment: pinnedComment({ language: opts.language, question, series: seriesText }) || null,
+    pinnedComment: pinnedComment({ language: opts.language, question, series: seriesText, previous: previousOf(opts.style) }) || null,
     playlist: seriesText?.playlist ?? null,
     seriesLabel: seriesText?.label ?? null,
   };

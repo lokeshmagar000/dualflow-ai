@@ -361,10 +361,22 @@ export const LONG_LINK_PLACEHOLDER: Record<Language, string> = {
  *   the comment question, then the series playlist line.
  * `forShortOfLong` = a short cut from a full video: adds the full-video line (link if given).
  */
+/**
+ * The "previous episode" line (2026-12-06 review: link one short to the next):
+ * "⏮ Previous: Nepal Fact #5 – 8 of the 10 highest peaks are in Nepal". In text only, never spoken,
+ * so the first 2 seconds of the video stay the shock number.
+ */
+export function previousEpisodeLine(language: Language, prev: { label: string; title: string }): string {
+  const title = prev.title.replace(/\s*[|।]\s*[^|]*#[0-9०-९]+\s*$/u, "").trim();
+  return language === "ne" ? `⏮ अघिल्लो भाग: ${prev.label} – ${title}` : `⏮ Previous: ${prev.label} – ${title}`;
+}
+
 export function pinnedComment(opts: {
   language: Language;
   question?: string | null;
   series?: { label: string; playlist: string } | null;
+  /** The previous episode of the series (V3 shorts): adds the "⏮ Previous: ..." line. */
+  previous?: { label: string; title: string } | null;
   forShortOfLong?: boolean;
   longLink?: string;
 }): string {
@@ -376,6 +388,7 @@ export function pinnedComment(opts: {
   }
   const q = opts.question?.trim();
   if (q) lines.push(`💬 ${q}`);
+  if (opts.previous?.title.trim()) lines.push(previousEpisodeLine(opts.language, opts.previous));
   if (opts.series) lines.push(ne ? `📺 सबै भाग: "${opts.series.playlist}" प्लेलिस्टमा` : `📺 All episodes: "${opts.series.playlist}" playlist`);
   return lines.join("\n");
 }

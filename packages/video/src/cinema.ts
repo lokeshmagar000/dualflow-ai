@@ -11,6 +11,7 @@
  *
  * VIDEO_LOOK=v2 turns all of this off (back to the Style V2 look).
  */
+import { bannedPhrasesIn, countNumbers, endingRepeatsTitle, hardWordsIn, MAX_SHORT_NUMBERS } from "@dualflow/shared";
 import type { CameraMove, Grade, ShotType, TransitionKind } from "./v2types";
 
 /** Is the cinematic look on? (VIDEO_LOOK=v2 turns it off; default on.) */
@@ -297,7 +298,16 @@ export type QcInput = {
    * CONTENT RULES V3 only (left out = not checked, so older reports keep their 12 checks):
    * the spoken hook has a number or comparison, and frame 1 shows the hero shot of the subject.
    */
-  v3?: { hookStrong: boolean; hookText: string; heroFirst: boolean };
+  v3?: {
+    hookStrong: boolean;
+    hookText: string;
+    heroFirst: boolean;
+    /**
+     * The video's title (2026-12-06 script review). Given = 3-4 more checks: no worn-out middle line,
+     * an ending that does not repeat the title, at most 3 numbers, and (English) no hard science words.
+     */
+    title?: string;
+  };
 };
 
 export function qualityCheck(q: QcInput): QcReport {
@@ -331,6 +341,18 @@ export function qualityCheck(q: QcInput): QcReport {
   if (q.v3) {
     add("hookNumber", "Hook says the big number or comparison at once", q.v3.hookStrong, `"${q.v3.hookText.slice(0, 60)}"`);
     add("heroFirst", "Frame 1 shows the strongest picture of the subject", q.v3.heroFirst, q.v3.heroFirst ? "hero shot" : "no hero shot found, scene 1's picture used");
+    if (q.v3.title !== undefined) {
+      const worn = bannedPhrasesIn(q.spokenLines);
+      add("freshLines", "No worn-out line (\"strangest part\")", worn.length === 0, worn.length ? worn.join(", ") : "fresh");
+      const repeats = endingRepeatsTitle(lastText, q.v3.title);
+      add("endingNotTitle", "The last line does not repeat the title", !repeats, repeats ? `"${lastText.slice(0, 60)}"` : "new detail or question");
+      const numbers = countNumbers(q.spokenLines);
+      add("numbers", `At most ${MAX_SHORT_NUMBERS} numbers in the narration`, numbers <= MAX_SHORT_NUMBERS, `${numbers} number${numbers === 1 ? "" : "s"}`);
+      if (q.language === "en") {
+        const hard = hardWordsIn(q.spokenLines);
+        add("plainWords", "Plain words (no hard science terms)", hard.length === 0, hard.length ? hard.join(", ") : "plain");
+      }
+    }
   }
   const score = items.filter((i) => i.ok).length;
   return { score, total: items.length, items, checkedAt: new Date().toISOString() };
