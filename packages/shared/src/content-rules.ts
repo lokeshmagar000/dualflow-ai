@@ -317,3 +317,144 @@ export function thumbnailMatchesTitle(headline: string, title: string): boolean 
   const tw = subjectWords(title);
   return namesSubject(headline, tw);
 }
+
+/* ---------------------------------------------------------------- 6. script polish (2026-12-06) */
+/*
+ * YouTube Studio's review of all 22 videos (2026-12-06): every script had the same skeleton.
+ *   - The middle line was always "But that is not even the strangest part..." (our own prompt gave it as THE example).
+ *   - The last line repeated the title ("That is why ..."), so viewers swiped 3-4 s early instead of looping.
+ *   - Too many numbers in one short (the rhino video said 11), and science words like "isostatic rebound".
+ * The fixes below are plain code: a middle-line style picked per video, a ban list, an ending check,
+ * a number counter and a hard-word list. CONTENT_RULES=v2 turns them off with the rest of V3.
+ */
+
+/** One way to turn the story in the middle ("open_loop") scene. The example is only a shape, never copied. */
+export type PivotStyle = { id: string; how: string; example: string };
+
+export const PIVOT_STYLES: PivotStyle[] = [
+  { id: "contrast", how: "a sharp contrast: what you expect vs what is true", example: "Size on a map doesn't measure height." },
+  { id: "flip", how: "the numbers or the picture flip when you look another way", example: "Now look up, and the numbers flip completely." },
+  { id: "stakes", how: "what was at stake or almost lost (only if the facts say so)", example: "And it almost ended there for good." },
+  { id: "hidden", how: "a hidden detail most people miss", example: "Look closer, and there's a detail almost nobody notices." },
+  { id: "how", how: "a short 'how is that possible?' question about THIS subject", example: "So how does a country this small pull that off?" },
+  { id: "turn", how: "a turn in time: then something changed", example: "Then, in just a few years, everything changed." },
+];
+
+/** Small, stable hash of a text (the same topic always gets the same style, in Nepali and English). */
+function hashOf(text: string): number {
+  let h = 2166136261;
+  for (const ch of text.normalize("NFC")) h = Math.imul(h ^ ch.codePointAt(0)!, 16777619) >>> 0;
+  return h;
+}
+
+/** The middle-line style of one video: picked from the topic title, so both languages get the same one. */
+export function pickPivotStyle(seed: string): PivotStyle {
+  return PIVOT_STYLES[hashOf(seed) % PIVOT_STYLES.length]!;
+}
+
+/** The prompt lines for the middle scene and the ending (used by the research plan and the script writer). */
+export function pivotAndEndingRules(seed: string): string {
+  const p = pickPivotStyle(seed);
+  return `- The "open_loop" scene turns the story with ${p.how}. Write it in your OWN words for THIS subject
+  (shape only, do not copy: "${p.example}"). NEVER write "But that's not even the strangest part", "but that's not all"
+  or "but wait": viewers have heard them in every video.
+- The last ("loop_back") scene gives ONE new, vivid final detail or a short question to the viewer, and it flows straight
+  back into the hook when the video replays. It must NOT repeat or sum up the title, and must NOT start with "That's why".
+  Example for a dog festival: "...and in Kathmandu that day, every dog wears a flower garland. Would you celebrate it?"
+- At most 3 numbers in the WHOLE short: the big "before" and "after" (e.g. "fewer than a hundred" -> "over seven hundred
+  fifty"), plus one more only if it is the payoff. Drop every other year, count and percentage.
+- Plain words a 12-year-old knows. Explain science with an everyday picture, not a term:
+  "the ground floats up like a boat when its cargo is unloaded", never "isostatic rebound".`;
+}
+
+/** Worn-out lines that every old script used (English and Nepali). */
+const BANNED_PHRASES: { re: RegExp; label: string }[] = [
+  { re: /\bstrangest part\b/i, label: "strangest part" },
+  { re: /\bnot even the (strangest|craziest|weirdest|best) (part|thing)\b/i, label: "not even the strangest part" },
+  { re: /\bbut that'?s not all\b/i, label: "but that's not all" },
+  { re: /\bbut wait\b/i, label: "but wait" },
+  { re: /सबैभन्दा\s*(अनौठो|अचम्मको|रोचक)\s*कुरा\s*(त\s*)?(यो\s*)?होइन/, label: "सबैभन्दा अनौठो कुरा होइन" },
+  { re: /अझै\s*(अनौठो|अचम्मको)\s*कुरा/, label: "अझै अनौठो कुरा" },
+  { re: /कुरा\s*यतिमै\s*(सकिँदैन|सकिदैन)/, label: "कुरा यतिमै सकिँदैन" },
+];
+
+/** The worn-out phrases found in the lines (empty = fine). */
+export function bannedPhrasesIn(lines: string[]): string[] {
+  const text = lines.join("\n").normalize("NFC");
+  return [...new Set(BANNED_PHRASES.filter((b) => b.re.test(text)).map((b) => b.label))];
+}
+
+/** "Nepal Fact #5" style tail of a series title, removed before comparing. */
+function withoutSeries(title: string): string {
+  return title.replace(/\s*[|।]\s*[^|]*#[0-9०-९]+\s*$/u, "").trim();
+}
+
+/**
+ * True when the last spoken line just repeats the title ("That is why ..." + the title's words):
+ * a summary tells viewers the video is over, so they swipe before it loops.
+ */
+export function endingRepeatsTitle(lastLine: string, title: string): boolean {
+  const line = lastLine.normalize("NFC").trim();
+  if (!line) return false;
+  if (/^\s*(and\s+)?(that'?s|that is|this is)\s+why\b/i.test(line)) return true;
+  const titleWords = [...new Set(wordsOf(withoutSeries(title)).filter((w) => !STOP.has(w) && w.length >= 3))];
+  if (titleWords.length < 3) return false;
+  const lineWords = new Set(wordsOf(line));
+  const shared = titleWords.filter((w) => lineWords.has(w)).length;
+  return shared / titleWords.length >= 0.6;
+}
+
+/* Number words that start (or continue) a spoken number. "one" and Nepali "एक"/"छ" are left out ("a", "is"). */
+const EN_NUMBER_WORD = /^(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|hundreds|thousand|thousands|million|millions|billion|billions|percent)$/i;
+const NE_NUMBER_STEMS = ["दुई", "तीन", "चार", "पाँच", "सात", "आठ", "नौ", "दश", "दस", "एघार", "बाह्र", "तेह्र", "चौध", "पन्ध्र", "सोह्र", "सत्र", "अठार", "उन्नाइस", "बीस", "तीस", "चालीस", "पचास", "साठी", "सत्तरी", "असी", "नब्बे", "सय", "हजार", "लाख", "करोड", "प्रतिशत"];
+function isNumberToken(w: string): boolean {
+  if (/^[0-9०-९][0-9०-९,.]*$/.test(w)) return true;
+  if (EN_NUMBER_WORD.test(w)) return true;
+  return NE_NUMBER_STEMS.some((n) => w === n || (w.startsWith(n) && n.length >= 3));
+}
+/** Words that may sit INSIDE one spoken number ("three hundred AND seventy-two", "एक सय"). */
+const NUMBER_GLUE = new Set(["and", "one", "एक", "point"]);
+
+/**
+ * How many separate numbers the narration says (digits or spoken words; "three hundred and seventy-two" = 1).
+ * Years count too. A rough count: good enough to flag a short that lists too many.
+ */
+export function countNumbers(lines: string[]): number {
+  let count = 0;
+  for (const line of lines) {
+    const words = line.normalize("NFC").toLowerCase().split(/[^\p{L}\p{M}\p{N},.]+/u).flatMap((w) => w.split("-")).map((w) => w.replace(/[,.]+$/, "")).filter(Boolean);
+    let inNumber = false;
+    for (const w of words) {
+      if (isNumberToken(w)) {
+        if (!inNumber) count++;
+        inNumber = true;
+      } else if (!(inNumber && NUMBER_GLUE.has(w))) {
+        inNumber = false;
+      }
+    }
+  }
+  return count;
+}
+
+/** Most numbers in one short (the big "before" and "after" + one payoff). */
+export const MAX_SHORT_NUMBERS = 3;
+/** Most animated number cards in one V3 short. */
+export const MAX_SHORT_CARDS = 2;
+
+/** Science words that slow a short down (English only: Nepali scripts are checked by the writer rule). */
+const HARD_WORDS = /\b(isostatic|isostasy|tectonics?|subduction|sedimentary|sediments?|metamorphic|igneous|lithosphere|asthenosphere|geological|geologists?|seismic|photosynthesis|biodiversity|ecosystems?|endemic|taxonomy|symbiosis|symbiotic|atmospheric|precipitation|topography|topographic|geothermal|evaporation|condensation|metabolism|velocity|phenomenon|phenomena|anthropogenic|hypoxia|hypoxic|herbivorous|carnivorous|omnivorous|morphology|monsoonal|orographic|equilibrium|circumference|demographic)\b/gi;
+
+/** The hard science words in the lines (empty = plain). */
+export function hardWordsIn(lines: string[]): string[] {
+  const found = lines.join(" ").match(HARD_WORDS) ?? [];
+  return [...new Set(found.map((w) => w.toLowerCase()))];
+}
+
+/** Everything the 2026-12-06 review asks to fix in a short's narration (empty = fine). */
+export function scriptProblems(opts: { lines: string[]; title: string }): string[] {
+  const out: string[] = [];
+  const banned = bannedPhrasesIn(opts.lines);
+  if (banned.length) out.push(`worn-out line: ${banned.join(", ")}`);
+  if (endingRepeatsTitle(opts.lines.at(-1) ?? "", opts.title)) out.push("the last line repeats the title");
+  return out;
+}

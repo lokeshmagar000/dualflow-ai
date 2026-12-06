@@ -10,10 +10,13 @@ import {
   hasNumber,
   hookIsStrong,
   judgementWordsIn,
+  MAX_SHORT_CARDS,
   namesSubject,
   NEUTRAL_RULES,
   numbersOf,
   pickBestHook,
+  pivotAndEndingRules,
+  scriptProblems,
   stripLabels,
   subjectWords,
   thumbnailMatchesTitle,
@@ -185,14 +188,13 @@ const V2_SCRIPT_RULES = `- Scene 1 is the hook: one sentence under 8 words, so i
  * CONTENT RULES V3 (views report, 2026-12-04): the shock number in the first second, the subject on screen
  * the whole time, and a title, description, hashtags and thumbnail that all say the same promise.
  */
-const V3_SCRIPT_RULES = `- Scene 1 is the hook: one sentence under 8 words, spoken in the FIRST 2 SECONDS, that says the BIG NUMBER or
+const V3_SCRIPT_RULES = (seed: string) => `- Scene 1 is the hook: one sentence under 8 words, spoken in the FIRST 2 SECONDS, that says the BIG NUMBER or
   COMPARISON in its first 4 words (e.g. "100 rhinos left. Now 752." / "Nepal fits inside Chile five times.").
   The shock comes first; the "how?" comes after. No greeting, no "namaste", no "did you know", no topic introduction.
 - hookOptions: write 3 DIFFERENT versions of that hook sentence (all true, all from the facts). Scene 1's text is your best one.
-- The "open_loop" scene promises more ("But that's not even the strangest part.").
 - The "payoff" scene gives the biggest surprise.
-- The last ("loop_back") scene leads straight back into the hook, so the video loops when it replays.
-  NO call to action, no "like and follow", no goodbye.
+- The last ("loop_back") scene: NO call to action, no "like and follow", no goodbye.
+${pivotAndEndingRules(seed)}
 - No filler ("interestingly", "let's find out"). Each fact only once. Energetic, curious, spoken style.`;
 
 /** V3: the pictures inside a line stay on the subject (replaces the "start a part at every visible thing" rule). */
@@ -266,7 +268,7 @@ Rules (the picture changes with every scene, so the words must fit the picture):
 - Each entry says ONLY that scene's "say" idea, and talks about what is "on screen" at that moment.
   Never talk about the next scene's thing early, and never go back to an earlier one.
 - Each entry: one or two short sentences, at most ${MAX_SCENE_WORDS[language]} words.
-${long ? LONG_SCRIPT_RULES : v3 ? V3_SCRIPT_RULES : videoStyle() === "v2" ? V2_SCRIPT_RULES : CLASSIC_SCRIPT_RULES}
+${long ? LONG_SCRIPT_RULES : v3 ? V3_SCRIPT_RULES(input.title) : videoStyle() === "v2" ? V2_SCRIPT_RULES : CLASSIC_SCRIPT_RULES}
 - Plain spoken words only: no emojis, hashtags, brackets, stage directions or "Scene 1:" labels.
 
 ${v3 ? `${V3_PARTS_RULES(subject)}
@@ -295,7 +297,7 @@ On-screen text (target language):
 - hookLines: 1-2 short lines for the first frame (a promise or shock, 2-4 words each). hookHighlight: the line with the surprise.
 - topicChip: 2-3 words naming the topic.
 - emphasis: 1-2 key words per scene, copied exactly as written in the narration.
-- cards: for each striking number, year, date or time in the narration (${long ? "4-8" : "0-3"} in total), an animated card
+- cards: for each striking number, year, date or time in the narration (${long ? "4-8" : v3 ? `0-${MAX_SHORT_CARDS}` : "0-3"} in total), an animated card
   on that scene: kind "number" (counts up), "year" (digits roll), "date" (calendar flips), "time" (clock turns).
 - followText: ${long ? 'a short "Subscribe for more" message.' : 'a short "Follow for Part 2" message.'}
 - commentQuestion: one easy question about this topic for the pinned comment (answerable in 1-3 words).
@@ -599,23 +601,48 @@ export function applyV3(script: Script, research: Pick<Research, "subject" | "fo
     const pick = options.find((o) => o && thumbnailMatchesTitle(o, out.title)) ?? options.at(-1)!;
     out.thumbnailHeadline = pick.split(/\s+/).slice(0, 5).join(" ");
   }
+
+  // 6. At most 2 number cards: the "before" and "after" (the review: too many numbers lose phone viewers).
+  out.cards = out.cards.slice(0, MAX_SHORT_CARDS);
   return { script: out, hookStrong, hookScore };
+}
+
+const WEAK_HOOK = "the hook has no big number or comparison";
+
+/** What is still wrong with a V3 short after applyV3 (empty = fine). */
+export function v3Problems(p: { script: Script; hookStrong: boolean }): string[] {
+  const lines = [...p.script.scenes].sort((a, b) => a.order - b.order).map((sc) => sc.text);
+  return [...(p.hookStrong ? [] : [WEAK_HOOK]), ...scriptProblems({ lines, title: p.script.title })];
+}
+
+/** The note added to the prompt when we ask again: one sentence per problem. */
+export function retryNote(problems: string[]): string {
+  const say: string[] = [];
+  for (const p of problems) {
+    if (p === WEAK_HOOK) say.push("Scene 1 and every hookOption MUST say the big number or comparison from the facts in the first 4 words.");
+    else if (p.startsWith("worn-out line")) say.push(`Your last answer used a worn-out line (${p.replace("worn-out line: ", "")}). Write the middle scene in fresh words that fit THIS subject.`);
+    else if (p.includes("repeats the title")) say.push('Your last line repeated the title. End with ONE new vivid detail or a short question that flows back into the hook; never start it with "That\'s why".');
+  }
+  return `Fix these in your new answer:\n- ${say.join("\n- ")}`;
 }
 
 export async function writeScript(input: ScriptInput): Promise<{ script: Script; costs: CostLine[] }> {
   const result = await writeScriptChecked(input);
   if (isV3(input) && !isMockAI()) {
     let polished = applyV3(result.script, input.research);
-    if (!polished.hookStrong) {
-      // Even the best hook has no number or comparison: ask once more (our winners all had one).
-      console.warn(`Script (${input.language}): no hook with a number or comparison. Asking once more.`);
-      const again = await writeScriptOnce({
-        ...input,
-        extraNote: "Your last hook had no big number or comparison. Scene 1 and every hookOption MUST say the big number or comparison from the facts in the first 4 words.",
-      });
+    const problems = v3Problems(polished);
+    if (problems.length) {
+      // A weak hook, a worn-out middle line or an ending that repeats the title: ask ONCE more with every
+      // reason in one note (one extra AI call at most, so the free Gemini limit is not used up).
+      console.warn(`Script (${input.language}): ${problems.join("; ")}. Asking once more.`);
+      const again = await writeScriptOnce({ ...input, extraNote: retryNote(problems) });
       const second = applyV3(again.script, input.research);
       result.costs.push(...again.costs);
-      if (second.hookScore >= polished.hookScore) polished = second;
+      // Keep the answer with fewer problems (a tie: the stronger hook).
+      const secondProblems = v3Problems(second);
+      if (secondProblems.length < problems.length || (secondProblems.length === problems.length && second.hookScore >= polished.hookScore)) polished = second;
+      const left = v3Problems(polished);
+      if (left.length) console.warn(`Script (${input.language}): still ${left.join("; ")} (kept the better answer).`);
     }
     result.script = polished.script;
   }

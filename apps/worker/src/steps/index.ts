@@ -11,7 +11,7 @@
  */
 import { prisma, Prisma } from "@dualflow/db";
 import { findHashtags, researchTopic, writeScript, type Research, type TopicSource } from "@dualflow/ai";
-import { contentRules, hookIsStrong, namesSubject, subjectWords, GROWTH_CATEGORY, growthSeries, seriesFollowText, seriesLabel, seriesPlaylist, seriesTitle } from "@dualflow/shared";
+import { contentRules, hookIsStrong, namesSubject, subjectWords, GROWTH_CATEGORY, growthSeries, seriesFollowText, seriesLabel, seriesPlaylist, seriesTitle, previousEpisodeLine } from "@dualflow/shared";
 import { BRAND_COLORS, brandFor, politicsSeries, POLITICS_CATEGORY, sourceLine, JOB_NAMES, videoStyle, type JobName, type Language, type PipelineJobData } from "@dualflow/shared";
 import { AIQuotaError, nextQuotaReset } from "@dualflow/ai";
 import {
@@ -194,6 +194,9 @@ const script: Step = async (data) => {
     if (story.format === "SHORT") script.followText = ep.follow;
     script.description = `${script.description.trim()}\n\n${variant.language === "ne" ? `📺 सबै भाग: ${ep.playlist}` : `📺 All episodes: ${ep.playlist}`}`;
   }
+  // V3 shorts: link to the previous episode of the same series (text only, in the description and the pinned comment).
+  const previousEpisode = ep && story.format === "SHORT" && contentRules() === "v3" ? await previousEpisodeOf(story, variant.language as Language) : null;
+  if (previousEpisode) script.description = `${script.description.trim()}\n${previousEpisodeLine(variant.language as Language, previousEpisode)}`;
 
   // Replace the scenes (safe to run twice) and save title, description, hashtags.
   await prisma.$transaction([
@@ -225,6 +228,7 @@ const script: Step = async (data) => {
           emphasis: script.emphasis,
           cards: script.cards,
           followText: script.followText,
+          previousEpisode,
           newsCards: script.newsCards,
           people: script.people,
           chapterTitles: script.chapterTitles,
@@ -646,7 +650,7 @@ const render: Step = async (data) => {
           v3: v3Render
             ? (() => {
                 const hookText = [...variant.scenes].sort((a, b) => a.order - b.order)[0]?.text ?? "";
-                return { hookStrong: hookIsStrong(hookText), hookText, heroFirst: heroUsed && Boolean(finalMedia[0]) };
+                return { hookStrong: hookIsStrong(hookText), hookText, heroFirst: heroUsed && Boolean(finalMedia[0]), title: variant.title ?? "" };
               })()
             : undefined,
         });
@@ -953,6 +957,31 @@ async function prepareNews(
     date: newsDate(when, language),
     cards,
   };
+}
+
+/**
+ * The previous episode of a series short in one language ({ label: "Nepal Fact #5", title }), or null
+ * (episode 1, or the previous one was never made / deleted). Same workspace, same series, episode - 1.
+ */
+async function previousEpisodeOf(
+  story: { workspaceId: string; topic: { category: string | null; series: string | null; episode?: number | null } },
+  language: Language,
+): Promise<{ label: string; title: string } | null> {
+  const { topic } = story;
+  if (topic.category !== GROWTH_CATEGORY || !topic.series || !topic.episode || topic.episode < 2) return null;
+  const series = growthSeries(topic.series);
+  if (!series) return null;
+  const prev = await prisma.variant.findFirst({
+    where: {
+      language,
+      title: { not: null },
+      story: { workspaceId: story.workspaceId, topic: { category: GROWTH_CATEGORY, series: topic.series, episode: topic.episode - 1 } },
+    },
+    orderBy: { createdAt: "desc" },
+    select: { title: true },
+  });
+  if (!prev?.title?.trim()) return null;
+  return { label: seriesLabel(series, language, topic.episode - 1), title: prev.title };
 }
 
 /**

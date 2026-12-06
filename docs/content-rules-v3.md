@@ -20,6 +20,25 @@ The rules live in `packages/shared/src/content-rules.ts` (plain code, no AI call
 | **Thumbnail** | The thumbnail words repeat the title's number ("100 → 752 rhinos"); code fixes them when they don't. A headline with a number gets the "number" style. Photo = the hero subject. | `script.ts`, `steps/index.ts` |
 | **QC report** | 2 more checks: "Hook says the big number or comparison at once" and "Frame 1 shows the strongest picture of the subject" (QC is now out of 14). | `packages/video/src/cinema.ts` |
 
+## Script polish (2026-12-06, from YouTube Studio's review of all 22 videos)
+
+The review found one copy-paste skeleton in every script. The cause was our own prompt: it gave
+"But that's not even the strangest part." as THE example for the middle scene, and an old ending example
+("That's why ...") taught the AI to end by repeating the title.
+
+| Part | What changed | Where |
+|---|---|---|
+| **Middle line** | The fixed sentence is gone. Each topic gets 1 of 6 middle-line styles (contrast, flip, stakes, hidden detail, "how?", a turn in time), picked from the topic title, so Nepali and English match. A ban list catches "strangest part", "but that's not all", "but wait" and the Nepali versions. | `pickPivotStyle`, `pivotAndEndingRules`, `bannedPhrasesIn` |
+| **Ending** | The last line is one new detail or a short question that flows back into the hook. A line that starts with "That's why" or shares 60%+ of the title's words counts as a repeat. | `endingRepeatsTitle` |
+| **One retry** | A weak hook, a worn-out line or a title-repeat ending: the script is written ONCE more with every reason in one note; the answer with fewer problems is kept. Still at most 1 extra request. | `script.ts` (`v3Problems`, `retryNote`) |
+| **Numbers** | Prompt: at most 3 numbers per short (the "before", the "after", maybe the payoff). Code: at most 2 number cards. QC counts the spoken numbers. | `countNumbers`, `applyV3` |
+| **Plain words** | Prompt: explain science with an everyday picture ("floats up like a boat"), not a term. QC flags hard words (English only). | `hardWordsIn` |
+| **Previous episode** | Series shorts get "⏮ Previous: Nepal Fact #5 – <title>" in the description and the pinned comment. Text only: the video itself still opens on the shock number. | `previousEpisodeLine`, `steps/index.ts` |
+| **QC report** | Up to 4 more checks for new shorts: fresh lines, ending, numbers, plain words (QC out of 18; 17 for Nepali). | `packages/video/src/cinema.ts` |
+
+Limits: the number count and the hard-word list are rough rules (they only flag in the QC report, they never block a
+video). The Nepali hard-word check is not done; the writer rule covers it.
+
 ## Switch back
 
 Set `CONTENT_RULES=v2` (GitHub Actions variable for the worker, and on the dashboard host for the zip/file names)

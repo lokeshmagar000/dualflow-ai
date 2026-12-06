@@ -11,7 +11,7 @@ import { claudeCost, type CostLine } from "./cost";
 import { isMockAI, mockResearch } from "./mock";
 import { withGeminiBackup } from "./provider";
 import { askGemini, askGeminiJson } from "./gemini";
-import { contentRules, NEUTRAL_RULES, videoStyle } from "@dualflow/shared";
+import { contentRules, NEUTRAL_RULES, pivotAndEndingRules, videoStyle } from "@dualflow/shared";
 import type { TopicSource } from "./politics";
 
 export const ResearchSchema = z.object({
@@ -199,16 +199,17 @@ ${PICTURE_RULES}`;
  * said the big number in the FIRST second and showed the real subject the whole time.
  * Same story shape as Style V2, but the hook gives the shock at once, and the pictures follow the subject.
  */
-const V3_PLAN_RULES = `How to build the visual plan (the pictures must match the story). Shorts: 7-9 scenes, 30-45 seconds in total:
+const V3_PLAN_RULES = (seed: string) => `How to build the visual plan (the pictures must match the story). Shorts: 7-9 scenes, 30-45 seconds in total:
 - Each scene is ONE spoken idea: one short sentence, about 3-5 seconds of speech.
 - Scene 1 (purpose "hook"): ONE sentence under 8 words that says the BIG NUMBER or COMPARISON at once, in its first 4 words:
   "100 rhinos left. Now 752." / "Nepal fits inside Chile five times." / "8 of the 14 highest peaks: Nepal."
   The shock comes first; the "how?" or "why?" comes in the next scenes. No greeting, no "in this video", no "did you know".
 - Scene 2 (purpose "point"): the "how is that possible?" question or the first fact, fast.
-- One scene in the middle (purpose "open_loop") promises more: "But that's not even the strangest part."
+- One scene in the middle (purpose "open_loop") turns the story (see the rule below).
 - Then the other facts (purpose "point" or "example").
 - The second-to-last scene (purpose "payoff") is the biggest surprise.
 - The last scene (purpose "loop_back") leads straight back into the hook, so the video loops. NO "like and follow", no goodbye.
+${pivotAndEndingRules(seed)}
 ${PICTURE_RULES}
 PICTURES FOLLOW THE SUBJECT (most important, our viewers left when the pictures showed other things):
 - "subject" = the one filmable thing the video is about. The subject is on screen in almost every scene.
@@ -327,7 +328,7 @@ function planPrompt(input: ResearchInput, notes: string) {
     ? LONG_PLAN_RULES
     : videoStyle() === "v2"
       ? contentRules() === "v3" && !input.politics
-        ? V3_PLAN_RULES
+        ? V3_PLAN_RULES(input.title)
         : V2_PLAN_RULES
       : CLASSIC_PLAN_RULES;
   const news = input.politics ? `\n${long ? LONG_NEWS_RULES : NEWS_STORY_RULES(input.politics.seriesName)}` : "";

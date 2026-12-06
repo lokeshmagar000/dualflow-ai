@@ -128,3 +128,34 @@ test("qualityCheck: V3 adds the hook-number and hero-shot checks (and only then)
   assert.equal(v3.total, 14);
   assert.deepEqual(v3.items.filter((i) => !i.ok).map((i) => i.key), ["heroFirst"]);
 });
+
+test("qualityCheck: with the title, V3 also checks worn-out lines, the ending, numbers and hard words", () => {
+  const base = {
+    language: "en" as const,
+    hookLines: ["100 left", "now 752"],
+    shots: [{ id: "p:1", checked: true, lowRes: false, durationMs: 2000, transition: "cut" as const }],
+    captionWords: ["100"],
+    facts: ["Only 100 rhinos were left; now there are 752."],
+    cards: [],
+    lastPurpose: "loop_back",
+    musicVolume: 0.22,
+    logoScale: 0.7,
+  };
+  const v3 = { hookStrong: true, hookText: "100 rhinos left. Now 752.", heroFirst: true, title: "Nepal's rhinos came back from 100 to 752" };
+  const bad = qualityCheck({
+    ...base,
+    spokenLines: ["100 rhinos left. Now 752.", "In 1996 there were 372, and 612 in 2005.", "But that's not even the strangest part: tectonic plates.", "That's why Nepal's rhinos came back."],
+    v3,
+  });
+  assert.equal(bad.total, 18);
+  // ("claims" also fails here: the made-up years are not in the facts, as it should.)
+  assert.deepEqual(bad.items.filter((i) => !i.ok).map((i) => i.key).sort(), ["claims", "endingNotTitle", "freshLines", "numbers", "plainWords"]);
+  const good = qualityCheck({
+    ...base,
+    spokenLines: ["100 rhinos left. Now 752.", "Rangers walk these grasslands every night.", "Look closer: a calf hides behind its mother. Would you spot it?"],
+    v3,
+  });
+  assert.deepEqual(good.items.filter((i) => !i.ok).map((i) => i.key), []);
+  // Nepali: no hard-word check (17 checks).
+  assert.equal(qualityCheck({ ...base, language: "ne", spokenLines: ["एक सय गैँडा।"], v3 }).total, 17);
+});
