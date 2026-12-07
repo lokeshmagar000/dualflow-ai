@@ -121,3 +121,27 @@ test("Commons videos: free licence only, the 1080p WebM copy, a credit line", ()
   // No usable copy (only a small one): skipped.
   assert.equal(pickDerivative([{ src: "a.webm", type: "video/webm; vp9", width: 426, height: 240 }]), undefined);
 });
+
+test("Commons calls wait their turn and retry once after a 429", async () => {
+  const { commonsGet } = await import("./freephotos");
+  const realFetch = globalThis.fetch;
+  const seen: { url: string; at: number }[] = [];
+  let first = true;
+  globalThis.fetch = (async (url: string) => {
+    seen.push({ url, at: Date.now() });
+    if (url.endsWith("a") && first) {
+      first = false;
+      return new Response("", { status: 429, headers: { "retry-after": "0" } });
+    }
+    return new Response("{}", { status: 200 });
+  }) as typeof fetch;
+  try {
+    const [a, b] = await Promise.all([commonsGet("https://x/a", 50), commonsGet("https://x/b", 50)]);
+    assert.equal(a.status, 200); // retried after the 429
+    assert.equal(b.status, 200);
+    assert.deepEqual(seen.map((s) => s.url), ["https://x/a", "https://x/a", "https://x/b"]); // one at a time, in order
+    assert.ok(seen[2]!.at - seen[1]!.at >= 45); // the gap between calls
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
