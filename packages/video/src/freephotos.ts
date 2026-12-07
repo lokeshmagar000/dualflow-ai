@@ -22,7 +22,9 @@ import type { Candidate } from "./stock";
 export const UNSPLASH_ID_OFFSET = 20_000_000_000;
 export const COMMONS_ID_OFFSET = 30_000_000_000;
 
-const UA = { "user-agent": "NamasteFactsBot/1.0 (educational short videos; contact via repository)" };
+// Wikimedia asks every bot to name itself with a way to reach its owner; bots without one are
+// throttled first (we saw many "429 Too Many Requests" on 2026-12-07). The public repository is that contact.
+const UA = { "user-agent": "NamasteFactsBot/1.1 (https://github.com/lokeshmagar000/dualflow-ai; educational short videos)" };
 
 /** "classic" = only the old sites (Pexels + Pixabay). Anything else = the new free photo sites too. */
 export function freePhotoSources(): { unsplash: boolean; commons: boolean } {
@@ -169,6 +171,33 @@ export async function trackUnsplashUse(trackUrl: string | undefined): Promise<vo
 
 /* ------------------------------------------- Wikimedia Commons ------------------------------------------- */
 
+/**
+ * Wikimedia's API rules: ask one thing at a time (no parallel requests) and slow down when told.
+ * 2026-12-07 test video: 24 Commons searches failed with 429 because photo + video searches
+ * ran in parallel. Now every Commons API call waits its turn, at least COMMONS_GAP_MS apart,
+ * and a 429 / 503 is tried once more after the wait the server asks for (at most 8 s).
+ */
+const COMMONS_GAP_MS = 1100;
+let commonsQueue: Promise<unknown> = Promise.resolve();
+let commonsLast = 0;
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+export function commonsGet(url: string, gapMs = COMMONS_GAP_MS): Promise<Response> {
+  const run = async () => {
+    for (let attempt = 0; ; attempt++) {
+      const since = Date.now() - commonsLast;
+      if (since < gapMs) await wait(gapMs - since);
+      commonsLast = Date.now();
+      const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(20_000) });
+      if ((res.status !== 429 && res.status !== 503) || attempt >= 1) return res;
+      const after = Number(res.headers.get("retry-after"));
+      await wait(Math.min(8000, Number.isFinite(after) && after > 0 ? after * 1000 : 3000));
+    }
+  };
+  const next = commonsQueue.then(run, run);
+  commonsQueue = next.catch(() => undefined);
+  return next;
+}
+
 export type CommonsPage = {
   pageid?: number;
   title: string;
@@ -261,7 +290,7 @@ export async function searchCommons(query: string, tall: boolean): Promise<FreeC
     origin: "*",
   });
   try {
-    const res = await fetch(`https://commons.wikimedia.org/w/api.php?${q}`, { headers: UA, signal: AbortSignal.timeout(20_000) });
+    const res = await commonsGet(`https://commons.wikimedia.org/w/api.php?${q}`);
     if (!res.ok) {
       console.warn(`commons: search "${query}" failed (${res.status}).`);
       return [];
@@ -359,7 +388,7 @@ export async function searchCommonsVideos(query: string, tall: boolean): Promise
     origin: "*",
   });
   try {
-    const res = await fetch(`https://commons.wikimedia.org/w/api.php?${q}`, { headers: UA, signal: AbortSignal.timeout(20_000) });
+    const res = await commonsGet(`https://commons.wikimedia.org/w/api.php?${q}`);
     if (!res.ok) {
       console.warn(`commons: video search "${query}" failed (${res.status}).`);
       return [];
