@@ -1,0 +1,277 @@
+/**
+ * FREE PHOTO SOURCES for real Nepal pictures (2026-12-07, owner's OK):
+ *
+ *   unsplash  UNSPLASH_ACCESS_KEY (GitHub Secret). Good-looking real photos, many from Nepal.
+ *             Unsplash License: free, also in videos that earn money; credit is asked for
+ *             ("Photo by NAME on Unsplash"), so it goes in the video description.
+ *             API rules: a new ("demo") key allows 50 API requests an hour (downloading the
+ *             picture file itself does not count). When we USE a photo we must ping its
+ *             `download_location` (that also counts). So we keep a small budget per run.
+ *   commons   Wikimedia Commons (no key). Real photos of real Nepali places, people and festivals.
+ *             Only CC0 / public domain / CC BY photos: they are free in paid videos with a credit.
+ *             CC BY-SA is skipped (it can ask that the whole video is shared under the same licence),
+ *             and NC (non-commercial) / ND (no changes) are never free for us.
+ *
+ * PICTURE_SOURCES=classic turns both off (only Pexels + Pixabay, like before).
+ * Both give PHOTOS only; moving clips still come from Pexels / Pixabay.
+ */
+import type { Candidate } from "./stock";
+
+/** Photos from these sites get ids far away from Pixabay/Pexels ids, so "used" sets never mix them up. */
+export const UNSPLASH_ID_OFFSET = 20_000_000_000;
+export const COMMONS_ID_OFFSET = 30_000_000_000;
+
+const UA = { "user-agent": "NamasteFactsBot/1.0 (educational short videos; contact via repository)" };
+
+/** "classic" = only the old sites (Pexels + Pixabay). Anything else = the new free photo sites too. */
+export function freePhotoSources(): { unsplash: boolean; commons: boolean } {
+  if ((process.env.PICTURE_SOURCES ?? "").trim().toLowerCase() === "classic") return { unsplash: false, commons: false };
+  return { unsplash: Boolean(process.env.UNSPLASH_ACCESS_KEY?.trim()), commons: true };
+}
+
+/** Words that mean "this video is about Nepal": then the free sites search "<words> Nepal". */
+const NEPAL_WORDS =
+  /\b(nepal|nepali|nepalese|kathmandu|pokhara|lalitpur|patan|bhaktapur|lumbini|chitwan|everest|sagarmatha|annapurna|himalaya|himalayan|sherpa|gurkha|gorkha|newar|tharu|magar|gurung|tamang|rai|limbu|janakpur|mustang|dhaulagiri|kanchenjunga|bagmati|pashupatinath|swayambhu|boudha|dashain|tihar|dal bhat|momo)\b/i;
+export function isNepalTopic(text: string): boolean {
+  return NEPAL_WORDS.test(text) || /नेपाल/.test(text);
+}
+
+/** The search words for the free sites: add "Nepal" for Nepal videos (unless the words already say it). */
+export function nepalQuery(query: string, topic: string): string {
+  const q = query.trim();
+  if (!isNepalTopic(topic) || /\bnepal/i.test(q)) return q;
+  return `${q} Nepal`;
+}
+
+/** A small, stable number for an Unsplash id like "Dwu85P9SOIk" (ids must be numbers in our "used" sets). */
+export function unsplashNumber(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return UNSPLASH_ID_OFFSET + h;
+}
+
+/* ----------------------------------------------- Unsplash ----------------------------------------------- */
+
+export type UnsplashPhoto = {
+  id: string;
+  width: number;
+  height: number;
+  description?: string | null;
+  alt_description?: string | null;
+  urls: { raw: string; small?: string; regular?: string };
+  links: { html: string; download_location: string };
+  user: { name?: string; username?: string; links?: { html?: string } };
+  tags?: { title?: string }[];
+  location?: { title?: string | null; country?: string | null } | null;
+};
+
+/** What a free-site search gives back: a stock Candidate + the photo's real size + the credit. */
+export type FreeCandidate = Omit<Candidate, "sharpness"> & {
+  width: number;
+  height: number;
+  credit: string;
+  /** Unsplash only: the address we must ping when we use the photo (API rule). */
+  trackUrl?: string;
+};
+
+/** Turn an Unsplash search answer into candidates. `tall` = 1080x1920 Short, else 1920x1080. */
+export function unsplashCandidates(results: UnsplashPhoto[], tall: boolean): FreeCandidate[] {
+  const [w, h] = tall ? [1080, 1920] : [1920, 1080];
+  return results
+    .filter((p) => p?.id && p.urls?.raw && p.links?.download_location)
+    .map((p) => {
+      const name = (p.user?.name || p.user?.username || "Unknown").trim().slice(0, 60);
+      // Unsplash images are served by imgix: ask for our exact size, cut around the most interesting part.
+      const sep = p.urls.raw.includes("?") ? "&" : "?";
+      return {
+        id: unsplashNumber(p.id),
+        provider: "unsplash" as const,
+        kind: "image" as const,
+        tags: [p.description, p.alt_description, ...(p.tags ?? []).map((t) => t.title), p.location?.title, p.location?.country].filter(Boolean).join(" "),
+        duration: 0,
+        rightShape: p.height > p.width === tall,
+        downloadUrl: `${p.urls.raw}${sep}w=${w}&h=${h}&fit=crop&crop=entropy&fm=jpg&q=85`,
+        sourceUrl: p.links.html,
+        preview: p.urls.small ?? p.urls.regular,
+        width: p.width,
+        height: p.height,
+        credit: `Photo by ${name} on Unsplash`,
+        trackUrl: p.links.download_location,
+      };
+    });
+}
+
+/** API requests left this run (searches + download pings). A new key allows 50 an hour in total. */
+let unsplashBudget: number | null = null;
+let unsplashResting = false;
+function budgetLeft(): number {
+  if (unsplashBudget === null) {
+    const n = Number(process.env.UNSPLASH_MAX_REQUESTS ?? "");
+    unsplashBudget = Number.isFinite(n) && n > 0 ? Math.floor(n) : 15;
+  }
+  return unsplashBudget;
+}
+/** For tests: start a new run. */
+export function resetUnsplashBudget(): void {
+  unsplashBudget = null;
+  unsplashResting = false;
+}
+
+async function unsplashGet(url: string): Promise<Response> {
+  unsplashBudget = budgetLeft() - 1;
+  const res = await fetch(url, {
+    headers: { Authorization: `Client-ID ${process.env.UNSPLASH_ACCESS_KEY!.trim()}`, "Accept-Version": "v1" },
+    signal: AbortSignal.timeout(20_000),
+  });
+  // Unsplash tells us how many requests are left this hour: stop early instead of getting errors.
+  const left = Number(res.headers.get("x-ratelimit-remaining"));
+  if (Number.isFinite(left) && left <= 2) unsplashResting = true;
+  if (res.status === 403 || res.status === 429) unsplashResting = true;
+  return res;
+}
+
+/** Search Unsplash photos. Returns [] when there is no key, the budget is used up, or it fails. */
+export async function searchUnsplash(query: string, tall: boolean): Promise<FreeCandidate[]> {
+  if (!freePhotoSources().unsplash || unsplashResting || budgetLeft() <= 1 || !query.trim()) return [];
+  const q = new URLSearchParams({
+    query: query.trim().slice(0, 100),
+    per_page: "15",
+    orientation: tall ? "portrait" : "landscape",
+    content_filter: "high",
+  });
+  try {
+    const res = await unsplashGet(`https://api.unsplash.com/search/photos?${q}`);
+    if (!res.ok) {
+      console.warn(`unsplash: search "${query}" failed (${res.status}).`);
+      return [];
+    }
+    const data = (await res.json()) as { results?: UnsplashPhoto[] };
+    return unsplashCandidates(data.results ?? [], tall);
+  } catch (err) {
+    console.warn(`unsplash: search "${query}" failed (${(err as Error).message}).`);
+    return [];
+  }
+}
+
+/** Unsplash API rule: tell Unsplash when we really use a photo. Never stops the video if it fails. */
+export async function trackUnsplashUse(trackUrl: string | undefined): Promise<void> {
+  if (!trackUrl || !freePhotoSources().unsplash) return;
+  try {
+    await unsplashGet(trackUrl);
+  } catch {
+    /* only statistics for the photographer: ignore */
+  }
+}
+
+/* ------------------------------------------- Wikimedia Commons ------------------------------------------- */
+
+export type CommonsPage = {
+  pageid?: number;
+  title: string;
+  imageinfo?: {
+    thumburl?: string;
+    url?: string;
+    descriptionurl?: string;
+    width?: number;
+    height?: number;
+    /** Size of `thumburl` (the file we download). */
+    thumbwidth?: number;
+    thumbheight?: number;
+    mime?: string;
+    extmetadata?: Record<string, { value?: string } | undefined>;
+  }[];
+};
+
+const stripHtml = (s = "") => s.replace(/<[^>]*>/g, " ").replace(/&[a-z#0-9]+;/gi, " ").replace(/\s+/g, " ").trim();
+
+/**
+ * Is this Commons licence free for a paid video WITHOUT share-alike?
+ * Yes: CC0, public domain (PD...), CC BY x.x. No: CC BY-SA, anything NC / ND, unknown licences.
+ */
+export function freeForVideo(licence: string): boolean {
+  const l = licence.trim().toLowerCase();
+  if (!l) return false;
+  if (/\b(sa|nc|nd)\b|share ?alike|non-?commercial|no ?deriv/.test(l)) return false;
+  return /^(cc0|public domain|pd\b|pd-|cc[ -]?by( \d(\.\d)?)?( [a-z]+)?$)/.test(l);
+}
+
+/** Wikimedia's standard thumbnail widths (other widths can be refused): pick the smallest that is big enough. */
+const THUMB_STEPS = [250, 330, 500, 960, 1280, 1920, 3840];
+function thumbWidth(need: number): number {
+  return THUMB_STEPS.find((s) => s >= need) ?? 3840;
+}
+
+/** Turn a Commons answer into candidates: real photos only, free licence only, big enough for a video. */
+export function commonsCandidates(pages: CommonsPage[], tall: boolean): FreeCandidate[] {
+  const out: FreeCandidate[] = [];
+  for (const p of pages) {
+    const info = p.imageinfo?.[0];
+    if (!info?.thumburl || !p.pageid) continue;
+    if (!/\.(jpe?g|png|webp)$/i.test(p.title)) continue; // no drawings (svg), documents or videos
+    const width = info.width ?? 0;
+    const height = info.height ?? 0;
+    if (Math.max(width, height) < 1000) continue; // too small: blurry in a video
+    const meta = info.extmetadata ?? {};
+    if (/true/i.test(meta.NonFree?.value ?? "")) continue;
+    const licence = stripHtml(meta.LicenseShortName?.value);
+    if (!freeForVideo(licence)) continue;
+    const author = stripHtml(meta.Artist?.value).slice(0, 60) || "Unknown author";
+    const name = p.title.replace(/^File:/i, "").replace(/\.[a-z]+$/i, "").replace(/[_-]+/g, " ");
+    out.push({
+      id: COMMONS_ID_OFFSET + p.pageid,
+      provider: "commons",
+      kind: "image",
+      tags: `${name} ${stripHtml(meta.ImageDescription?.value).slice(0, 300)} ${stripHtml(meta.Categories?.value).replace(/\|/g, " ")}`,
+      duration: 0,
+      rightShape: height > width === tall,
+      downloadUrl: info.thumburl,
+      sourceUrl: info.descriptionurl ?? `https://commons.wikimedia.org/wiki/${encodeURIComponent(p.title)}`,
+      // A small picture for the picture check (a standard Wikimedia size).
+      // (thumb addresses look like .../1920px-Name.jpg?utm_source=..., checked 2026-12-07)
+      preview: info.thumburl.replace(/\/\d+px-([^/?]+)(\?.*)?$/, "/500px-$1"),
+      // The size of the file we really download (it decides how sharp it looks).
+      // (when the photo is smaller than asked, Commons sends the original but still says the asked size)
+      width: Math.min(info.thumbwidth ?? width, width),
+      height: Math.min(info.thumbheight ?? height, height),
+      credit: `Photo: ${author}, ${licence}, Wikimedia Commons`,
+    });
+  }
+  return out;
+}
+
+/** Search Wikimedia Commons photos. Returns [] when it fails (never stops the video). */
+export async function searchCommons(query: string, tall: boolean): Promise<FreeCandidate[]> {
+  if (!freePhotoSources().commons || !query.trim()) return [];
+  const q = new URLSearchParams({
+    action: "query",
+    format: "json",
+    generator: "search",
+    gsrsearch: `${query.trim().slice(0, 100)} filetype:bitmap`,
+    gsrnamespace: "6",
+    gsrlimit: "20",
+    prop: "imageinfo",
+    iiprop: "url|size|extmetadata",
+    iiextmetadatafilter: "LicenseShortName|Artist|ImageDescription|Categories|NonFree",
+    // 1920 wide for both shapes: a landscape photo is then ~1280 high, sharp enough in a tall Short too.
+    iiurlwidth: String(thumbWidth(1920)),
+    origin: "*",
+  });
+  try {
+    const res = await fetch(`https://commons.wikimedia.org/w/api.php?${q}`, { headers: UA, signal: AbortSignal.timeout(20_000) });
+    if (!res.ok) {
+      console.warn(`commons: search "${query}" failed (${res.status}).`);
+      return [];
+    }
+    const data = (await res.json()) as { query?: { pages?: Record<string, CommonsPage> } };
+    return commonsCandidates(Object.values(data.query?.pages ?? {}), tall);
+  } catch (err) {
+    console.warn(`commons: search "${query}" failed (${(err as Error).message}).`);
+    return [];
+  }
+}
+
+/** Download with the polite user agent Wikimedia asks for. */
+export const FREE_PHOTO_HEADERS = UA;

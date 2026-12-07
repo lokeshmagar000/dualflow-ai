@@ -25,6 +25,12 @@ jobs:
       GEMINI_TTS_STYLE: "Read this aloud like an energetic, curious YouTube Shorts storyteller sharing a surprising secret: lively and a little fast, with clear stress on the key words. Pause clearly (about half a second) at every blank line. Read only the text"
       PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
       PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+      # Real Nepal photos (2026-12-07): Unsplash (free key) + Wikimedia Commons (no key).
+      # PICTURE_SOURCES=classic = only Pexels + Pixabay, like before. NO_REPEAT_DAYS=0 = pictures may repeat.
+      UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
+      UNSPLASH_MAX_REQUESTS: ${{ vars.UNSPLASH_MAX_REQUESTS }}
+      PICTURE_SOURCES: ${{ vars.PICTURE_SOURCES }}
+      NO_REPEAT_DAYS: ${{ vars.NO_REPEAT_DAYS }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

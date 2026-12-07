@@ -14,6 +14,7 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { VideoFormat } from "./types";
+import { FREE_PHOTO_HEADERS, freePhotoSources, isNepalTopic, nepalQuery, searchCommons, searchUnsplash, trackUnsplashUse, type FreeCandidate } from "./freephotos";
 
 export type FoundMedia = {
   /** File name inside the job folder. */
@@ -29,6 +30,8 @@ export type FoundMedia = {
   durationSec?: number;
   /** News photos and your own pictures: credit line shown on screen. */
   credit?: string;
+  /** Unsplash / Wikimedia photos: credit line for the video DESCRIPTION (not shown on screen). */
+  creditLine?: string;
   /** News photos: show the whole photo (see Media.fit). */
   fit?: "contain";
   /** How sharp it looks at our video size: 1 = full resolution, 0.5 = blown up 2x (blurry). */
@@ -81,7 +84,8 @@ async function pexels<T>(url: string, key: string): Promise<T> {
 }
 
 async function download(url: string, file: string) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(120_000) });
+  // Wikimedia refuses downloads without a proper user agent; the others do not mind it.
+  const res = await fetch(url, { headers: FREE_PHOTO_HEADERS, signal: AbortSignal.timeout(120_000) });
   if (!res.ok) throw new Error(`Download failed (${res.status})`);
   await writeFile(file, Buffer.from(await res.arrayBuffer()));
 }
@@ -90,7 +94,11 @@ async function download(url: string, file: string) {
 export type Candidate = {
   id: number;
   /** Which stock site it came from (when more than one is used). */
-  provider?: "pixabay" | "pexels";
+  provider?: "pixabay" | "pexels" | "unsplash" | "commons";
+  /** Unsplash / Wikimedia: "Photo by ... on Unsplash" (goes in the video description). */
+  credit?: string;
+  /** Unsplash: the address we must ping when we use the photo (API rule). */
+  trackUrl?: string;
   kind: "video" | "image";
   /** Words that describe the clip (Pixabay tags, or the words in a Pexels page address). */
   tags: string;
@@ -379,7 +387,7 @@ export async function findPhoto(
   const provider = stockProvider();
   if (!provider || !query.trim()) return null;
   try {
-    let list: { id: number; url: string; preview: string; page: string; tags: string }[];
+    let list: { id: number; url: string; preview: string; page: string; tags: string; site?: Candidate["provider"]; credit?: string; trackUrl?: string }[];
     if (provider === "pixabay") {
       const key = encodeURIComponent(process.env.PIXABAY_API_KEY!);
       const q = encodeURIComponent(query.trim().slice(0, 100));
@@ -407,6 +415,28 @@ export async function findPhoto(
         tags: `${p.alt ?? ""} ${p.url}`,
       }));
     }
+    // NEW FREE PHOTO SITES (PICTURE_SOURCES=classic = off): Unsplash + Wikimedia photos too.
+    // In a Nepal video they go FIRST (real Nepal photos), the ones tagged Nepal before the rest.
+    const topic = check?.topic ?? query;
+    const freeFound = (await freePhotoSearches([query], topic, tall)).flatMap((f) => f.found);
+    if (freeFound.length) {
+      const extra = freeFound.map((c) => ({
+        id: c.id,
+        url: c.downloadUrl,
+        preview: c.preview ?? c.downloadUrl,
+        page: c.sourceUrl,
+        tags: c.tags,
+        site: c.provider,
+        credit: c.credit,
+        trackUrl: c.trackUrl,
+      }));
+      if (isNepalTopic(topic)) {
+        extra.sort((a, b) => Number(isNepalTopic(b.tags)) - Number(isNepalTopic(a.tags)));
+        list = [...extra, ...list];
+      } else {
+        list = [...list, ...extra];
+      }
+    }
     list = list.filter((p) => !used.has(p.id));
     // Tags first: a photo tagged "german flag" is never a "nepal flag", whatever the checker says
     // (2026-11-29 sample: the light Gemini model passed a German flag). Keep the photos whose tags
@@ -420,7 +450,7 @@ export async function findPhoto(
       const mustShow = `${check.mustShow}, as the BIG main subject that fills most of the picture (FAIL it when it is only a small detail in a busy scene)`;
       const candidates: Candidate[] = list.slice(0, CHECK_BATCH).map((p) => ({
         id: p.id,
-        provider,
+        provider: p.site ?? provider,
         kind: "image",
         tags: p.tags,
         duration: 0,
@@ -444,7 +474,8 @@ export async function findPhoto(
     const file = `${name}.jpg`;
     await download(photo.url, path.join(dir, file));
     used.add(photo.id);
-    return { file, kind: "image", sourceUrl: photo.page, provider, id: photo.id };
+    if (photo.site === "unsplash") await trackUnsplashUse(photo.trackUrl);
+    return { file, kind: "image", sourceUrl: photo.page, provider: photo.site ?? provider, id: photo.id, ...(photo.credit ? { creditLine: photo.credit } : {}) };
   } catch (err) {
     console.warn(`${provider}: no thumbnail photo for "${query}" (${(err as Error).message}).`);
     return null;
@@ -528,6 +559,9 @@ Be STRICT. Say a picture passes ONLY if a viewer would instantly see that exact 
 - A flag must be exactly the right country's flag (any other country's flag fails).
 - A plant or animal must be the right species (for example poppies or roses are NOT rhododendrons).
 - Pictures about Nepal must look like Nepal (no other country's temples, cities or symbols).
+- In a video about Nepal, people shown as Nepali people (Sherpas, farmers, families, students, workers...)
+  must really look like they are in Nepal: FAIL pictures of foreign tourists, foreign climbers or
+  people in another country, unless the line itself is about tourists or foreign climbers.
 - FAIL a picture that also shows buildings, temples, castles, people or places that clearly belong to a
   DIFFERENT country than the topic, even if the asked thing is in it (for example the moon over a
   Japanese castle in a video about Nepal). Sky, moon, sun, nature and maps with no foreign landmarks are fine.
@@ -624,6 +658,38 @@ landmark) is in the frame, from top to bottom: "top", "middle" or "bottom".`;
   throw new Error("Picture check unavailable");
 }
 
+/** A FreeCandidate with its sharpness at our size (like the other stock sites). */
+function withSharpness(c: FreeCandidate, tall: boolean): Candidate {
+  const { width, height, ...rest } = c;
+  return { ...rest, sharpness: sharpnessOf(width, height, tall) };
+}
+
+/**
+ * Unsplash + Wikimedia photos for a scene (see freephotos.ts). For a Nepal video the words
+ * become "<words> Nepal". Unsplash has a small hourly limit, so it gets only the FIRST
+ * (best) search words; Wikimedia has no key and gets the first two.
+ * Returns each search's candidates together with the words they are ranked against.
+ */
+async function freePhotoSearches(queries: string[], topic: string, tall: boolean): Promise<{ query: string; found: Candidate[] }[]> {
+  const on = freePhotoSources();
+  if (!on.unsplash && !on.commons) return [];
+  const out: { query: string; found: Candidate[] }[] = [];
+  for (const [i, query] of queries.slice(0, 2).entries()) {
+    const words = nepalQuery(query, topic);
+    const [unsplash, commons] = await Promise.all([
+      on.unsplash && i === 0 ? searchUnsplash(words, tall) : Promise.resolve([]),
+      on.commons ? searchCommons(words, tall) : Promise.resolve([]),
+    ]);
+    out.push({ query, found: [...unsplash, ...commons].map((c) => withSharpness(c, tall)) });
+  }
+  return out;
+}
+
+/** Nepal videos: a picture whose tags SAY Nepal (or a Nepali place) is very likely the real thing. */
+function nepalTagged(c: Candidate): boolean {
+  return isNepalTopic(c.tags);
+}
+
 /**
  * Like findMedia, but every picture is checked by Gemini first (see above).
  * Searches clips AND photos for all `queries`, puts the best-tagged first, and keeps the
@@ -673,11 +739,24 @@ export async function findCheckedMedia(
       }
     }
   }
+  // NEW FREE PHOTO SITES (PICTURE_SOURCES=classic turns them off): Unsplash + Wikimedia Commons.
+  const free = freePhotoSources();
+  const freeOn = free.unsplash || free.commons;
+  for (const { query, found } of await freePhotoSearches(queries, topic, format === "SHORT")) {
+    for (const c of rankCandidates(query, found.filter((c) => !used.has(c.id)), minSeconds).slice(0, 6)) {
+      const prev = pool.get(c.id);
+      if (!prev || prev.score < c.score) pool.set(c.id, c);
+    }
+  }
+  // Nepal videos: pictures tagged Nepal (any site) move up, so real Nepal pictures are checked first.
+  const nepal = freeOn && isNepalTopic(`${topic} ${mustShow}`);
+  if (nepal) for (const c of pool.values()) if (nepalTagged(c)) c.score += 1.5;
   const ordered = [...pool.values()].sort((a, b) => b.score - a.score);
   const take = async (pick: Candidate, checked: boolean) => {
     const file = `${name}.${pick.kind === "video" ? "mp4" : "jpg"}`;
     await download(pick.downloadUrl, path.join(dir, file));
     used.add(pick.id);
+    if (pick.provider === "unsplash") await trackUnsplashUse(pick.trackUrl);
     return {
       file,
       kind: pick.kind,
@@ -688,6 +767,7 @@ export async function findCheckedMedia(
       checked,
       sharpness: pick.sharpness,
       subjectZone: pick.zone,
+      ...(pick.credit ? { creditLine: pick.credit } : {}),
     };
   };
   for (let i = 0; i < Math.min(ordered.length, CHECK_BATCH * 3); i += CHECK_BATCH) {
@@ -702,7 +782,12 @@ export async function findCheckedMedia(
       console.warn(`Picture check unavailable for "${mustShow}": ${strict ? "using a clip whose tags match every word" : "no picture"}.`);
       return strict ? take(strict, false) : null;
     }
-    const pick = passed.find((c) => c.kind === "video") ?? passed[0];
+    // A clip wins over a photo, except in a Nepal video: there a picture TAGGED Nepal wins first
+    // (owner, 2026-12-07: no foreign climbers in a Sherpa story).
+    const pick =
+      (nepal ? (passed.find((c) => nepalTagged(c) && c.kind === "video") ?? passed.find(nepalTagged)) : undefined) ??
+      passed.find((c) => c.kind === "video") ??
+      passed[0];
     if (pick) return take(pick, true);
   }
   console.warn(`Picture check: nothing showed "${mustShow}" (${ordered.length} looked at).`);

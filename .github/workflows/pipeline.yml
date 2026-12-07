@@ -123,6 +123,12 @@ jobs:
       # without a key: colour backgrounds).
       PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
       PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+      # Real Nepal photos (2026-12-07): Unsplash (free key) + Wikimedia Commons (no key).
+      # PICTURE_SOURCES=classic = only Pexels + Pixabay, like before. NO_REPEAT_DAYS=0 = pictures may repeat.
+      UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
+      UNSPLASH_MAX_REQUESTS: ${{ vars.UNSPLASH_MAX_REQUESTS }}
+      PICTURE_SOURCES: ${{ vars.PICTURE_SOURCES }}
+      NO_REPEAT_DAYS: ${{ vars.NO_REPEAT_DAYS }}
       CHANNEL_NAME: ${{ vars.CHANNEL_NAME || 'DualFlow' }}
       # Look of the video: Word Pop subtitles and a 2-second intro with sound (README "Video look").
       SUBTITLE_STYLE: ${{ vars.SUBTITLE_STYLE || 'word-pop' }}
