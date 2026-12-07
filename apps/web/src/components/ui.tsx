@@ -1,4 +1,4 @@
-/** Small reusable UI pieces, in the Fluent 2 style (see globals.css for the colors). */
+/** Small reusable UI pieces, in the "Night Studio" / "Day Studio" style (see globals.css for the colors). */
 import Link from "next/link";
 import { ApiProblem, oneServerMode } from "@/lib/api";
 import { insideApiStatus } from "@/lib/inside-api";
@@ -7,10 +7,11 @@ import { IconWarning } from "./icons";
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: React.ReactNode; actions?: React.ReactNode }) {
   return (
-    <header className="mb-6 flex flex-wrap items-end justify-between gap-3">
+    <header className="mb-6 flex flex-wrap items-end justify-between gap-3 sm:mb-7">
       <div className="min-w-0 max-w-3xl">
-        <h1 className="text-2xl font-semibold leading-8 tracking-tight sm:text-[28px] sm:leading-9">{title}</h1>
-        {subtitle && <p className="mt-1 text-fg3">{subtitle}</p>}
+        {/* The page title in the big serif font, like the Figma design. */}
+        <h1 className="display text-[34px] leading-[38px] sm:text-[44px] sm:leading-[48px]">{title}</h1>
+        {subtitle && <p className="mt-1.5 text-fg3">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </header>
@@ -23,7 +24,7 @@ export function Card({ children, className = "", title, action, flush = false }:
     <section className={`card ${flush ? "overflow-hidden" : "p-4 sm:p-5"} ${className}`}>
       {(title || action) && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          {title && <h2 className="text-base font-semibold">{title}</h2>}
+          {title && <h2 className="text-[17px] font-semibold leading-6">{title}</h2>}
           {action}
         </div>
       )}
@@ -36,7 +37,7 @@ export function Card({ children, className = "", title, action, flush = false }:
 export function SectionTitle({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
   return (
     <div className="mb-3 mt-8 flex flex-wrap items-center justify-between gap-2">
-      <h2 className="text-lg font-semibold">{children}</h2>
+      <h2 className="text-[19px] font-semibold leading-7">{children}</h2>
       {action}
     </div>
   );
@@ -81,7 +82,7 @@ export function Notice({ tone = "info", title, children, action }: { tone?: "inf
   }[tone];
   const fg = { info: "text-brand-fg", ok: "text-ok", warn: "text-warn", bad: "text-bad" }[tone];
   return (
-    <div role={tone === "bad" ? "alert" : "status"} className={`mb-4 flex flex-wrap items-start gap-3 rounded-lg border p-3 ${cls}`}>
+    <div role={tone === "bad" ? "alert" : "status"} className={`mb-4 flex flex-wrap items-start gap-3 rounded-2xl border p-3.5 ${cls}`}>
       <div className="min-w-0 flex-1">
         {title && <p className={`font-semibold ${fg}`}>{title}</p>}
         {children && <div className="mt-0.5 text-fg2">{children}</div>}
@@ -102,18 +103,20 @@ export function EmptyState({ title, children, action }: { title: string; childre
   );
 }
 
-export function Stat({ label, value, note, href, tone }: { label: string; value: React.ReactNode; note?: React.ReactNode; href?: string; tone?: "bad" }) {
+/** A number tile: small label with a coloured dot, the number in the big serif font, a short note. */
+export function Stat({ label, value, note, href, tone, dot }: { label: string; value: React.ReactNode; note?: React.ReactNode; href?: string; tone?: "bad"; dot?: "ne" | "en" | "ok" | "gold" | "brand" }) {
+  const dotCls = { ne: "bg-ne", en: "bg-en", ok: "bg-ok", gold: "bg-gold", brand: "bg-brand" }[dot ?? "brand"];
   const body = (
     <>
-      <p className="text-fg3">{label}</p>
-      <p className="mt-1 text-[28px] font-semibold leading-9 tabular-nums">{value}</p>
+      <p className="flex items-center gap-2 text-fg2"><span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${dotCls}`} />{label}</p>
+      <p className="display mt-1 text-[40px] leading-[46px] tabular-nums sm:text-[46px] sm:leading-[52px]">{value}</p>
       {note && <p className={`mt-1 text-xs ${tone === "bad" ? "font-semibold text-bad" : "text-fg3"}`}>{note}</p>}
     </>
   );
   return href ? (
-    <Link href={href} className="card block p-4 hover:bg-hover">{body}</Link>
+    <Link href={href} className="card block p-4 transition-colors hover:border-stroke-strong sm:p-5">{body}</Link>
   ) : (
-    <div className="card p-4">{body}</div>
+    <div className="card p-4 sm:p-5">{body}</div>
   );
 }
 

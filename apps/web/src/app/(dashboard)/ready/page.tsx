@@ -204,7 +204,7 @@ function VideoCard({ v, canUpload, tiktok, wide = false }: { v: ReadyVariant; ca
         <LangBadge lang={v.language} long />
         {v.postAt && !v.manualUploadedAt ? (
           // Growth plan: the best time for this channel (Nepal time).
-          <Link href="/growth" className="badge bg-brand-tint text-brand-fg" title="Best time for your channel, from the Growth plan">
+          <Link href="/growth" className="badge bg-gold-tint text-gold" title="Best time for your channel, from the Growth plan">
             Post at {postAtText(v.postAt)}
           </Link>
         ) : (

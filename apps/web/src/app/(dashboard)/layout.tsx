@@ -17,8 +17,8 @@ async function autoUploadOn(): Promise<boolean> {
 }
 
 /**
- * Every dashboard page sits inside this frame: the menu, plus the content "layer"
- * (on big screens it has a rounded top-left corner, like Windows 11 apps).
+ * Every dashboard page sits inside this frame: the menu (left on big screens, tab bar on phones)
+ * and the content, straight on the softly glowing background.
  */
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   pokeBackupTimer(); // a night video missing? start it now (never slows the page)
@@ -26,10 +26,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
   return (
     <div className="min-h-screen lg:flex">
       <Sidebar logout={logout} showUploadPages={showUploadPages} />
-      <main className="min-w-0 flex-1 lg:pt-2">
-        <div className="min-h-screen bg-layer lg:rounded-tl-lg lg:border-l lg:border-t lg:border-stroke">
-          <div className="mx-auto w-full max-w-6xl px-4 py-5 sm:px-6 lg:px-8 lg:py-7">{children}</div>
-        </div>
+      <main className="min-w-0 flex-1">
+        {/* pb-32 on phones: room for the bottom tab bar, so it never covers the last button. */}
+        <div className="mx-auto w-full max-w-6xl px-4 pb-32 pt-5 sm:px-6 lg:px-10 lg:pb-12 lg:pt-8">{children}</div>
       </main>
     </div>
   );
