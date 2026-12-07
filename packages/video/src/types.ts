@@ -124,6 +124,12 @@ export type ThumbnailProps = {
   series?: { label: string; color: string; ink: string } | null;
   /** Which of the 5 thumbnail styles (see thumbstyle.ts). Leave out to pick from the headline. */
   style?: import("./thumbstyle").ThumbnailStyle;
+  /**
+   * SUBJECT RULES (2026-12-07): tall thumbnails keep the logo, the subject and the words inside the
+   * middle 3:4 part (profile grids cut 240 px at the top and bottom), and the photo is moved so the
+   * top of the subject (a head, a peak) is never cut. Leave out = the layout before.
+   */
+  safe?: boolean;
 };
 
 export const FPS = 30;

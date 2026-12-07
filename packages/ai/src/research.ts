@@ -11,7 +11,7 @@ import { claudeCost, type CostLine } from "./cost";
 import { isMockAI, mockResearch } from "./mock";
 import { withGeminiBackup } from "./provider";
 import { askGemini, askGeminiJson } from "./gemini";
-import { contentRules, NEUTRAL_RULES, pivotAndEndingRules, videoStyle } from "@dualflow/shared";
+import { contentRules, NEUTRAL_RULES, pivotAndEndingRules, subjectRulesOn, videoStyle } from "@dualflow/shared";
 import type { TopicSource } from "./politics";
 
 export const ResearchSchema = z.object({
@@ -61,6 +61,18 @@ export const ResearchSchema = z.object({
           .string()
           .default("")
           .describe("Only when the scene states a fact: that fact in 3-8 English words (the picture must prove it, e.g. 'only 100 rhinos were left' -> one lone rhino). Empty otherwise"),
+        named: z
+          .string()
+          .optional()
+          .describe(
+            "Only when this sentence names ONE specific real place, river, lake, mountain, temple, festival, plant, animal or object that viewers must SEE: its exact English name, e.g. 'Kali Gandaki river', 'Rara Lake', 'Pashupatinath temple', 'red rhododendron flower'. Empty string otherwise",
+          ),
+        similar: z
+          .string()
+          .optional()
+          .describe(
+            "Only when 'named' is set: 2-4 English words for a SIMILAR real picture from the same country, used if no photo of the named thing exists, e.g. 'himalayan river gorge nepal'. Empty otherwise",
+          ),
         shot: z
           .string()
           .default("")
@@ -111,6 +123,18 @@ export const ResearchSchema = z.object({
     .default("")
     .describe(
       "The ONE thing a camera can film that the whole video is about, in plain English, e.g. 'Indian one-horned rhinoceros', 'Mount Everest', 'the national flag of Nepal'. For a comparison video name both sides: 'map of Nepal and Chile'",
+    ),
+  place: z
+    .string()
+    .optional()
+    .describe(
+      "Where the subject is, in English: the country and, when the story is about one area, that area, e.g. 'Khumbu region, Nepal', 'Chitwan, Nepal', 'Nepal'. Empty when the story is not about one country",
+    ),
+  people: z
+    .string()
+    .optional()
+    .describe(
+      "Only when the story is about a people, community, caste or ethnic group (Sherpa, Magar, Rai, Gurung, Tharu, Newar...) or the people of one country: who the people in the pictures must be, e.g. 'Sherpa people of Nepal', 'Magar people of Nepal'. Empty otherwise",
     ),
   heroShot: z
     .object({
@@ -165,6 +189,24 @@ const PICTURE_RULES = `- "idea" must say the actual fact (with its number), not 
 - ACCURACY OVER VIRAL: every picture must show the real thing (right species, right place, right era).
   Never ask for AI images, drawings or cartoons as a replacement for real footage.
 
+`;
+
+/**
+ * SUBJECT RULES (owner, 2026-12-07; SUBJECT_RULES=off removes them): the pictures follow the
+ * subject, the place and the people of the story. No foreign pictures in a Nepal story.
+ */
+const SUBJECT_PICTURE_RULES = `
+THE SUBJECT, THE PLACE AND THE PEOPLE (most important; the owner rejects videos that break these):
+- "place": where the story happens. A Nepal story shows ONLY Nepal: Nepali mountains, rivers, towns, temples, people.
+  Put "nepal" (or the Nepali place name) in every visualQuery of a Nepal story. Never pictures from another country.
+- "people": when the story is about a people group (Sherpa, Magar, Rai, Gurung, Tharu, Newar...), every person shown
+  is from that group, in Nepal: "sherpa guide khumbu nepal", "magar village women nepal". NEVER foreign tourists or
+  foreign climbers, unless the sentence is about them.
+- A story about one famous place shows THAT place: an Everest story shows Mount Everest, its base camp, the Khumbu icefall
+  and climbers ON Everest; never another mountain. A Pashupatinath story shows Pashupatinath.
+- "named": when a sentence names one real thing ("the Kali Gandaki river", "Rara Lake", "rhododendron"), give its exact
+  name, so the picture switches to THAT thing when the voice says it. "similar" = a similar real picture in the same
+  country, for when no photo of the named thing exists ("himalayan river gorge nepal", never a river in another country).
 `;
 
 /** Older style: hook, facts, then a call to action at the end. */
@@ -332,10 +374,11 @@ function planPrompt(input: ResearchInput, notes: string) {
         : V2_PLAN_RULES
       : CLASSIC_PLAN_RULES;
   const news = input.politics ? `\n${long ? LONG_NEWS_RULES : NEWS_STORY_RULES(input.politics.seriesName)}` : "";
+  const subjectRules = subjectRulesOn() ? SUBJECT_PICTURE_RULES : "";
   return `Topic: "${input.title}". Video format: ${input.format === "SHORT" ? (videoStyle() === "v2" ? "vertical short, 30-45 seconds" : "vertical short, about 60 seconds") : "FULL VIDEO, 4-5 minutes, wide 16:9 for YouTube"}.
 Using ONLY these research notes, produce the facts list${long ? " (12-20 facts for a full video)" : ""}, the visual plan${long ? " and the chapters" : ""}.
 
-${shape}${input.politics ? `${news}\n${NEUTRAL_RULES}\n- Every fact MUST have its sourceUrl. Drop any fact without one.\n- Pictures: no photos of politicians (stock sites do not have them); show places, buildings, flags, maps, documents, ballot boxes, people voting.\n` : ""}
+${shape}${subjectRules}${input.politics ? `${news}\n${NEUTRAL_RULES}\n- Every fact MUST have its sourceUrl. Drop any fact without one.\n- Pictures: no photos of politicians (stock sites do not have them); show places, buildings, flags, maps, documents, ballot boxes, people voting.\n` : ""}
 <research_notes>
 ${notes}
 </research_notes>`;

@@ -19,6 +19,7 @@ import {
   scriptProblems,
   stripLabels,
   subjectWords,
+  subjectRulesOn,
   thumbnailMatchesTitle,
   videoStyle,
   type Language,
@@ -208,6 +209,11 @@ const V3_PARTS_RULES = (subject: string) => `Pictures inside a line ("parts"):
 - visualQuery is always in ENGLISH and always NAMES the subject ("rhino mud bath", never just "mud").
 - mustShow says exactly what that picture must show, including the subject (a picture check rejects wrong pictures).`;
 
+/** SUBJECT RULES (C): a card appears when its number is SPOKEN, so it must be written like the narration. */
+const CARD_TIMING_RULES = `
+  A card's "big" must be written EXACTLY as the narration says it (same digits), so it appears the moment it is spoken.
+  A date card has the day and the month ("29 May 1953", "जेठ १५"); a time card has the clock time ("11:30 AM", "बिहान ४ बजे").`;
+
 /** V3: title, description, hashtags and thumbnail all repeat the hook's promise. */
 const V3_META_RULES = `Title, description, hashtags and thumbnail (they must match the video exactly):
 - title: the hook's promise with the number and the subject, like a headline: "Nepal had 100 rhinos left. Now 752." (under 70 characters).
@@ -298,8 +304,8 @@ On-screen text (target language):
 - topicChip: 2-3 words naming the topic.
 - emphasis: 1-2 key words per scene, copied exactly as written in the narration.
 - cards: for each striking number, year, date or time in the narration (${long ? "4-8" : v3 ? `0-${MAX_SHORT_CARDS}` : "0-3"} in total), an animated card
-  on that scene: kind "number" (counts up), "year" (digits roll), "date" (calendar flips), "time" (clock turns).
-- followText: ${long ? 'a short "Subscribe for more" message.' : 'a short "Follow for Part 2" message.'}
+  on that scene: kind "number" (counts up), "year" (digits roll), "date" (calendar flips), "time" (clock turns).${subjectRulesOn() ? CARD_TIMING_RULES : ""}
+${subjectRulesOn() ? `- title: name the subject (${subject}) in its first words, in the target language, and keep the big number when the story has one.\n` : ""}- followText: ${long ? 'a short "Subscribe for more" message.' : 'a short "Follow for Part 2" message.'}
 - commentQuestion: one easy question about this topic for the pinned comment (answerable in 1-3 words).
 ${input.politics ? NEWS_CARD_RULES(input) : "- newsCards and people: leave empty."}
 

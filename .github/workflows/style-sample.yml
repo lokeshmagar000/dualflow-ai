@@ -31,6 +31,8 @@ jobs:
       UNSPLASH_MAX_REQUESTS: ${{ vars.UNSPLASH_MAX_REQUESTS }}
       PICTURE_SOURCES: ${{ vars.PICTURE_SOURCES }}
       NO_REPEAT_DAYS: ${{ vars.NO_REPEAT_DAYS }}
+      # SUBJECT_RULES=off = thumbnails, pictures, cards and clips as before 2026-12-07 (docs/subject-rules.md).
+      SUBJECT_RULES: ${{ vars.SUBJECT_RULES }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

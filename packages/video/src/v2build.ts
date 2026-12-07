@@ -14,6 +14,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { ambienceFor } from "./cinema";
+import { subjectRulesOn } from "@dualflow/shared";
 import { ambience, ding, heartbeat, hit, impact, musicBed, newsBed, newsSting, pop, riser, toWav, whoosh } from "./sfx";
 import type { Media, VideoWord } from "./types";
 import { plain, type CameraMove, type Grade, type TransitionKind, type V2Card, type V2CardKind, type V2NewsCard, type V2Props } from "./v2types";
@@ -65,6 +66,51 @@ export function cardKind(big: string, kind?: string): V2CardKind {
   return "number";
 }
 
+/* ---------------------------------------------- SUBJECT RULES (C): cards on the spoken word */
+
+const DEVA_DIGITS = "०१२३४५६७८९";
+const ascii = (t: string) => t.replace(/[०-९]/g, (d) => String(DEVA_DIGITS.indexOf(d)));
+
+/** Month names a script may write (English, Nepali spelling of English months, Bikram Sambat months). */
+const MONTHS =
+  /\b(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sep(t(ember)?)?|oct(ober)?|nov(ember)?|dec(ember)?|baisakh|jestha|asar|ashadh|shrawan|saun|bhadra|bhadau|asoj|ashwin|kartik|mangsir|poush|push|magh|falgun|phagun|chaitra|chait)\b|जनवरी|फेब्रुअरी|मार्च|अप्रिल|मे|जुन|जुलाई|अगस्ट|सेप्टेम्बर|अक्टोबर|नोभेम्बर|डिसेम्बर|बैशाख|वैशाख|जेठ|असार|साउन|श्रावण|भदौ|असोज|कात्तिक|कार्तिक|मंसिर|मङ्सिर|पुस|पौष|माघ|फागुन|चैत/i;
+
+/**
+ * Like cardKind, but also finds dates ("16 December 1962", "पुस १६") and clock times
+ * ("4 PM", "बिहान ४ बजे", "10:30") that the script did not mark.
+ */
+export function cardKindAuto(big: string, kind?: string): V2CardKind {
+  const k = cardKind(big, kind);
+  if (kind || k !== "number") return k;
+  const t = ascii(big);
+  if (MONTHS.test(t) && /\b\d{1,2}\b/.test(t)) return "date";
+  if (/\b\d{1,2}\s*(am|pm|a\.m\.|p\.m\.)/i.test(t) || /\d{1,2}\s*बजे/.test(t)) return "time";
+  return "number";
+}
+
+/**
+ * When the voice SAYS the card's number (or date / time): the start of the first word in the
+ * line whose digits are part of the card ("8,849" in the card -> the word "8,849m"). For a date
+ * without such a word, the month name. Undefined when the line never says it (the caller then
+ * keeps the old timing).
+ */
+export function cardSpokenAt(big: string, words: VideoWord[], line: { startMs: number; endMs: number }): number | undefined {
+  const inLine = words.filter((w) => w.startMs >= line.startMs - 150 && w.startMs <= line.endMs);
+  const digits = (t: string) => ascii(t).replace(/[^0-9]/g, "");
+  const numbers = (ascii(big).match(/\d[\d,.]*/g) ?? []).map(digits).filter(Boolean);
+  for (const w of inLine) {
+    const d = digits(w.text);
+    if (d && numbers.some((n) => n === d || (d.length >= 2 && n.startsWith(d)) || (n.length >= 2 && d.startsWith(n)))) return w.startMs;
+  }
+  const month = ascii(big).match(MONTHS)?.[0]?.toLowerCase();
+  if (month) {
+    const w = inLine.find((x) => ascii(x.text).toLowerCase().includes(month));
+    if (w) return w.startMs;
+  }
+  // (Not the first number of the line: that is often ANOTHER number, so the old timing is safer.)
+  return undefined;
+}
+
 export type V2Input = {
   job: { dir: string; url: (name: string) => string };
   language: "ne" | "en";
@@ -102,6 +148,7 @@ const DEFAULT_FOLLOW = { en: "Follow for Part 2", ne: "भाग २ का ल�
 export async function prepareV2(input: V2Input): Promise<V2Props> {
   const { job, language, words, lines } = input;
   const t = input.text ?? {};
+  const subjectOn = subjectRulesOn();
 
   const fx = { whoosh: whoosh(), pop: pop(), hit: hit(), riser: riser(), ding: ding() };
   for (const [name, s] of Object.entries(fx)) await writeFile(path.join(job.dir, `${name}.wav`), toWav(s));
@@ -126,10 +173,13 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
   for (const c of wanted.slice(0, input.maxCards ?? 3)) {
     const line = lines.find((l) => l.order === c.order);
     if (!line || used.has(line.order)) continue;
-    const startMs = Math.max(line.startMs + 200, 2700); // never on top of the hook text
+    // SUBJECT RULES (C): the card lands WHEN THE VOICE SAYS IT (it starts 0.15 s before the word),
+    // not at the start of the line. Before (SUBJECT_RULES=off): 0.2 s after the line starts.
+    const said = subjectOn ? cardSpokenAt(c.big, words, line) : undefined;
+    const startMs = Math.max(said !== undefined ? said - 150 : line.startMs + 200, 2700); // never on top of the hook text
     if (startMs > line.endMs + 400) continue;
     used.add(line.order);
-    const kind = cardKind(c.big, (c as { kind?: string }).kind);
+    const kind = subjectOn ? cardKindAuto(c.big, (c as { kind?: string }).kind) : cardKind(c.big, (c as { kind?: string }).kind);
     cards.push({ startMs, endMs: Math.max(line.endMs + 300, startMs + (kind === "number" ? 2200 : 2800)), big: c.big, small: c.small ?? "", kind });
   }
   // Cards must not overlap: cut the earlier one short.
@@ -191,6 +241,8 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
     hook,
     topic: t.topicChip || hook.lines.join(" "),
     cards: clear(cards),
+    // SUBJECT RULES (C): cards drawn in the caption style (no dark box).
+    cardStyle: subjectOn ? "caption" : "box",
     sfx,
     musicFile: job.url("music.wav"),
     // Cinematic: the music sits lower, so the voice is always clear.

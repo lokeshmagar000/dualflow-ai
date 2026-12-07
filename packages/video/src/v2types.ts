@@ -104,6 +104,11 @@ export type V2Props = {
   /** Short topic chip at the top after the hook (so late viewers know what this is about). */
   topic: string;
   cards: V2Card[];
+  /**
+   * How number / year / date / time cards look. "caption" (SUBJECT RULES, 2026-12-07) = in the caption
+   * style: yellow rolling digits with a black outline, no dark box. "box" / left out = the old card box.
+   */
+  cardStyle?: "box" | "caption";
   sfx: V2Sfx[];
   musicFile: string | null;
   /** Music loudness while nobody talks (0-1). While the voice talks it drops to about 40% of this. */
