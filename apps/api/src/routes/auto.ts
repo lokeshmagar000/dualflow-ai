@@ -10,10 +10,10 @@
  * No rule yet = Auto mode ON (that is how it worked before).
  */
 import type { FastifyInstance } from "fastify";
-import { prisma } from "@dualflow/db";
+import { prisma, shortStoriesMadeSince } from "@dualflow/db";
 import { githubRepo, githubRunConfigured, pipelinePageUrl, triggerPipelineRun } from "../github";
 import { getDefaultWorkspace } from "../workspace";
-import { backupTick } from "../backup-timer";
+import { backupTick, startOfLocalDay } from "../backup-timer";
 import { currentQuotaDayStart, nextQuotaReset } from "@dualflow/ai";
 import { GEMINI_REQUESTS_PER_STORY } from "@dualflow/shared";
 import { readSettings } from "./ai-settings";
@@ -39,6 +39,18 @@ export async function geminiLimitBlocks(workspaceId: string, now = new Date()): 
     `They reset at ${resetAt} Nepal time; press Generate now again after that. ` +
     `Or choose Claude in Settings > AI for writing (a few cents a story) and press it now.`
   );
+}
+
+/**
+ * Owner's rule (2026-12-07): never more than AUTO_STORIES_PER_DAY (2) videos a day, Generate now
+ * included. Deleted stories still count. Returns a plain-words reason, or null when there is room.
+ */
+export async function dailyLimitBlocks(workspaceId: string, now = new Date()): Promise<string | null> {
+  const perDay = Number(process.env.AUTO_STORIES_PER_DAY ?? 2);
+  const timeZone = process.env.AUTO_TIMEZONE || "Asia/Kathmandu";
+  const today = await shortStoriesMadeSince(workspaceId, startOfLocalDay(timeZone, now));
+  if (today < perDay) return null;
+  return `Not started: today already has ${today} of ${perDay} videos (your daily limit, deleted videos count too). The next ones are made tonight.`;
 }
 
 /** The scheduled times in .github/workflows/pipeline.yml, in UTC: 19:20 and 19:50 (= 1:05 and 1:35 AM Nepal). */
@@ -119,7 +131,7 @@ export async function autoRoutes(app: FastifyInstance) {
     if (await prisma.budget.findFirst({ where: { workspaceId: ws.id, paused: true } })) {
       return reply.code(409).send({ started: false, message: "Automation is paused (kill switch on Costs & limits). Turn it back on first." });
     }
-    const blocked = await geminiLimitBlocks(ws.id);
+    const blocked = (await dailyLimitBlocks(ws.id)) ?? (await geminiLimitBlocks(ws.id));
     if (blocked) return reply.code(409).send({ started: false, message: blocked });
     const result = await triggerPipelineRun(undefined, { auto_now: "true" });
     await prisma.auditLog.create({ data: { workspaceId: ws.id, actor: "owner", action: "auto.generate_now" } });
