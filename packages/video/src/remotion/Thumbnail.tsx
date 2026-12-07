@@ -121,6 +121,9 @@ export function Thumbnail(props: ThumbnailProps) {
   const wide = width > height;
   const ne = props.language === "ne";
   const u = width / (wide ? 1280 : 1080); // sizes below are for 1280 (wide) or 1080 (tall) px
+  // SUBJECT RULES: tall thumbnails keep everything inside the middle 3:4 (see TALL_SAFE).
+  const safe = Boolean(props.safe) && !wide;
+  const safeTop = (TALL_SAFE.top / TALL_SAFE.height) * height;
   const style: ThumbnailStyle =
     props.style ?? pickThumbnailStyle({ headline: props.headline, seed: props.headline, hasPicture: Boolean(props.media) });
   const { number, words, key } = splitHeadline(props.headline, style);
@@ -134,12 +137,21 @@ export function Thumbnail(props: ThumbnailProps) {
         width: (style === "closeup" ? 560 : style === "number" ? 700 - numberBox : style === "question" ? 660 : 640) * u,
         height: (props.series ? 470 : 540) * u,
       }
-    : {
-        left: 56 * u,
-        top: height * (style === "number" ? 0.6 : 0.54),
-        width: 968 * u,
-        height: height * (style === "number" ? 0.27 : 0.33) - (props.series ? 40 * u : 0),
-      };
+    : safe
+      ? {
+          // SAFE: the words end above the 240 px that profile grids cut off at the bottom
+          // (and above the series ribbon, which moves up too).
+          left: 56 * u,
+          top: height * (style === "number" ? 0.6 : 0.55),
+          width: 968 * u,
+          height: height * (style === "number" ? 0.255 : 0.29) - (props.series ? 70 * u : 0),
+        }
+      : {
+          left: 56 * u,
+          top: height * (style === "number" ? 0.6 : 0.54),
+          width: 968 * u,
+          height: height * (style === "number" ? 0.27 : 0.33) - (props.series ? 40 * u : 0),
+        };
   const font = HEADLINE[props.language];
   const layout = useMemo(
     () =>
@@ -152,10 +164,10 @@ export function Thumbnail(props: ThumbnailProps) {
 
   return (
     <AbsoluteFill style={{ backgroundColor: "#050914", overflow: "hidden" }}>
-      <Scene style={style} media={props.media ?? null} wide={wide} width={width} height={height} />
+      <Scene style={style} media={props.media ?? null} wide={wide} width={width} height={height} safe={safe} />
 
       {/* Small logo, top left. */}
-      <Brand name={props.brand} tag={props.brandTag} scale={u * (wide ? 0.78 : 1.1)} opacity={1} />
+      <Brand name={props.brand} tag={props.brandTag} scale={u * (wide ? 0.78 : 1.1)} opacity={1} top={safe ? safeTop + 24 * u : undefined} />
 
       {/* Number style: the red number box. */}
       {number && (
@@ -239,7 +251,7 @@ export function Thumbnail(props: ThumbnailProps) {
       </div>
 
       {/* Growth series: a brush-stroke ribbon, bottom left ("— NEPAL FACT #12 —"). */}
-      {props.series && <SeriesRibbon label={props.series.label} color={props.series.color} ne={ne} u={u} wide={wide} />}
+      {props.series && <SeriesRibbon label={props.series.label} color={props.series.color} ne={ne} u={u} wide={wide} bottom={safe ? safeTop + 20 * u : undefined} />}
 
       {/* Thin frame in the channel colour: gold for English, red for Nepali. */}
       <AbsoluteFill style={{ boxShadow: `inset 0 0 0 ${(wide ? 5 : 8) * u}px ${frame}, inset 0 0 ${30 * u}px ${frame}88` }} />
@@ -320,10 +332,10 @@ function NumberBox({ text, ne, size, style }: { text: string; ne: boolean; size:
   );
 }
 
-function SeriesRibbon({ label, color, ne, u, wide }: { label: string; color: string; ne: boolean; u: number; wide: boolean }) {
+function SeriesRibbon({ label, color, ne, u, wide, bottom }: { label: string; color: string; ne: boolean; u: number; wide: boolean; bottom?: number }) {
   const fs = (wide ? 34 : 50) * u;
   return (
-    <div style={{ position: "absolute", left: (wide ? 40 : 40) * u, bottom: (wide ? 34 : 70) * u, transform: "rotate(-3deg)" }}>
+    <div style={{ position: "absolute", left: (wide ? 40 : 40) * u, bottom: bottom ?? (wide ? 34 : 70) * u, transform: "rotate(-3deg)" }}>
       <div
         style={{
           position: "relative",
@@ -368,17 +380,26 @@ function Picture({ media, style }: { media: Media; style: React.CSSProperties })
 /** Colour grade used on every photo: richer colours and contrast, like a film still. */
 const GRADE = "saturate(1.35) contrast(1.15) brightness(1.03)";
 
-function Scene({ style, media, wide, width, height }: { style: ThumbnailStyle; media: Media | null; wide: boolean; width: number; height: number }) {
-  if (style === "map") return <MapScene media={media} wide={wide} width={width} height={height} />;
+function Scene({ style, media, wide, width, height, safe = false }: { style: ThumbnailStyle; media: Media | null; wide: boolean; width: number; height: number; safe?: boolean }) {
+  if (style === "map") return <MapScene media={media} wide={wide} width={width} height={height} safe={safe} />;
 
   // Where the sharp subject sits: right side (wide) or top (tall).
+  // SAFE (tall): the sharp picture starts BELOW the 240 px that profile grids cut off, so a head or a
+  // peak is never lost; the blurred copy of the same photo fills the very top.
   const subject: React.CSSProperties = wide
     ? { left: style === "closeup" ? "40%" : "34%", top: 0, width: style === "closeup" ? "60%" : "66%", height: "100%" }
-    : { left: 0, top: 0, width: "100%", height: style === "closeup" ? "64%" : "60%" };
+    : safe
+      ? { left: 0, top: "11%", width: "100%", height: style === "closeup" ? "55%" : "52%" }
+      : { left: 0, top: 0, width: "100%", height: style === "closeup" ? "64%" : "60%" };
   const fade = wide
     ? "linear-gradient(to right, transparent 0%, #000 22%, #000 100%)"
-    : "linear-gradient(to bottom, #000 0%, #000 72%, transparent 100%)";
-  const zoom = style === "closeup" ? 1.45 : style === "number" ? 1.1 : 1.04;
+    : safe
+      ? "linear-gradient(to bottom, transparent 0%, #000 7%, #000 74%, transparent 100%)"
+      : "linear-gradient(to bottom, #000 0%, #000 72%, transparent 100%)";
+  // SAFE: a gentle zoom only, centred on where the picture check saw the subject (top / middle / bottom).
+  const zoom = safe ? (style === "closeup" ? 1.15 : 1.03) : style === "closeup" ? 1.45 : style === "number" ? 1.1 : 1.04;
+  const focusY = media?.subjectZone === "top" ? "18%" : media?.subjectZone === "bottom" ? "78%" : "45%";
+  const aim: React.CSSProperties = safe ? { objectPosition: `50% ${focusY}`, transformOrigin: `50% ${focusY}` } : {};
   const tint =
     style === "number"
       ? "rgba(10,8,30,0.35)" // darker, mysterious
@@ -419,7 +440,7 @@ function Scene({ style, media, wide, width, height }: { style: ThumbnailStyle; m
             maskImage: fade,
           }}
         >
-          <Picture media={media} style={{ filter: GRADE, transform: `scale(${zoom})` }} />
+          <Picture media={media} style={{ filter: GRADE, transform: `scale(${zoom})`, ...aim }} />
           <AbsoluteFill style={{ background: tint }} />
           {/* Teal shadows + warm highlights (the "film look"). */}
           <AbsoluteFill
@@ -492,7 +513,12 @@ function nepalPath(): string {
 }
 const NEPAL = nepalPath();
 
-function MapScene({ media, wide, width, height }: { media: Media | null; wide: boolean; width: number; height: number }) {
+/** Profile grids show only the middle 3:4 of a 9:16 cover: 240 px of 1920 are cut at the top and bottom
+ * (same numbers as TALL_SAFE in @dualflow/shared; kept here so the browser bundle needs no extra package). */
+const TALL_SAFE = { top: 240, height: 1920 } as const;
+
+// (The map already sits inside the safe middle part of a tall thumbnail, so `safe` changes nothing here.)
+function MapScene({ media, wide, width, height }: { media: Media | null; wide: boolean; width: number; height: number; safe?: boolean }) {
   // Map box: right side (wide) or upper middle (tall).
   const mapW = wide ? width * 0.66 : width * 1.02;
   const mapH = mapW * 0.56;

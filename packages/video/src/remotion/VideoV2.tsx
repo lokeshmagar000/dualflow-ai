@@ -23,6 +23,7 @@ import { GRADE_LOOK, captionTop } from "../cinema";
 import { Background, Brand, CINEMA, CINEMA_FONT, HEADLINE_FONT, useFonts } from "./common";
 import { LOGO } from "./Logo";
 import { WORD_POP_FONT, buildPages } from "./WordPop";
+import { CaptionCard } from "./CaptionCard";
 import { NewsCardView } from "./NewsV2";
 
 const ms = (t: number) => Math.round((t / 1000) * FPS);
@@ -118,7 +119,11 @@ export function VideoV2(props: V2Props) {
       <SourceRow props={props} />
       {props.cards.map((card, i) => (
         <Sequence key={i} from={ms(card.startMs)} durationInFrames={Math.max(1, ms(card.endMs - card.startMs))}>
-          <Card card={card} language={props.language} frames={Math.max(1, ms(card.endMs - card.startMs))} />
+          {props.cardStyle === "caption" ? (
+            <CaptionCard card={card} language={props.language} frames={Math.max(1, ms(card.endMs - card.startMs))} />
+          ) : (
+            <Card card={card} language={props.language} frames={Math.max(1, ms(card.endMs - card.startMs))} />
+          )}
         </Sequence>
       ))}
       {(props.news?.cards ?? []).map((card, i) => (
@@ -588,12 +593,12 @@ function Captions({ props, emphasis }: { props: V2Props; emphasis: Set<string> }
 
 const DEVA = "०१२३४५६७८९";
 /** "२०१९" -> "2019" (so we can count with it). */
-const toAscii = (t: string) => t.replace(/[०-९]/g, (d) => String(DEVA.indexOf(d)));
+export const toAscii = (t: string) => t.replace(/[०-९]/g, (d) => String(DEVA.indexOf(d)));
 /** Show digits in the same script the script writer used. */
-const digitsLike = (sample: string, t: string) => (/[०-९]/.test(sample) ? t.replace(/[0-9]/g, (d) => DEVA[Number(d)]!) : t);
+export const digitsLike = (sample: string, t: string) => (/[०-९]/.test(sample) ? t.replace(/[0-9]/g, (d) => DEVA[Number(d)]!) : t);
 
 /** Khand draws Nepali digits (१९६२) like English ones, so Nepali digits use Baloo 2. */
-const numFont = (language: "ne" | "en", sample: string) =>
+export const numFont = (language: "ne" | "en", sample: string) =>
   /[०-९]/.test(sample) ? '"Baloo 2", "Noto Sans Devanagari", sans-serif' : HEADLINE_FONT[language];
 
 /** The box every card sits in: springs in with a little turn, floats gently, fades out. */
@@ -724,7 +729,7 @@ export function parseDate(big: string): { day: number; month: string; year: stri
 }
 
 /** DATE: a desk calendar. Pages tear off and flip down, day after day, until the right date. */
-function CalendarFlip({ big, language }: { big: string; language: "ne" | "en" }) {
+export function CalendarFlip({ big, language }: { big: string; language: "ne" | "en" }) {
   const frame = useCurrentFrame();
   const d = parseDate(big);
   if (!d) return null;
@@ -782,16 +787,18 @@ function CalendarFlip({ big, language }: { big: string; language: "ne" | "en" })
 /** Read "10:30", "4:05 PM", "१०:३०" into hours and minutes. */
 export function parseTime(big: string): { h: number; m: number } | null {
   const t = toAscii(big);
-  const x = t.match(/(\d{1,2})[:.](\d{2})/);
+  // "10:30" / "4.05", or a whole hour: "4 PM", "बिहान ४ बजे" (= 4:00).
+  const x = t.match(/(\d{1,2})[:.](\d{2})/) ?? t.match(/(\d{1,2})\s*(?:am|pm|a\.m\.|p\.m\.|बजे)()/i);
   if (!x) return null;
   let h = Number(x[1]);
   if (/pm/i.test(t) && h < 12) h += 12;
   if (/am/i.test(t) && h === 12) h = 0;
-  return { h, m: Number(x[2]) };
+  if (h > 23) return null;
+  return { h, m: Number(x[2] || 0) };
 }
 
 /** TIME: a clock. The hands spin from 12:00 to the time, then the digital time types under it. */
-function ClockFace({ big, language }: { big: string; language: "ne" | "en" }) {
+export function ClockFace({ big, language }: { big: string; language: "ne" | "en" }) {
   const frame = useCurrentFrame();
   const time = parseTime(big);
   if (!time) return null;

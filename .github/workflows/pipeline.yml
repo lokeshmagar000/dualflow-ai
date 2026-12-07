@@ -129,6 +129,8 @@ jobs:
       UNSPLASH_MAX_REQUESTS: ${{ vars.UNSPLASH_MAX_REQUESTS }}
       PICTURE_SOURCES: ${{ vars.PICTURE_SOURCES }}
       NO_REPEAT_DAYS: ${{ vars.NO_REPEAT_DAYS }}
+      # SUBJECT_RULES=off = thumbnails, pictures, cards and clips as before 2026-12-07 (docs/subject-rules.md).
+      SUBJECT_RULES: ${{ vars.SUBJECT_RULES }}
       CHANNEL_NAME: ${{ vars.CHANNEL_NAME || 'DualFlow' }}
       # Look of the video: Word Pop subtitles and a 2-second intro with sound (README "Video look").
       SUBTITLE_STYLE: ${{ vars.SUBTITLE_STYLE || 'word-pop' }}

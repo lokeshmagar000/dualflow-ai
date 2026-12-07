@@ -14,7 +14,8 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { VideoFormat } from "./types";
-import { FREE_PHOTO_HEADERS, freePhotoSources, isNepalTopic, nepalQuery, searchCommons, searchUnsplash, trackUnsplashUse, type FreeCandidate } from "./freephotos";
+import { FREE_PHOTO_HEADERS, freePhotoSources, isNepalTopic, nepalQuery, searchCommons, searchCommonsVideos, searchUnsplash, trackUnsplashUse, type FreeCandidate } from "./freephotos";
+import { subjectRulesOn } from "@dualflow/shared";
 
 export type FoundMedia = {
   /** File name inside the job folder. */
@@ -445,6 +446,8 @@ export async function findPhoto(
       .map((p, i) => ({ p, i, m: tagMatch(query, p.tags) }))
       .sort((a, b) => b.m - a.m || a.i - b.i);
     if (matched.some((x) => x.m >= 0.5)) list = matched.filter((x) => x.m >= 0.5).map((x) => x.p);
+    // Where the checker saw the subject (top / middle / bottom), so a tall thumbnail can aim at it.
+    const zoneOf = new Map<number, NonNullable<Candidate["zone"]>>();
     if (check && visionCheckOn() && list.length) {
       // A thumbnail is seen tiny on a phone: the subject must be big, not a small detail in a busy scene.
       const mustShow = `${check.mustShow}, as the BIG main subject that fills most of the picture (FAIL it when it is only a small detail in a busy scene)`;
@@ -461,6 +464,7 @@ export async function findPhoto(
       }));
       try {
         const passed = await checkPictures(candidates, mustShow, check.topic);
+        for (const c of passed) if (c.zone) zoneOf.set(c.id, c.zone);
         const ids = new Set(passed.map((c) => c.id));
         // Best first, as the checker ranked them.
         list = passed.map((c) => list.find((p) => p.id === c.id)!).filter((p) => p && ids.has(p.id));
@@ -475,7 +479,16 @@ export async function findPhoto(
     await download(photo.url, path.join(dir, file));
     used.add(photo.id);
     if (photo.site === "unsplash") await trackUnsplashUse(photo.trackUrl);
-    return { file, kind: "image", sourceUrl: photo.page, provider: photo.site ?? provider, id: photo.id, ...(photo.credit ? { creditLine: photo.credit } : {}) };
+    const zone = zoneOf.get(photo.id);
+    return {
+      file,
+      kind: "image",
+      sourceUrl: photo.page,
+      provider: photo.site ?? provider,
+      id: photo.id,
+      ...(photo.credit ? { creditLine: photo.credit } : {}),
+      ...(zone ? { subjectZone: zone } : {}),
+    };
   } catch (err) {
     console.warn(`${provider}: no thumbnail photo for "${query}" (${(err as Error).message}).`);
     return null;
@@ -670,17 +683,19 @@ function withSharpness(c: FreeCandidate, tall: boolean): Candidate {
  * (best) search words; Wikimedia has no key and gets the first two.
  * Returns each search's candidates together with the words they are ranked against.
  */
-async function freePhotoSearches(queries: string[], topic: string, tall: boolean): Promise<{ query: string; found: Candidate[] }[]> {
+async function freePhotoSearches(queries: string[], topic: string, tall: boolean, videos = false): Promise<{ query: string; found: Candidate[] }[]> {
   const on = freePhotoSources();
   if (!on.unsplash && !on.commons) return [];
   const out: { query: string; found: Candidate[] }[] = [];
   for (const [i, query] of queries.slice(0, 2).entries()) {
     const words = nepalQuery(query, topic);
-    const [unsplash, commons] = await Promise.all([
+    const [unsplash, commons, commonsVideos] = await Promise.all([
       on.unsplash && i === 0 ? searchUnsplash(words, tall) : Promise.resolve([]),
       on.commons ? searchCommons(words, tall) : Promise.resolve([]),
+      // SUBJECT RULES (D): real videos from Wikimedia Commons too (first search words only).
+      videos && on.commons && i === 0 ? searchCommonsVideos(words, tall) : Promise.resolve([]),
     ]);
-    out.push({ query, found: [...unsplash, ...commons].map((c) => withSharpness(c, tall)) });
+    out.push({ query, found: [...unsplash, ...commons, ...commonsVideos].map((c) => withSharpness(c, tall)) });
   }
   return out;
 }
@@ -705,8 +720,14 @@ export async function findCheckedMedia(
   name: string,
   used: Set<number>,
   minSeconds = 0,
+  /**
+   * SUBJECT RULES (D): preferClip = the last shots were photos, so a moving clip that passes the
+   * check wins over a photo (one extra batch of clips is checked if the first had none).
+   */
+  opts: { preferClip?: boolean } = {},
 ): Promise<(FoundMedia & { checked: boolean }) | null> {
   const provider = stockProvider();
+  const subjectOn = subjectRulesOn();
   if (!provider) return null;
   if (!visionCheckOn()) {
     const found = await findMedia(queries, format, dir, name, used, minSeconds);
@@ -742,7 +763,7 @@ export async function findCheckedMedia(
   // NEW FREE PHOTO SITES (PICTURE_SOURCES=classic turns them off): Unsplash + Wikimedia Commons.
   const free = freePhotoSources();
   const freeOn = free.unsplash || free.commons;
-  for (const { query, found } of await freePhotoSearches(queries, topic, format === "SHORT")) {
+  for (const { query, found } of await freePhotoSearches(queries, topic, format === "SHORT", subjectOn)) {
     for (const c of rankCandidates(query, found.filter((c) => !used.has(c.id)), minSeconds).slice(0, 6)) {
       const prev = pool.get(c.id);
       if (!prev || prev.score < c.score) pool.set(c.id, c);
@@ -751,9 +772,13 @@ export async function findCheckedMedia(
   // Nepal videos: pictures tagged Nepal (any site) move up, so real Nepal pictures are checked first.
   const nepal = freeOn && isNepalTopic(`${topic} ${mustShow}`);
   if (nepal) for (const c of pool.values()) if (nepalTagged(c)) c.score += 1.5;
+  // A clip is wanted now: clips go to the front, so the first (paid-for) check looks at them.
+  if (opts.preferClip) for (const c of pool.values()) if (c.kind === "video") c.score += 1;
   const ordered = [...pool.values()].sort((a, b) => b.score - a.score);
   const take = async (pick: Candidate, checked: boolean) => {
-    const file = `${name}.${pick.kind === "video" ? "mp4" : "jpg"}`;
+    // Commons videos are WebM files (the renderer reads WebM as well as MP4).
+    const ext = pick.kind === "video" ? (/\.webm(\?|$)/i.test(pick.downloadUrl) ? "webm" : "mp4") : "jpg";
+    const file = `${name}.${ext}`;
     await download(pick.downloadUrl, path.join(dir, file));
     used.add(pick.id);
     if (pick.provider === "unsplash") await trackUnsplashUse(pick.trackUrl);
@@ -770,6 +795,9 @@ export async function findCheckedMedia(
       ...(pick.credit ? { creditLine: pick.credit } : {}),
     };
   };
+  // A photo that passed while we were still looking for a clip (used if no clip passes).
+  let photoBackup: Candidate | null = null;
+  let extraClipBatch = false;
   for (let i = 0; i < Math.min(ordered.length, CHECK_BATCH * 3); i += CHECK_BATCH) {
     const batch = ordered.slice(i, i + CHECK_BATCH);
     let passed: Candidate[];
@@ -788,8 +816,20 @@ export async function findCheckedMedia(
       (nepal ? (passed.find((c) => nepalTagged(c) && c.kind === "video") ?? passed.find(nepalTagged)) : undefined) ??
       passed.find((c) => c.kind === "video") ??
       passed[0];
-    if (pick) return take(pick, true);
+    // SUBJECT RULES (D): a clip is wanted but only a photo passed: look at ONE more batch, only if it has clips.
+    if (pick && pick.kind !== "video" && opts.preferClip && !extraClipBatch) {
+      const more = ordered.slice(i + CHECK_BATCH, i + 2 * CHECK_BATCH).some((c) => c.kind === "video");
+      if (more) {
+        photoBackup = pick;
+        extraClipBatch = true;
+        continue;
+      }
+    }
+    // (the first batch's photo was ranked better than a photo of the extra batch)
+    if (pick) return take(pick.kind !== "video" && photoBackup ? photoBackup : pick, true);
+    if (photoBackup) return take(photoBackup, true);
   }
+  if (photoBackup) return take(photoBackup, true);
   console.warn(`Picture check: nothing showed "${mustShow}" (${ordered.length} looked at).`);
   return null;
 }

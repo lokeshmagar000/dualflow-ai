@@ -13,7 +13,8 @@
  *             and NC (non-commercial) / ND (no changes) are never free for us.
  *
  * PICTURE_SOURCES=classic turns both off (only Pexels + Pixabay, like before).
- * Both give PHOTOS only; moving clips still come from Pexels / Pixabay.
+ * Unsplash gives PHOTOS only. Commons also has real VIDEOS (searchCommonsVideos, SUBJECT RULES):
+ * same licence rule, so a share-alike video is skipped too.
  */
 import type { Candidate } from "./stock";
 
@@ -275,3 +276,98 @@ export async function searchCommons(query: string, tall: boolean): Promise<FreeC
 
 /** Download with the polite user agent Wikimedia asks for. */
 export const FREE_PHOTO_HEADERS = UA;
+
+/* --------------------------------------- Wikimedia Commons VIDEOS --------------------------------------- */
+
+/**
+ * A Commons video page (prop=videoinfo). Checked 2026-12-07 in a browser: videoinfo gives
+ * duration, width/height, thumburl (a still frame, for the picture check), extmetadata and
+ * "derivatives": ready-made smaller copies like ".../Name.webm.1080p.vp9.webm".
+ */
+export type CommonsVideoPage = {
+  pageid?: number;
+  title: string;
+  videoinfo?: {
+    width?: number;
+    height?: number;
+    duration?: number;
+    thumburl?: string;
+    descriptionurl?: string;
+    mediatype?: string;
+    extmetadata?: Record<string, { value?: string } | undefined>;
+    derivatives?: { src: string; type?: string; transcodekey?: string; width?: number; height?: number }[];
+  }[];
+};
+
+/** The best copy to download: a VP9 WebM, sharp enough (short side 480+), never bigger than 1080p. */
+export function pickDerivative(d: NonNullable<NonNullable<CommonsVideoPage["videoinfo"]>[number]["derivatives"]>) {
+  const short = (x: { width?: number; height?: number }) => Math.min(x.width ?? 0, x.height ?? 0);
+  return d
+    .filter((x) => /\.webm$/i.test(x.src) && /vp9|vp8/i.test(`${x.type ?? ""} ${x.transcodekey ?? ""}`))
+    .filter((x) => short(x) >= 480 && short(x) <= 1080)
+    .sort((a, b) => short(b) - short(a))[0];
+}
+
+/** Turn a Commons video answer into clip candidates (free licence only, 3-120 s long). */
+export function commonsVideoCandidates(pages: CommonsVideoPage[], tall: boolean): FreeCandidate[] {
+  const out: FreeCandidate[] = [];
+  for (const p of pages) {
+    const info = p.videoinfo?.[0];
+    if (!info || !p.pageid || (info.mediatype && info.mediatype !== "VIDEO")) continue;
+    const duration = info.duration ?? 0;
+    if (duration < 3 || duration > 120) continue; // too short to use, or a long film (big download)
+    const meta = info.extmetadata ?? {};
+    if (/true/i.test(meta.NonFree?.value ?? "")) continue;
+    const licence = stripHtml(meta.LicenseShortName?.value);
+    if (!freeForVideo(licence)) continue;
+    const copy = pickDerivative(info.derivatives ?? []);
+    if (!copy || !info.thumburl) continue;
+    const author = stripHtml(meta.Artist?.value).slice(0, 60) || "Unknown author";
+    const name = p.title.replace(/^File:/i, "").replace(/\.[a-z0-9]+$/i, "").replace(/[_-]+/g, " ");
+    out.push({
+      id: COMMONS_ID_OFFSET + p.pageid,
+      provider: "commons",
+      kind: "video",
+      tags: `${name} ${stripHtml(meta.ImageDescription?.value).slice(0, 300)} ${stripHtml(meta.Categories?.value).replace(/\|/g, " ")}`,
+      duration,
+      rightShape: (info.height ?? 0) > (info.width ?? 0) === tall,
+      downloadUrl: copy.src,
+      sourceUrl: info.descriptionurl ?? `https://commons.wikimedia.org/wiki/${encodeURIComponent(p.title)}`,
+      preview: info.thumburl,
+      width: copy.width ?? 0,
+      height: copy.height ?? 0,
+      credit: `Video: ${author}, ${licence}, Wikimedia Commons`,
+    });
+  }
+  return out;
+}
+
+/** Search Wikimedia Commons videos. Returns [] when it fails (never stops the video). */
+export async function searchCommonsVideos(query: string, tall: boolean): Promise<FreeCandidate[]> {
+  if (!freePhotoSources().commons || !query.trim()) return [];
+  const q = new URLSearchParams({
+    action: "query",
+    format: "json",
+    generator: "search",
+    gsrsearch: `${query.trim().slice(0, 100)} filetype:video`,
+    gsrnamespace: "6",
+    gsrlimit: "15",
+    prop: "videoinfo",
+    viprop: "url|size|mediatype|derivatives|extmetadata",
+    viextmetadatafilter: "LicenseShortName|Artist|ImageDescription|Categories|NonFree",
+    viurlwidth: "500",
+    origin: "*",
+  });
+  try {
+    const res = await fetch(`https://commons.wikimedia.org/w/api.php?${q}`, { headers: UA, signal: AbortSignal.timeout(20_000) });
+    if (!res.ok) {
+      console.warn(`commons: video search "${query}" failed (${res.status}).`);
+      return [];
+    }
+    const data = (await res.json()) as { query?: { pages?: Record<string, CommonsVideoPage> } };
+    return commonsVideoCandidates(Object.values(data.query?.pages ?? {}), tall);
+  } catch (err) {
+    console.warn(`commons: video search "${query}" failed (${(err as Error).message}).`);
+    return [];
+  }
+}

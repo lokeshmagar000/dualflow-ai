@@ -259,12 +259,12 @@ export function BrandTag({ text, size }: { text: string; size: number }) {
   );
 }
 
-export function Brand({ name, tag, scale, opacity = 0.95 }: { name: string; tag?: string; scale: number; opacity?: number }) {
+export function Brand({ name, tag, scale, opacity = 0.95, top }: { name: string; tag?: string; scale: number; opacity?: number; top?: number }) {
   return (
     <div
       style={{
         position: "absolute",
-        top: 44 * scale,
+        top: top ?? 44 * scale,
         left: 40 * scale,
         display: "flex",
         alignItems: "center",

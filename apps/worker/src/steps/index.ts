@@ -11,7 +11,7 @@
  */
 import { prisma, Prisma } from "@dualflow/db";
 import { findHashtags, researchTopic, writeScript, type Research, type TopicSource } from "@dualflow/ai";
-import { contentRules, hookIsStrong, namesSubject, subjectWords, GROWTH_CATEGORY, growthSeries, seriesFollowText, seriesLabel, seriesPlaylist, seriesTitle, previousEpisodeLine } from "@dualflow/shared";
+import { subjectCheckRule, subjectRulesOn, namedQueries, wantClipNext, clipShare, contentRules, hookIsStrong, namesSubject, subjectWords, GROWTH_CATEGORY, growthSeries, seriesFollowText, seriesLabel, seriesPlaylist, seriesTitle, previousEpisodeLine } from "@dualflow/shared";
 import { BRAND_COLORS, brandFor, politicsSeries, POLITICS_CATEGORY, sourceLine, JOB_NAMES, videoStyle, type JobName, type Language, type PipelineJobData } from "@dualflow/shared";
 import { AIQuotaError, nextQuotaReset } from "@dualflow/ai";
 import {
@@ -60,7 +60,7 @@ import { devanagariShare } from "@dualflow/ai";
 import { fetchFlag, findCommonsPhoto, type CommonsPhoto, type NewsCardInput, type V2NewsCard, type V2Props } from "@dualflow/video";
 import { fullVideoExtras, makeShorts, sharedPictures, type SavedClip } from "./full";
 import { licenceOf, recentPictureIds, withPhotoCredits } from "./recent-pictures";
-import { findNewsPhoto, newsPhotoCheck } from "@dualflow/video";
+import { findNewsPhoto, newsPhotoCheck, isNepalTopic } from "@dualflow/video";
 import { pictureSpots, type MyPicture } from "./mypictures";
 
 type Step = (data: PipelineJobData) => Promise<void>;
@@ -121,6 +121,9 @@ const research: Step = async ({ storyId, run = 1 }) => {
           // CONTENT RULES V3: the filmable subject and the opening (hero) picture.
           subject: research.subject ?? "",
           heroShot: research.heroShot ?? { query: "", mustShow: "" },
+          // SUBJECT RULES: where the story happens and who the people in the pictures must be.
+          place: research.place ?? "",
+          people: research.people ?? "",
           // Cinematic look: the documentary colour grade of the whole video.
           grade: research.grade ?? "",
           // Full video: its parts (each one can also become a short).
@@ -163,6 +166,8 @@ const script: Step = async (data) => {
       grade: saved.grade ?? "",
       subject: saved.subject ?? "",
       heroShot: saved.heroShot ?? { query: "", mustShow: "" },
+      place: (saved as { place?: string }).place ?? "",
+      people: (saved as { people?: string }).people ?? "",
       visualPlan,
     },
     politics: story.topic.category === POLITICS_CATEGORY,
@@ -411,7 +416,14 @@ const render: Step = async (data) => {
     const media: (FoundMedia | null)[] = [];
     // What the whole video is about: the picture check uses it to be strict
     // (a story about Nepal's flag never shows another country's flag).
-    const focus = (story.research as { focus?: string } | null)?.focus || story.topic.title;
+    const baseFocus = (story.research as { focus?: string } | null)?.focus || story.topic.title;
+    // SUBJECT RULES (SUBJECT_RULES=off = before): the picture check also knows WHERE the story is
+    // and WHO the people must be (a Sherpa story never shows foreign climbers).
+    const subjectOn = subjectRulesOn();
+    const where = story.research as { place?: string; people?: string } | null;
+    const subjectRule = subjectOn ? subjectCheckRule(where?.place ?? "", where?.people ?? "") : "";
+    const focus = subjectRule ? `${baseFocus}. ${subjectRule}` : baseFocus;
+    const nepalStory = /nepal/i.test(`${where?.place ?? ""} ${where?.people ?? ""}`) || isNepalTopic(`${story.topic.title} ${baseFocus}`);
     const visionBefore = visionRequests;
     const visionCostsBefore = visionCosts.length;
     // Full video: one picture search per plan scene / b-roll idea, shared by both languages.
@@ -426,11 +438,14 @@ const render: Step = async (data) => {
     // (only when the line itself does not already name the subject).
     const withSubject = (mustShow: string) =>
       subject && !namesSubject(mustShow, subjectList) ? `${mustShow}. ${subject} must be clearly visible in the picture` : mustShow;
+    // SUBJECT RULES (D): never 3 photos in a row when a moving clip of the right thing exists.
+    const preferClip = () => subjectOn && wantClipNext(media.map((m) => m?.kind ?? null));
     const find = (key: string, queries: string[], mustShowRaw: string, name: string, seconds: number) => {
       const mustShow = withSubject(mustShowRaw);
+      const opts = { preferClip: preferClip() };
       return shared
-        ? shared.find(key, (dir, used2) => findCheckedMedia(queries, mustShow, focus, format, dir, `m-${key}`, used2, Math.max(seconds, 4)), job.dir, name)
-        : findCheckedMedia(queries, mustShow, focus, format, job.dir, name, used, seconds);
+        ? shared.find(key, (dir, used2) => findCheckedMedia(queries, mustShow, focus, format, dir, `m-${key}`, used2, Math.max(seconds, 4), opts), job.dir, name)
+        : findCheckedMedia(queries, mustShow, focus, format, job.dir, name, used, seconds, opts);
     };
     const hero = v3Render && v3Research?.heroShot?.query?.trim() ? v3Research.heroShot : null;
     let heroUsed = false;
@@ -519,11 +534,24 @@ const render: Step = async (data) => {
         media.push(found);
         continue;
       }
+      // SUBJECT RULES (B): the line NAMES one real thing ("Kali Gandaki river", "rhododendron"):
+      // its exact name first, so the viewer sees THAT thing while the voice says it.
+      const named = subjectOn && shot.part === 0 ? (p as { named?: string } | undefined)?.named?.trim() ?? "" : "";
+      if (named) {
+        const exact = await find(`p${shot.order}-named`, namedQueries(named, [], "", nepalStory), `${named} itself (exactly this one, the real thing)`, `shot-${i + 1}`, seconds);
+        if (exact) {
+          console.log(`[render] ${language} shot ${i + 1}: the named "${named}"`);
+          media.push(exact);
+          continue;
+        }
+      }
+      const similar = subjectOn ? (p as { similar?: string } | undefined)?.similar?.trim() ?? "" : "";
       // A part of a line shows the thing that part names ("yak", "jungle") first.
       // The second shot of a long line uses the simpler backup words first, for variety.
       const planned = shot.part === 0 ? [p?.visualQuery, p?.altQuery, p?.backupQuery] : [p?.backupQuery, p?.altQuery, p?.visualQuery];
       // The video's title is a poor stock search; a full video never uses it.
-      let queries = clean([shot.visualQuery, ...planned, long ? undefined : story.topic.title]);
+      // (SUBJECT RULES: a named thing that was not found -> a similar real picture from the same country.)
+      let queries = clean([shot.visualQuery, ...planned, named ? similar : undefined, long ? undefined : story.topic.title]);
       // CINEMATIC: ask the stock sites for the planned kind of shot first ("... aerial", "... macro close up").
       if (cine) queries = cinematicQueries(queries, shotTypeOf(p?.shot, p?.visualQuery));
       let found = await find(`p${shot.order}-${shot.part}`, queries, lineMustShow, `shot-${i + 1}`, seconds);
@@ -620,7 +648,7 @@ const render: Step = async (data) => {
         ...politicsOnScreen(story, language),
         news: await prepareNews(story, language, variant.style as Partial<V2Text> | null, job.dir, job.url),
         ...(long ? fullVideoExtras(story.research, variant.style as Partial<V2Text> | null, variant.scenes, language, durationMs) : {}),
-        cinema: cine ? { grade: gradeFor((story.research as { grade?: string } | null)?.grade, `${focus} ${story.topic.title}`) } : null,
+        cinema: cine ? { grade: gradeFor((story.research as { grade?: string } | null)?.grade, `${baseFocus} ${story.topic.title}`) } : null,
       });
       fullProps = props;
       if (cine) {
@@ -658,6 +686,8 @@ const render: Step = async (data) => {
             : undefined,
         });
         console.log(`[render] ${language} ${qcSummary(qc)}`);
+        // SUBJECT RULES (D): how much of the video moves (goal: at least 1 shot in 3).
+        console.log(`[render] ${language} moving clips: ${Math.round(clipShare(finalMedia.map((m) => m?.kind ?? null)) * 100)}% of shots`);
         await prisma.variant.update({
           where: { id: variant.id },
           data: { style: { ...((variant.style as Record<string, unknown> | null) ?? {}), qc } as unknown as Prisma.InputJsonValue },
@@ -703,15 +733,31 @@ const render: Step = async (data) => {
     const research = story.research as { thumbnailQuery?: string } | null;
     // V3: the thumbnail shows the same hero subject as frame 1, so title, thumbnail and video match.
     const thumbQuery = hero?.query?.trim() || research?.thumbnailQuery || plan[0]?.visualQuery || story.topic.title;
-    const photoIds = new Set<number>(recent);
+    // SUBJECT RULES (owner, 2026-12-07): the thumbnail photo is NEVER one of the pictures in this
+    // video (it skips every picture the video uses, not only older videos' pictures), and a tall
+    // thumbnail keeps everything inside the middle 3:4 that profile grids show.
+    const photoIds = new Set<number>(subjectOn ? [...recent, ...used, ...finalMedia.map((m) => m?.id ?? 0).filter(Boolean)] : recent);
     // Picture check: the photo must really show the subject (no wrong place, no fake faces).
     const thumbCheck = { mustShow: hero?.mustShow?.trim() || thumbQuery, topic: story.topic.title };
     const mainSize = mainThumbnailSize(format);
     const tall = mainSize === "shorts";
+    // Other words for the same subject: used when the first words only find photos the video already uses.
+    const thumbQueries = [
+      ...new Set(
+        [thumbQuery, ...(subjectOn ? [research?.thumbnailQuery, v3Research?.subject, story.topic.title] : [])]
+          .map((q) => q?.trim() ?? "")
+          .filter(Boolean),
+      ),
+    ];
     // First a photo in the right shape; only if none is found, try the other shape.
-    const thumbPhoto =
-      (await findPhoto(thumbQuery, tall, job.dir, "thumb-photo", photoIds, thumbCheck)) ??
-      (await findPhoto(thumbQuery, !tall, job.dir, "thumb-photo-other", photoIds, thumbCheck));
+    let thumbPhoto: FoundMedia | null = null;
+    for (const q of thumbQueries) {
+      thumbPhoto =
+        (await findPhoto(q, tall, job.dir, "thumb-photo", photoIds, thumbCheck)) ??
+        (await findPhoto(q, !tall, job.dir, "thumb-photo-other", photoIds, thumbCheck));
+      if (thumbPhoto) break;
+    }
+    if (subjectOn && !thumbPhoto) console.warn(`[render] ${language} thumbnail: no new photo of the subject; using a frame of the video.`);
     const firstClip = media.find((m) => m) ?? null;
     const clipFrame: Media | null = firstClip ? { ...toMedia(firstClip)!, atSec: 1.5 } : null;
     const thumbEp = seriesEpisodeOf(story.topic, language);
@@ -740,6 +786,7 @@ const render: Step = async (data) => {
         accent,
         // Growth series: the same coloured "NEPAL FACT #12" badge on every episode.
         ...(thumbSeries ? { series: thumbSeries } : {}),
+        ...(subjectOn ? { safe: true } : {}),
       },
       thumbFile,
     );
@@ -763,9 +810,19 @@ const render: Step = async (data) => {
     if (long && fullProps) {
       try {
         // Each short gets its own tall (9:16) thumbnail. One tall photo is found once and shared.
+        // SUBJECT RULES: every short gets its OWN photo (none of them is in the video either).
         let shortPhoto: Media | null | undefined;
+        const shortWords = subjectOn ? [...thumbQueries, ...broll.map((b) => b.query)] : [];
         const shortThumb = async (title: string, n: number, file: string) => {
-          if (shortPhoto === undefined) {
+          if (subjectOn) {
+            shortPhoto = undefined;
+            for (let k = 0; k < Math.min(3, shortWords.length) && !shortPhoto; k++) {
+              const q = shortWords[(n - 1 + k) % shortWords.length]!;
+              const found = await findPhoto(q, true, job.dir, `thumb-photo-short-${n}`, photoIds, thumbCheck);
+              if (found) shortPhoto = toMedia(found);
+            }
+            shortPhoto ??= thumbPhoto ? toMedia(thumbPhoto) : clipFrame;
+          } else if (shortPhoto === undefined) {
             const found = await findPhoto(thumbQuery, true, job.dir, "thumb-photo-short", photoIds, thumbCheck);
             shortPhoto = found ? toMedia(found) : (thumbPhoto ? toMedia(thumbPhoto) : clipFrame);
           }
@@ -787,6 +844,7 @@ const render: Step = async (data) => {
               brandTag: brandInfo.tag,
               accent,
               ...(thumbSeries ? { series: thumbSeries } : {}),
+              ...(subjectOn ? { safe: true } : {}),
             },
             file,
           );

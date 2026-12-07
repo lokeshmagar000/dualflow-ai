@@ -90,4 +90,5 @@ export * from "./politics";
 export * from "./ai-choice";
 export * from "./growth";
 export * from "./content-rules";
+export * from "./subject-rules";
 export * from "./facebook-check";

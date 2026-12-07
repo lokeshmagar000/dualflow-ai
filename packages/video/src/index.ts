@@ -12,3 +12,4 @@ export { prepareV2, normaliseLoudness, splitLongShots, cardKind, timeNewsCards, 
 export { fetchFlag, findCommonsPhoto, pickCommonsPhoto, pickWikipediaPhoto, nameMatches, findNewsPhoto, pickNewsPhotos, type CommonsPhoto, type NewsPhotoPick } from "./newsmedia";
 export { pickThumbnailStyle, splitHeadline, isQuestion, THUMBNAIL_STYLES, type ThumbnailStyle } from "./thumbstyle";
 export * from "./cinema";
+export { isNepalTopic, nepalQuery } from "./freephotos";
