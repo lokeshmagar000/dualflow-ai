@@ -12,7 +12,7 @@ import {
 } from "./icons";
 import { ThemeSwitch } from "./ThemeSwitch";
 
-type Item = { href: string; label: string; icon: (p: { className?: string }) => React.ReactElement };
+type Item = { href: string; label: string; icon: (p: { className?: string }) => React.ReactElement; uploadPage?: boolean };
 const GROUPS: { title?: string; items: Item[] }[] = [
   { items: [{ href: "/", label: "Home", icon: IconHome }] },
   {
@@ -28,8 +28,8 @@ const GROUPS: { title?: string; items: Item[] }[] = [
     title: "Upload",
     items: [
       { href: "/ready", label: "Ready to upload", icon: IconDownload },
-      { href: "/calendar", label: "Upload queue", icon: IconClock },
-      { href: "/bulk-upload", label: "Bulk upload", icon: IconUpload },
+      { href: "/calendar", label: "Upload queue", icon: IconClock, uploadPage: true },
+      { href: "/bulk-upload", label: "Bulk upload", icon: IconUpload, uploadPage: true },
       { href: "/channels", label: "Channels", icon: IconPeople },
     ],
   },
@@ -48,8 +48,14 @@ function isActive(href: string, path: string) {
   return href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`);
 }
 
-export function Sidebar({ logout }: { logout: () => Promise<void> }) {
+/**
+ * showUploadPages: false while Auto upload is Off. Then "Upload queue" and "Bulk upload" are hidden,
+ * because you post by hand (the pages still work at their address and come back when you switch Auto upload on).
+ */
+export function Sidebar({ logout, showUploadPages = true }: { logout: () => Promise<void>; showUploadPages?: boolean }) {
   const path = usePathname();
+  // A hidden page stays in the menu while you are on it, so you always see where you are.
+  const groups = GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => showUploadPages || !i.uploadPage || isActive(i.href, path)) }));
   const [open, setOpen] = useState(false); // phone menu open?
   // Instant feedback: the menu item you click shows a small spinner until its page has arrived.
   const [opening, setOpening] = useState<string | null>(null);
@@ -77,7 +83,7 @@ export function Sidebar({ logout }: { logout: () => Promise<void> }) {
         </span>
       </Link>
       <nav aria-label="Main menu" className="flex-1 overflow-y-auto px-2 pb-2">
-        {GROUPS.map((g, i) => (
+        {groups.map((g, i) => (
           <div key={i} className={g.title ? "mt-4" : ""}>
             {g.title && <p className="px-3 pb-1 text-xs font-semibold text-fg3">{g.title}</p>}
             <ul className="space-y-0.5">

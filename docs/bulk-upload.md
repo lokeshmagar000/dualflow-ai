@@ -1,6 +1,7 @@
 # Bulk upload: one video to every channel in one click
 
 Open your dashboard and click **Bulk upload** (the link is `https://<your-dashboard>/bulk-upload`).
+The menu shows **Bulk upload** only while Auto upload is on (Channels page). When Auto upload is Off, open the link directly: the page still works.
 It is behind the same login as the rest of the dashboard, so nobody else can use it.
 
 1. Drop your finished video (.mp4 or .mov, up to 1 GB).
