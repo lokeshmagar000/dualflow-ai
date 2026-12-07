@@ -253,6 +253,13 @@ export async function connectRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  // Small and fast: only the Auto upload switch. The dashboard menu reads it on every page
+  // (to hide Upload queue and Bulk upload while Auto upload is Off), so it must stay cheap.
+  app.get("/connect/switch", async () => {
+    const ws = await getDefaultWorkspace();
+    return { switch: readSwitch(await getSetting(ws.id, SETTING.uploadSwitch)) };
+  });
+
   app.post<{ Body: { mode?: string } }>("/connect/switch", async (req, reply) => {
     const mode = String(req.body?.mode ?? "");
     if (!UPLOAD_SWITCHES.includes(mode as never)) return reply.code(400).send({ error: "Pick Off, Practice, Ask me first or Fully automatic." });

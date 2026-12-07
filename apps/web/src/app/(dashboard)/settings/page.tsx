@@ -72,20 +72,21 @@ export default async function SettingsPage() {
         )}
         <Card title="Connection">
           <ul className="divide-y divide-stroke">
-            <Row ok={oneServer} label="One server mode" text={oneServer ? "On: the API runs inside this server." : "Off: using the separate dualflow-api server."} warnOnly />
-            {oneServer && (
-              <Row ok={inside.state === "running"} label="Built-in API"
+            {/* One server mode and the built-in API are technical: show them only when something is wrong. */}
+            {!oneServer && <Row ok={false} label="One server mode" text="Off: using the separate dualflow-api server." warnOnly />}
+            {oneServer && inside.state !== "running" && (
+              <Row ok={false} label="Built-in API"
                 text={`${STATE_TEXT[inside.state] ?? inside.state}${inside.restarts ? `, restarted ${inside.restarts} time${inside.restarts === 1 ? "" : "s"}` : ""}. Database update: ${inside.migrate}.`}
                 warnOnly={inside.state !== "restarting"} />
             )}
-            {oneServer && inside.lastError && (
+            {oneServer && inside.state !== "running" && inside.lastError && (
               <li className="py-2.5">
                 <p className="font-semibold">Last message from the built-in API</p>
                 <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md bg-subtle p-2 text-xs text-fg2">{inside.lastError.slice(-800)}</pre>
               </li>
             )}
             <Row ok={apiOk} label="API answers" text={apiOk ? `Yes, in ${ms} ms.` : apiProblem} />
-            {auto && <Row ok={auto.generateNowAvailable} label="Generate now and Run now" text={auto.generateNowAvailable ? "Ready (GitHub key found)." : `Needs GITHUB_REPO and GITHUB_DISPATCH_TOKEN on ${hostName()}.`} warnOnly />}
+            {auto && <Row ok={auto.generateNowAvailable} label="Generate now" text={auto.generateNowAvailable ? "Ready (GitHub key found)." : `Needs GITHUB_REPO and GITHUB_DISPATCH_TOKEN on ${hostName()}.`} warnOnly />}
             {storageCheck && (
               <Row ok={storageCheck.ok && storageCheck.driver === "r2"} label="Video storage (live test)"
                 text={storageCheck.driver !== "r2"
@@ -106,13 +107,9 @@ export default async function SettingsPage() {
         <Card title="Guides" className="lg:col-span-2">
           <ul className="grid gap-2 sm:grid-cols-2">
             {[
-              ["fix-dashboard-connection.md", "Fix the dashboard connection (one server mode)"],
-              ["faster-dashboard.md", "Make the dashboard faster (keep it awake)"],
               ["automatic-videos.md", "How automatic videos work"],
               ["channel-and-token-guide.md", "Make channels and get upload tokens"],
               ["bulk-upload.md", "Bulk upload setup"],
-              ["put-dashboard-online.md", "Put the dashboard online on Render"],
-              ["move-to-vercel.md", "Move the dashboard to Vercel (fast, never sleeps)"],
               ["claude-for-writing.md", "Use Claude for writing (API key steps)"],
             ].map(([file, label]) => (
               <li key={file}>

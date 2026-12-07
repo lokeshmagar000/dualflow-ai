@@ -37,15 +37,6 @@ export default async function IdeasPage() {
         </Notice>
       )}
 
-      {/* Numbered series ("Nepal Fact #12") live on the Growth plan page now. */}
-      <div className="mt-6">
-        <Notice tone="info" title="Series moved to the Growth plan page"
-          action={<Link href="/growth" className="btn btn-sm">Open Growth plan</Link>}>
-          Every video the AI picks is now a numbered episode (for example <b>Nepal Fact #12</b>) with the same title style, thumbnail badge and playlist.
-          Choose the series there. The card below is only for news videos.
-        </Notice>
-      </div>
-
       {politics && <PoliticsCard status={politics} />}
 
       <div className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
@@ -103,10 +94,9 @@ export default async function IdeasPage() {
   );
 }
 
-/** "Automatic videos": the Auto mode switch, Generate now, the next run times and the AI's topics. */
+/** "Automatic videos": the Auto mode switch, Generate now and the next run times. (AI topics show in All videos.) */
 function AutoCard({ auto }: { auto: AutoStatus }) {
   const nextRuns = auto.nextRuns ?? [];
-  const aiTopics = auto.aiTopics ?? [];
   return (
     <section className="card overflow-hidden">
       <div className="flex flex-wrap items-start justify-between gap-4 p-4 sm:p-5">
@@ -153,24 +143,6 @@ function AutoCard({ auto }: { auto: AutoStatus }) {
         </div>
       </div>
 
-      <div className="border-t border-stroke p-4 sm:p-5">
-        <p className="mb-2 text-fg3">Topics the AI picked</p>
-        {aiTopics.length === 0 ? (
-          <p className="text-fg2">None yet. The first one comes with the next run, or press Generate now.</p>
-        ) : (
-          <ul className="divide-y divide-stroke">
-            {aiTopics.map((t) => (
-              <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                {t.storyId ? <Link href={`/content/${t.storyId}`} className="link min-w-0 flex-1">{t.title}</Link> : <span className="min-w-0 flex-1">{t.title}</span>}
-                <span className="flex items-center gap-2 text-xs text-fg3">
-                  {nepalTime(t.createdAt)}
-                  {t.storyStatus ? <StatusBadge status={t.storyStatus} /> : <span>deleted</span>}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
     </section>
   );
 }

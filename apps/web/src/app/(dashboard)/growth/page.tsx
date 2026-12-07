@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { api, type GrowthSlot, type GrowthStatus } from "@/lib/api";
-import { ApiError, Card, Notice, PageHeader, StatusBadge } from "@/components/ui";
+import { ApiError, Card, PageHeader, StatusBadge } from "@/components/ui";
 import { GrowthSeriesForm, GrowthSwitch } from "@/components/GrowthControls";
 import { CopyButton } from "@/components/CopyButton";
 import { nepalTime } from "@/components/UploadStatus";
@@ -33,7 +33,7 @@ export default async function GrowthPage() {
     <>
       <PageHeader
         title="Growth plan"
-        subtitle="When to post, which series to make, and the rules every video follows. The robot already uses these rules."
+        subtitle="When to post and which series to make. The AI already follows the video rules (hook, loop ending, comments) by itself."
         actions={<a href={g.docUrl} target="_blank" rel="noreferrer" className="btn">Read the full research</a>}
       />
 
@@ -109,24 +109,9 @@ export default async function GrowthPage() {
         )}
       </section>
 
-      {/* 3. Rules */}
-      <h2 className="mb-1 mt-8 text-lg font-semibold">3. Rules every video follows</h2>
-      <p className="mb-3 text-sm text-fg2">These are built into the AI that writes the scripts. You do not have to do anything, except pin the comment.</p>
-      <div className="grid gap-4 md:grid-cols-2">
-        <RuleCard title="Hook in the first 2 seconds" rules={g.rules.hook} />
-        <RuleCard title="Loop ending" rules={g.rules.loop} />
-        <RuleCard title="Comments" rules={g.rules.comment} />
-        <RuleCard title="Series" rules={g.rules.series} />
-      </div>
-      <div className="mt-4">
-        <Notice tone="info" title="Voice">
-          The videos use the AI voice for now. You can add your own voice later, after the channels earn money.
-        </Notice>
-      </div>
-
-      {/* 4. Calendar + weekly check */}
+      {/* 3. Calendar + 4. weekly check */}
       <div className="mt-8 grid gap-4 lg:grid-cols-2">
-        <Card title="4. Big days in the next 30 days">
+        <Card title="3. Big days in the next 30 days">
           {g.upcoming.length === 0 ? (
             <p className="text-fg2">No fixed-date big day in the next 30 days. The AI also checks moon festivals (Dashain, Tihar, Holi, Losar...) when it picks a topic.</p>
           ) : (
@@ -140,7 +125,7 @@ export default async function GrowthPage() {
           )}
           <p className="mt-3 text-xs text-fg3">Festival Facts videos are made 3 to 7 days before these days, when people start searching for them.</p>
         </Card>
-        <Card title="5. Check once a week (Sunday, 15 minutes)">
+        <Card title="4. Check once a week (Sunday, 15 minutes)">
           <ul className="space-y-2">
             {g.weeklyChecks.map((c) => (
               <li key={c.what} className="text-sm">
@@ -182,16 +167,6 @@ function TimesCard({ title, slots, extra, long }: { title: string; slots: Growth
             <span className="min-w-0 text-sm"><b>{s.label}</b>: {s.who}</span>
           </li>
         ))}
-      </ul>
-    </Card>
-  );
-}
-
-function RuleCard({ title, rules }: { title: string; rules: string[] }) {
-  return (
-    <Card title={<span className="flex items-center gap-2">{title} <span className="badge bg-ok-tint text-ok">built in</span></span>}>
-      <ul className="list-disc space-y-1.5 pl-5 text-sm text-fg2">
-        {rules.map((r) => <li key={r}>{r}</li>)}
       </ul>
     </Card>
   );

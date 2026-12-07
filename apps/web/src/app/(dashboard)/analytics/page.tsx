@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { api, type ChannelInfo, type Story } from "@/lib/api";
-import { ApiError, Card, LangBadge, Notice, PageHeader, SectionTitle, Stat } from "@/components/ui";
+import { ApiError, Card, LangBadge, PageHeader, SectionTitle, Stat } from "@/components/ui";
 
 /** "2026-11-21" for a date, in Nepal time (so a video made at 2 AM counts for the right day). */
 function nepalDay(d: Date) {
@@ -111,11 +111,6 @@ export default async function AnalyticsPage() {
         </Card>
       </div>
 
-      <div className="mt-6">
-        <Notice tone="info" title="Views and watch time come later">
-          They need each platform&apos;s statistics permission (YouTube Analytics, Meta Insights, TikTok). When your channels are connected, we can add them here.
-        </Notice>
-      </div>
     </>
   );
 }
