@@ -15,13 +15,17 @@
 #     Nepal it starts "Night video 1/2 (backup timer)" here if that video is still missing.
 #     A catch-up run at 2:15 PM Nepal (just after the free Gemini limit resets) finishes
 #     videos that had to wait for the limit. It adds no new story.
+#   - once a WEEK, Thursday 9:50 PM Nepal: the weekly FULL VIDEO (4-5 min, 16:9) + 2-3 shorts
+#     cut from it, ready on Friday morning (full_video=auto: the AI picks a deep Nepal topic).
+#     If GitHub skips it, the dashboard's backup timer starts it on Friday 2-6 AM Nepal.
+#     It does not count toward the 2 short videos a day.
 #   - when you press "Run now" / "Generate now" in the dashboard (or "Run workflow" in the Actions tab).
 #
 # Your keys are stored in GitHub: Settings -> Secrets and variables -> Actions.
 # They are never written in the code. See README "Free plan setup".
 name: Pipeline
 # The name shown in the run list (the Mac app shows it too).
-run-name: ${{ inputs.full_video && format('Full video - {0}', inputs.full_video) || inputs.topic && format('Idea - {0}', inputs.topic) || inputs.redo_nepali && format('Remake Nepali - {0}', inputs.redo_nepali) || inputs.auto_now && 'Generate now (automatic topic)' || inputs.auto_slot && format('Night video {0} (backup timer)', inputs.auto_slot) || format('Pipeline ({0})', github.event_name) }}
+run-name: ${{ github.event.schedule == '5 16 * * 4' && 'Weekly full video' || inputs.full_video && format('Full video - {0}', inputs.full_video) || inputs.topic && format('Idea - {0}', inputs.topic) || inputs.redo_nepali && format('Remake Nepali - {0}', inputs.redo_nepali) || inputs.auto_now && 'Generate now (automatic topic)' || inputs.auto_slot && format('Night video {0} (backup timer)', inputs.auto_slot) || format('Pipeline ({0})', github.event_name) }}
 on:
   # GitHub's clock is UTC. Nepal is UTC + 5:45, so:
   #   1:05 AM Nepal = 19:20 UTC (the evening before)
@@ -36,6 +40,7 @@ on:
     - cron: "20 20 * * *" # 2:05 AM Nepal (backup: makes whichever night video is still missing)
     - cron: "50 20 * * *" # 2:35 AM Nepal (backup: makes whichever night video is still missing)
     - cron: "30 8 * * *" # 2:15 PM Nepal: catch-up (finishes waiting videos, adds no new story)
+    - cron: "5 16 * * 4" # Thursday 9:50 PM Nepal: the WEEKLY FULL VIDEO (ready Friday morning)
   workflow_dispatch:
     inputs:
       topic:
@@ -94,7 +99,7 @@ jobs:
   run:
     runs-on: ubuntu-latest
     # A full 4-5 minute video (2 languages + 6 shorts) renders for 1-2 hours; normal runs stay short.
-    timeout-minutes: ${{ inputs.full_video && 300 || 55 }}
+    timeout-minutes: ${{ (inputs.full_video || github.event.schedule == '5 16 * * 4') && 300 || 55 }}
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       # AI for writing (topics, research, scripts, picture checks). The dashboard's Settings page
@@ -156,10 +161,10 @@ jobs:
       KEEP_DAYS_AFTER_UPLOAD: ${{ vars.KEEP_DAYS_AFTER_UPLOAD || '7' }}
       READY_KEEP_DAYS: ${{ vars.READY_KEEP_DAYS || '30' }}
       # A full video renders one language at a time (two big renders at once ran out of memory).
-      WORKER_CONCURRENCY: ${{ inputs.full_video && '1' || '2' }}
-      WORKER_MAX_MINUTES: ${{ inputs.full_video && '270' || '40' }}
+      WORKER_CONCURRENCY: ${{ (inputs.full_video || github.event.schedule == '5 16 * * 4') && '1' || '2' }}
+      WORKER_MAX_MINUTES: ${{ (inputs.full_video || github.event.schedule == '5 16 * * 4') && '270' || '40' }}
       # A full video's render job runs long: never take it for a crashed job (see packages/queue).
-      QUEUE_LOCK_MINUTES: ${{ inputs.full_video && '280' || '20' }}
+      QUEUE_LOCK_MINUTES: ${{ (inputs.full_video || github.event.schedule == '5 16 * * 4') && '280' || '20' }}
       # Uploads to social channels (see docs/social-setup.md). Off until PUBLISH_ENABLED=true.
       PUBLISH_ENABLED: ${{ vars.PUBLISH_ENABLED || 'false' }}
       PUBLISH_DRY_RUN: ${{ vars.PUBLISH_DRY_RUN || 'true' }}
@@ -232,15 +237,16 @@ jobs:
           DEMO_TOPIC: ${{ inputs.topic }}
       # Full video (4-5 minutes) + 2-3 shorts cut from it.
       - name: Add the full video
-        if: inputs.full_video
+        if: inputs.full_video || github.event.schedule == '5 16 * * 4'
         run: pnpm --filter @dualflow/worker full-video
         env:
-          FULL_TOPIC: ${{ inputs.full_video }}
+          # The weekly timer has no form: "auto" = the AI picks the topic (once a week only).
+          FULL_TOPIC: ${{ github.event.schedule == '5 16 * * 4' && 'auto' || inputs.full_video }}
           FULL_SOURCES: ${{ inputs.full_sources }}
           FULL_LANGUAGES: ${{ inputs.full_languages }}
       # Automatic videos: add today's next story (does nothing if today already has enough).
       - name: Pick the next topic automatically
-        if: "!inputs.remake_latest && !inputs.redo_nepali && !inputs.full_video && github.event.schedule != '30 8 * * *'"
+        if: "!inputs.remake_latest && !inputs.redo_nepali && !inputs.full_video && github.event.schedule != '30 8 * * *' && github.event.schedule != '5 16 * * 4'"
         run: pnpm --filter @dualflow/worker auto-ideas
         env:
           # "Generate now" button: make one even if Auto mode is off or today already has enough.

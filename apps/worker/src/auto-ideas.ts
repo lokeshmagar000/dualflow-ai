@@ -15,7 +15,10 @@
  *
  * Auto mode switch (dashboard, Ideas page): when you turn it OFF, scheduled runs add nothing.
  * The "Generate now" button sets AUTO_FORCE=true: it adds one story even when Auto mode
- * is off or today already has enough.
+ * is off or it is not a night slot. It still keeps the daily limit (owner's rule 2026-12-07:
+ * never more than AUTO_STORIES_PER_DAY a day, Generate now included).
+ * Deleted stories still count (see packages/db/src/daily-count.ts), so Delete never makes room
+ * for an extra video.
  *
  * Scheduled runs pass AUTO_SLOT: "1" for the 1:05 AM run, "2" for the 1:35 AM run and the
  * 2:05 / 2:35 AM backups. A run only adds a story while today has fewer than its slot
@@ -31,7 +34,7 @@
  * A story that says "being made" but has no step left in the queue is stuck
  * (it can never finish): it is marked as failed so it stops blocking new videos.
  */
-import { prisma } from "@dualflow/db";
+import { prisma, recordStoryMade, shortStoriesMadeSince } from "@dualflow/db";
 import { enqueue } from "@dualflow/queue";
 import { GEMINI_REQUESTS_PER_STORY, GROWTH_CATEGORY, JOB_NAMES, LANGUAGES } from "@dualflow/shared";
 import { aiProvider, currentQuotaDayStart, nextQuotaReset, suggestTopic, topicNotes } from "@dualflow/ai";
@@ -65,7 +68,8 @@ export function startOfLocalDay(timeZone: string, now = new Date()): Date {
  * `slot` (from AUTO_SLOT) caps the day's total for this run: slot 1 = only the day's first video.
  */
 export function roomForRun(opts: { force: boolean; perDay: number; perRun: number; today: number; slot?: number }): number {
-  if (opts.force) return 1;
+  // Generate now: one story, but never past the day's limit.
+  if (opts.force) return opts.today < Math.max(opts.perDay, 0) ? 1 : 0;
   const cap = opts.slot && opts.slot > 0 ? Math.min(opts.perDay, opts.slot) : opts.perDay;
   return Math.max(0, Math.min(opts.perRun, cap - opts.today));
 }
@@ -131,10 +135,16 @@ async function main() {
     return;
   }
 
-  const today = await prisma.story.count({ where: { ...made, createdAt: { gte: startOfLocalDay(timeZone) } } });
+  // Counts deleted stories too, so pressing Delete never makes room for an extra video.
+  const today = await shortStoriesMadeSince(workspace.id, startOfLocalDay(timeZone));
   const slot = Number(process.env.AUTO_SLOT || 0) || undefined;
   const room = roomForRun({ force, perDay, perRun, today, slot });
   if (room <= 0) {
+    if (force) {
+      // "Generate now" was pressed but today is full: say it clearly (the dashboard checks this too).
+      console.log(`::warning title=No video made::Today already has ${today} of ${perDay} videos (the daily limit). The next one is made tonight.`);
+      return;
+    }
     console.log(
       slot && slot < perDay && today >= slot
         ? `Today already has ${today} automatic story(s); this run was for video ${slot}. Nothing to add.`
@@ -229,6 +239,7 @@ async function main() {
       },
     });
     await prisma.topic.update({ where: { id: topic.id }, data: { status: "USED" } });
+    await recordStoryMade(workspace.id, story.id);
     await enqueue(JOB_NAMES.research, { storyId: story.id, run: story.run });
     const from =
       topic.category === "politics"

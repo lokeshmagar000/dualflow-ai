@@ -13,11 +13,16 @@
  *   FULL_LANGUAGES  "ne,en" (default), or "ne" for Nepali only
  *   FULL_TOPIC=resume  finish a full video whose run was stopped (no new story, no new AI writing)
  *   FULL_TOPIC=remake <story id>  make that story's videos again (Ready page "Remake" button)
+ *   FULL_TOPIC=auto    the WEEKLY full video (Thursday night timer, owner's plan 2026-12-07):
+ *                      your oldest waiting idea, otherwise the AI picks a deep Nepal topic.
+ *                      It does nothing when a full video was already made in the last 3 days,
+ *                      when Auto mode is off, or when the kill switch is on.
  */
 import { prisma, Prisma } from "@dualflow/db";
 import { enqueue } from "@dualflow/queue";
 import { JOB_NAMES, LANGUAGES, POLITICS_CATEGORY, type Language } from "@dualflow/shared";
-import type { TopicSource } from "@dualflow/ai";
+import { suggestTopic, topicNotes, type TopicSource } from "@dualflow/ai";
+import { applyDashboardAiChoice } from "./ai-choice";
 
 /** Read "url | publisher | headline | date" lines (only the url is required). Bad lines are skipped. */
 export function parseSources(text: string): TopicSource[] {
@@ -71,9 +76,63 @@ async function remake(storyId: string) {
   await prisma.$disconnect();
 }
 
+/** Extra instructions for the AI when it picks the weekly full video's topic. */
+export const WEEKLY_FULL_BRIEF =
+  "This topic is for the WEEKLY FULL VIDEO: a 4-5 minute YouTube documentary in 4-6 chapters, " +
+  "and 2-3 shorts are cut from it. Pick a Nepal topic with enough real depth and story for that " +
+  "(history, people, places, how something works), not a single quick fact.";
+
+/**
+ * "auto": the weekly full video. Returns the topic title (and notes), or null when nothing should be made.
+ */
+async function weeklyTopic(workspaceId: string): Promise<{ title: string; notes: string } | null> {
+  const rule = await prisma.automationRule.findFirst({ where: { workspaceId, channelId: null } });
+  if (rule && !rule.enabled) {
+    console.log("Auto mode is OFF (Ideas page): no weekly full video.");
+    return null;
+  }
+  if (await prisma.budget.findFirst({ where: { workspaceId, paused: true } })) {
+    console.log("Automation is paused (kill switch on the Costs page): no weekly full video.");
+    return null;
+  }
+  // GitHub's timer and the dashboard's Friday backup can both fire: only one full video a week.
+  const since = new Date(Date.now() - 3 * 24 * 60 * 60_000);
+  const [recentFull, made] = await Promise.all([
+    prisma.story.count({ where: { workspaceId, format: "LONG", createdAt: { gte: since } } }),
+    prisma.auditLog.count({ where: { workspaceId, action: "full.weekly_made", createdAt: { gte: since } } }),
+  ]);
+  if (recentFull > 0 || made > 0) {
+    console.log("This week's full video was already made (last 3 days). Nothing to add.");
+    return null;
+  }
+  await applyDashboardAiChoice(); // Claude or Gemini, chosen on the dashboard
+  const recent = await prisma.topic.findMany({
+    where: { workspaceId, source: { not: "UPLOAD" } },
+    orderBy: { createdAt: "desc" },
+    take: 60,
+    select: { title: true },
+  });
+  const brand = await prisma.brandProfile.findUnique({ where: { workspaceId } });
+  const { idea, costs } = await suggestTopic({
+    recentTitles: recent.map((t) => t.title),
+    niche: process.env.AUTO_TOPIC_NICHE || brand?.niche || undefined,
+    extra: WEEKLY_FULL_BRIEF,
+  });
+  if (costs.length) await prisma.costEvent.createMany({ data: costs.map((c) => ({ workspaceId, ...c })) });
+  return { title: idea.title, notes: topicNotes(idea) };
+}
+
 async function main() {
   const command = (process.env.FULL_TOPIC ?? "").trim();
   if (command.toLowerCase() === "resume") return resume();
+  if (command.toLowerCase() === "auto") {
+    const ws = await prisma.workspace.upsert({ where: { slug: "default" }, update: {}, create: { slug: "default", name: "DualFlow" } });
+    const picked = await weeklyTopic(ws.id);
+    if (!picked) return prisma.$disconnect();
+    console.log(`Weekly full video topic: "${picked.title}"`);
+    process.env.FULL_TOPIC = picked.notes ? `${picked.title} || ${picked.notes}` : picked.title;
+    process.env.FULL_WEEKLY = "true";
+  }
   const remakeId = /^remake\s+([a-z0-9]{10,40})$/i.exec(command)?.[1];
   if (remakeId) return remake(remakeId);
   // "topic || notes": the GitHub form has one box, so notes can follow the topic after "||".
@@ -110,6 +169,9 @@ async function main() {
       variants: { create: languages.map((language) => ({ language })) },
     },
   });
+  if (process.env.FULL_WEEKLY === "true") {
+    await prisma.auditLog.create({ data: { workspaceId: workspace.id, actor: "worker", action: "full.weekly_made", target: story.id } });
+  }
   await enqueue(JOB_NAMES.research, { storyId: story.id, run: story.run });
   console.log(`Full video added: "${title}" (${languages.join(" + ")}, ${sources.length} news sources) story=${story.id}`);
   await prisma.$disconnect();
