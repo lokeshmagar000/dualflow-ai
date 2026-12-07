@@ -59,6 +59,7 @@ import { cinemaOn, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, planCam
 import { devanagariShare } from "@dualflow/ai";
 import { fetchFlag, findCommonsPhoto, type CommonsPhoto, type NewsCardInput, type V2NewsCard, type V2Props } from "@dualflow/video";
 import { fullVideoExtras, makeShorts, sharedPictures, type SavedClip } from "./full";
+import { licenceOf, recentPictureIds, withPhotoCredits } from "./recent-pictures";
 import { findNewsPhoto, newsPhotoCheck } from "@dualflow/video";
 import { pictureSpots, type MyPicture } from "./mypictures";
 
@@ -404,7 +405,9 @@ const render: Step = async (data) => {
     const shots = long ? splitLongShots(lineShots, 6500, 3500) : v2 ? splitLongShots(lineShots) : lineShots.map((s) => ({ ...s, extra: false }));
     const broll = ((story.research as { broll?: { query: string; mustShow?: string }[] } | null)?.broll ?? []).filter((b) => b?.query);
     let nextBroll = 0;
-    const used = new Set<number>();
+    // No repeats: pictures used by other videos in the last 30 days are skipped (NO_REPEAT_DAYS).
+    const recent = await recentPictureIds(story.workspaceId, story.id);
+    const used = new Set<number>(recent);
     const media: (FoundMedia | null)[] = [];
     // What the whole video is about: the picture check uses it to be strict
     // (a story about Nepal's flag never shows another country's flag).
@@ -412,7 +415,7 @@ const render: Step = async (data) => {
     const visionBefore = visionRequests;
     const visionCostsBefore = visionCosts.length;
     // Full video: one picture search per plan scene / b-roll idea, shared by both languages.
-    const shared = long ? sharedPictures(story.id) : null;
+    const shared = long ? sharedPictures(story.id, recent) : null;
     // CONTENT RULES V3 (shorts, not news): the subject is on screen the whole time, and the strongest
     // picture of it (the research's "hero shot") plays under the hook on frame 1.
     const v3Research = story.research as { subject?: string; heroShot?: { query?: string; mustShow?: string } } | null;
@@ -700,7 +703,7 @@ const render: Step = async (data) => {
     const research = story.research as { thumbnailQuery?: string } | null;
     // V3: the thumbnail shows the same hero subject as frame 1, so title, thumbnail and video match.
     const thumbQuery = hero?.query?.trim() || research?.thumbnailQuery || plan[0]?.visualQuery || story.topic.title;
-    const photoIds = new Set<number>();
+    const photoIds = new Set<number>(recent);
     // Picture check: the photo must really show the subject (no wrong place, no fake faces).
     const thumbCheck = { mustShow: hero?.mustShow?.trim() || thumbQuery, topic: story.topic.title };
     const mainSize = mainThumbnailSize(format);
@@ -815,13 +818,20 @@ const render: Step = async (data) => {
                 workspaceId: story.workspaceId,
                 type: m.kind === "video" ? "VIDEO" : "IMAGE",
                 storageKey: `${m.provider}:${m.id}`,
-                license: m.provider === "pixabay" ? "Pixabay Content License" : "Pexels license",
+                license: licenceOf(m.provider),
                 sourceUrl: m.sourceUrl,
+                // Lets the other language of this story reuse the same pictures (see recent-pictures.ts).
+                tags: [`story:${story.id}`],
               },
             })
           : null,
       ),
     );
+
+    // Unsplash / Wikimedia photos need a credit: one "📷 Photos: ..." line in the description.
+    const photoCredits = [...media, thumbPhoto].map((m) => m?.creditLine ?? "").filter(Boolean);
+    const described = withPhotoCredits(variant.description, photoCredits, language);
+    const newDescription = described !== (variant.description ?? "").trimEnd() ? described : undefined;
 
     await prisma.$transaction([
       ...variant.scenes.map((s) => {
@@ -835,7 +845,13 @@ const render: Step = async (data) => {
       prisma.renderJob.update({ where: { id: renderJob.id }, data: { status: "DONE", outputKey: videoKey } }),
       prisma.variant.update({
         where: { id: variant.id },
-        data: { status: "READY", outputKey: videoKey, lastError: null, ...(clips ? { clips: clips as unknown as Prisma.InputJsonValue } : {}) },
+        data: {
+          status: "READY",
+          outputKey: videoKey,
+          lastError: null,
+          ...(clips ? { clips: clips as unknown as Prisma.InputJsonValue } : {}),
+          ...(newDescription !== undefined ? { description: newDescription } : {}),
+        },
       }),
     ]);
   } catch (err) {

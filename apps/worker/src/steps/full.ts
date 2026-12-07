@@ -26,10 +26,11 @@ const stores = new Map<string, Store>();
  * `search` only the first time a key is asked for; later calls (the other language) get the same
  * file, copied into their own job folder.
  */
-export function sharedPictures(storyId: string) {
+export function sharedPictures(storyId: string, recent?: Set<number>) {
   let store = stores.get(storyId);
   if (!store) {
-    store = { dir: makeJobFolder().then((j) => j.dir), used: new Set(), items: new Map() };
+    // `recent` = pictures used by other videos lately (no repeats, see recent-pictures.ts).
+    store = { dir: makeJobFolder().then((j) => j.dir), used: new Set(recent), items: new Map() };
     stores.set(storyId, store);
   }
   const s = store;
