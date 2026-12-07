@@ -43,10 +43,10 @@ export function ThemeSwitch() {
     { c: "system", label: "System", Icon: IconDesktop },
   ];
   return (
-    <div role="radiogroup" aria-label="Theme" className="flex rounded-md bg-subtle2 p-0.5">
+    <div role="radiogroup" aria-label="Theme" className="flex rounded-[12px] border border-stroke bg-subtle p-1">
       {opts.map(({ c, label, Icon }) => (
         <button key={c} role="radio" aria-checked={choice === c} onClick={() => pick(c)} title={label}
-          className={`flex h-8 flex-1 items-center justify-center gap-1 rounded text-xs ${choice === c ? "bg-surface font-semibold text-fg1 shadow-card" : "text-fg3 hover:text-fg1"}`}>
+          className={`flex h-8 flex-1 items-center justify-center gap-1 rounded-[9px] text-xs ${choice === c ? "bg-surface font-semibold text-fg1 shadow-card" : "text-fg3 hover:text-fg1"}`}>
           <Icon className="h-4 w-4" /> {label}
         </button>
       ))}
