@@ -236,7 +236,15 @@ jobs:
         run: |
           if [ -z "$DATABASE_URL" ]; then echo "::error::Add the DATABASE_URL secret (see README, Free plan setup)"; exit 1; fi
       - name: Update the database tables
-        run: pnpm db:generate && pnpm --filter @dualflow/db run deploy
+        # The free database sometimes times out while waking up or when two runs update it at once
+        # (Prisma error P1002), so try 3 times before giving up.
+        run: |
+          pnpm db:generate
+          for try in 1 2 3; do
+            pnpm --filter @dualflow/db run deploy && exit 0
+            echo "Database update failed (try $try of 3). Waiting 20 seconds..."; sleep 20
+          done
+          exit 1
       # Your own idea (from the Mac app or "Run workflow"), or the practice story.
       - name: Add your idea or a practice story
         if: inputs.topic || inputs.demo_story

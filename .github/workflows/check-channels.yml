@@ -60,6 +60,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Update the database tables
         if: env.DATABASE_URL != ''
-        run: pnpm db:generate && pnpm --filter @dualflow/db run deploy
+        # The free database sometimes times out while waking up or when two runs update it at once
+        # (Prisma error P1002), so try 3 times before giving up.
+        run: |
+          pnpm db:generate
+          for try in 1 2 3; do
+            pnpm --filter @dualflow/db run deploy && exit 0
+            echo "Database update failed (try $try of 3). Waiting 20 seconds..."; sleep 20
+          done
+          exit 1
       - name: Check every channel
         run: pnpm db:generate >/dev/null && pnpm --filter @dualflow/worker check-channels
