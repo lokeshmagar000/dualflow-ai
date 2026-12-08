@@ -39,3 +39,8 @@ test("photo credits: one grouped line, replaced (not doubled) on a remake", () =
   assert.match(withPhotoCredits("नमस्ते", credits, "ne"), /📷 फोटो: Unsplash: Ram K/);
   assert.equal(withPhotoCredits("Plain", [], "en"), "Plain");
 });
+
+test("Wikimedia Commons VIDEO clips get a credit too", () => {
+  const out = withPhotoCredits("Facts.", ["Video: Hari B, CC BY 4.0, Wikimedia Commons"], "en");
+  assert.match(out, /📷 Photos: Wikimedia Commons: Hari B \(CC BY 4\.0\)/);
+});

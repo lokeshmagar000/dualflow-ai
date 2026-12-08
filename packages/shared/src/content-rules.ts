@@ -313,14 +313,40 @@ export function shortDescription(description: string | null | undefined): string
 }
 
 /**
+ * The ONE credit line the law asks for, or "" when none is needed.
+ * Which pictures MUST be credited (checked 2026-12-08):
+ *   - Wikimedia Commons under CC BY (photos and video clips): the licence requires the author's name + licence.
+ *   - NOT needed: Pexels, Pixabay, Unsplash (their licences say credit is optional) and Commons CC0 / public domain.
+ * Reads the "📷 Photos: Unsplash: ... · Wikimedia Commons: Hari B (CC BY 4.0), ..." line the pipeline saves.
+ */
+export function requiredCredits(description: string | null | undefined): string {
+  const line = (description ?? "").split("\n").find((l) => l.trim().startsWith("📷"));
+  if (!line) return "";
+  const nepali = /फोटो/.test(line);
+  const MARK = "Wikimedia Commons:";
+  const group = line.split(" · ").find((g) => g.includes(MARK));
+  if (!group) return "";
+  const commons = group.slice(group.indexOf(MARK) + MARK.length);
+  const names: string[] = [];
+  for (const m of commons.matchAll(/\s*([^,()][^()]*?) \(([^()]+)\)(?:,|$)/g)) {
+    const [, author, licence] = m;
+    if (/^cc[ -]?by\b/i.test(licence!.trim())) names.push(`${author!.trim()} (${licence!.trim()})`);
+  }
+  if (!names.length) return "";
+  return `${nepali ? "📷 फोटो/भिडियो:" : "📷 Credit:"} ${[...new Set(names)].join(", ")}, Wikimedia Commons`;
+}
+
+/**
  * The ready-to-paste caption for TikTok, Facebook and Instagram: the title (the hook) on the first line,
- * a short description (no photo credits or sources), then the hashtags. No labels, no file names.
+ * a short description (no sources), the ONE credit line only when a picture's licence requires it,
+ * then the hashtags. No labels, no file names.
  */
 export function captionText(v: { title: string | null; description: string | null; hashtags: string[] }): string {
   const title = stripLabels(v.title ?? "");
   const description = shortDescription(v.description);
+  const credit = requiredCredits(v.description);
   const tags = v.hashtags.map((h) => `#${tagOf(h)}`).filter((h) => h.length > 1).join(" ");
-  return [title, description, tags].filter(Boolean).join("\n\n");
+  return [title, description, credit, tags].filter(Boolean).join("\n\n");
 }
 
 /* ---------------------------------------------------------------- 5. thumbnail */

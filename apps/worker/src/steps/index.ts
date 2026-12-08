@@ -440,12 +440,20 @@ const render: Step = async (data) => {
       subject && !namesSubject(mustShow, subjectList) ? `${mustShow}. ${subject} must be clearly visible in the picture` : mustShow;
     // SUBJECT RULES (D): never 3 photos in a row when a moving clip of the right thing exists.
     const preferClip = () => subjectOn && wantClipNext(media.map((m) => m?.kind ?? null));
-    const find = (key: string, queries: string[], mustShowRaw: string, name: string, seconds: number) => {
-      const mustShow = withSubject(mustShowRaw);
+    const findOnce = (key: string, queries: string[], mustShow: string, name: string, seconds: number) => {
       const opts = { preferClip: preferClip() };
       return shared
         ? shared.find(key, (dir, used2) => findCheckedMedia(queries, mustShow, focus, format, dir, `m-${key}`, used2, Math.max(seconds, 4), opts), job.dir, name)
         : findCheckedMedia(queries, mustShow, focus, format, job.dir, name, used, seconds, opts);
+    };
+    const find = async (key: string, queries: string[], mustShowRaw: string, name: string, seconds: number) => {
+      const mustShow = withSubject(mustShowRaw);
+      const found = await findOnce(key, queries, mustShow, name, seconds);
+      // A line about something else (yaks, a herder) can never show the subject too: when no picture
+      // passed WITH the subject, look once more for what the line itself says (instead of every
+      // later search failing the same way and the video repeating an earlier picture).
+      if (found || mustShow === mustShowRaw) return found;
+      return findOnce(`${key}-own`, queries, mustShowRaw, name, seconds);
     };
     const hero = v3Render && v3Research?.heroShot?.query?.trim() ? v3Research.heroShot : null;
     let heroUsed = false;

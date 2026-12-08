@@ -15,7 +15,7 @@ import type { FastifyInstance } from "fastify";
 import archiver from "archiver";
 import { prisma, type Prisma } from "@dualflow/db";
 import { contentTypeFor, downloadUrlFor, fileExists, fileSize, readFile, readStream, storageDriver, storageLabel, storageProblem } from "@dualflow/storage";
-import { captionText, contentRules, shortDescription, facebookCheck, GROWTH_CATEGORY, growthSeries, pinnedComment, postAtFor, seriesLabel, seriesPlaylist, slotOfDay, type Language } from "@dualflow/shared";
+import { captionText, contentRules, requiredCredits, shortDescription, facebookCheck, GROWTH_CATEGORY, growthSeries, pinnedComment, postAtFor, seriesLabel, seriesPlaylist, slotOfDay, type Language } from "@dualflow/shared";
 import { POLITICS_CATEGORY, politicsSeries, sourceName, THUMBNAIL_SIZE_NAMES, thumbnailKeyFor, type ThumbnailSizeName } from "@dualflow/shared";
 import { getDefaultWorkspace } from "../workspace";
 
@@ -96,7 +96,7 @@ export function hookLinesOf(style: unknown): string[] {
 /** The text file put next to each video in the zip (CONTENT_RULES=v2): title, short description (no credits) and hashtags. */
 export function uploadText(v: { title: string | null; description: string | null; hashtags: string[]; comment?: string | null }): string {
   const tags = v.hashtags.map((h) => `#${h.replace(/^#/, "")}`).join(" ");
-  const parts = [`TITLE:\n${v.title ?? ""}`, `DESCRIPTION:\n${shortDescription(v.description)}`, `HASHTAGS:\n${tags}`];
+  const parts = [`TITLE:\n${v.title ?? ""}`, `DESCRIPTION:\n${[shortDescription(v.description), requiredCredits(v.description)].filter(Boolean).join("\n\n")}`, `HASHTAGS:\n${tags}`];
   if (v.comment) parts.push(`PINNED COMMENT (post it, then pin it):\n${v.comment}`);
   return parts.join("\n\n") + "\n";
 }

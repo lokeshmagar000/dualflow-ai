@@ -81,7 +81,8 @@ export function withPhotoCredits(description: string | null | undefined, credits
   const commons: string[] = [];
   for (const c of new Set(credits.map((c) => c.trim()).filter(Boolean))) {
     const u = /^Photo by (.+) on Unsplash$/.exec(c);
-    const w = /^Photo: (.+), ([^,]+), Wikimedia Commons$/.exec(c);
+    // Commons photos AND Commons video clips (their credit starts with "Video:").
+    const w = /^(?:Photo|Video): (.+), ([^,]+), Wikimedia Commons$/.exec(c);
     if (u) unsplash.push(u[1]!);
     else if (w) commons.push(`${w[1]} (${w[2]})`);
   }

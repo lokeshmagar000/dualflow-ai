@@ -44,7 +44,7 @@ test("the downloaded text has no photo credits or sources, only title + short de
   const withCredits = {
     ...video,
     description:
-      "100 rhinos left. Now 752.\nHow did Nepal do it?\nWould you visit Chitwan?\nOne more line that is too much.\n\n📷 Photos: Unsplash: Ram K · Wikimedia Commons: Hari B (CC BY 4.0)\nSource: Kathmandu Post\nPhoto by Sita M on Unsplash",
+      "100 rhinos left. Now 752.\nHow did Nepal do it?\nWould you visit Chitwan?\nOne more line that is too much.\n\n📷 Photos: Unsplash: Ram K · Wikimedia Commons: Hari B (CC0)\nSource: Kathmandu Post\nPhoto by Sita M on Unsplash",
   };
   const text = uploadFiles(withCredits)[0]!.text;
   assert.equal(
@@ -52,7 +52,21 @@ test("the downloaded text has no photo credits or sources, only title + short de
     "Nepal had 100 rhinos left. Now 752.\n\n100 rhinos left. Now 752.\nHow did Nepal do it?\nWould you visit Chitwan?\n\n#rhino #nepal #shorts #NamasteFacts\n",
   );
   assert.doesNotMatch(text, /📷|Unsplash|Wikimedia|Source/);
-  const ne = uploadFiles({ ...video, description: "नेपालमा गैँडा बढे।\n\n📷 फोटो: Wikimedia Commons: Hari B (CC BY 4.0)\nस्रोत: नेपाल सरकार" })[0]!.text;
+  const ne = uploadFiles({ ...video, description: "नेपालमा गैँडा बढे।\n\n📷 फोटो: Wikimedia Commons: Hari B (Public domain)\nस्रोत: नेपाल सरकार" })[0]!.text;
   assert.doesNotMatch(ne, /📷|फोटो:|स्रोत/);
   assert.doesNotMatch(uploadText(withCredits), /📷|Unsplash|Source:/);
+});
+
+test("a credit stays ONLY when the licence requires it (Wikimedia CC BY), never for Unsplash or CC0", () => {
+  const desc = "Snow leopards in Nepal.\n\n📷 Photos: Unsplash: Ram K · Wikimedia Commons: Hari B (CC BY 4.0), Gita T (CC0), Om P (Public domain), Sita M (CC BY 2.0)";
+  const text = uploadFiles({ ...video, description: desc })[0]!.text;
+  assert.equal(
+    text,
+    "Nepal had 100 rhinos left. Now 752.\n\nSnow leopards in Nepal.\n\n📷 Credit: Hari B (CC BY 4.0), Sita M (CC BY 2.0), Wikimedia Commons\n\n#rhino #nepal #shorts #NamasteFacts\n",
+  );
+  assert.doesNotMatch(text, /Unsplash|Ram K|Gita T|Om P/);
+  const ne = uploadFiles({ ...video, description: "गैँडा।\n\n📷 फोटो: Wikimedia Commons: Hari B (CC BY 4.0)" })[0]!.text;
+  assert.match(ne, /📷 फोटो\/भिडियो: Hari B \(CC BY 4\.0\), Wikimedia Commons/);
+  const free = uploadFiles({ ...video, description: "Facts.\n\n📷 Photos: Unsplash: Ram K · Wikimedia Commons: Gita T (CC0)" })[0]!.text;
+  assert.doesNotMatch(free, /📷/);
 });
