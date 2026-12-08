@@ -15,7 +15,7 @@ import type { FastifyInstance } from "fastify";
 import archiver from "archiver";
 import { prisma, type Prisma } from "@dualflow/db";
 import { contentTypeFor, downloadUrlFor, fileExists, fileSize, readFile, readStream, storageDriver, storageLabel, storageProblem } from "@dualflow/storage";
-import { captionText, contentRules, facebookCheck, GROWTH_CATEGORY, growthSeries, pinnedComment, postAtFor, seriesLabel, seriesPlaylist, slotOfDay, type Language } from "@dualflow/shared";
+import { captionText, contentRules, shortDescription, facebookCheck, GROWTH_CATEGORY, growthSeries, pinnedComment, postAtFor, seriesLabel, seriesPlaylist, slotOfDay, type Language } from "@dualflow/shared";
 import { POLITICS_CATEGORY, politicsSeries, sourceName, THUMBNAIL_SIZE_NAMES, thumbnailKeyFor, type ThumbnailSizeName } from "@dualflow/shared";
 import { getDefaultWorkspace } from "../workspace";
 
@@ -93,10 +93,10 @@ export function hookLinesOf(style: unknown): string[] {
   return Array.isArray(lines) ? lines.filter((l): l is string => typeof l === "string" && l.trim() !== "").slice(0, 2) : [];
 }
 
-/** The text file put next to each video in the zip (CONTENT_RULES=v2): title, description and hashtags, ready to paste. */
+/** The text file put next to each video in the zip (CONTENT_RULES=v2): title, short description (no credits) and hashtags. */
 export function uploadText(v: { title: string | null; description: string | null; hashtags: string[]; comment?: string | null }): string {
   const tags = v.hashtags.map((h) => `#${h.replace(/^#/, "")}`).join(" ");
-  const parts = [`TITLE:\n${v.title ?? ""}`, `DESCRIPTION:\n${v.description ?? ""}`, `HASHTAGS:\n${tags}`];
+  const parts = [`TITLE:\n${v.title ?? ""}`, `DESCRIPTION:\n${shortDescription(v.description)}`, `HASHTAGS:\n${tags}`];
   if (v.comment) parts.push(`PINNED COMMENT (post it, then pin it):\n${v.comment}`);
   return parts.join("\n\n") + "\n";
 }
@@ -199,7 +199,7 @@ export async function readyRoutes(app: FastifyInstance) {
   /**
    * "Download all": one .zip with every video of the tab (newest first, up to ZIP_MAX_VIDEOS).
    * Inside: a "Nepali" and an "English" folder, each video with its thumbnail and a .txt
-   * holding the title, description and hashtags to paste.
+   * holding ONLY the title, a short description and the hashtags (no photo credits or sources).
    * Files flow straight from R2 into the zip ("streaming"), one at a time, so even
    * a big zip needs very little memory on the free server.
    */

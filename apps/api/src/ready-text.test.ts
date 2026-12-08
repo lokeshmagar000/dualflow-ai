@@ -39,3 +39,20 @@ test("hookLinesOf reads frame 1 text from the saved style, safely", () => {
   assert.deepEqual(hookLinesOf(null), []);
   assert.deepEqual(hookLinesOf({ hookLines: "oops" }), []);
 });
+
+test("the downloaded text has no photo credits or sources, only title + short description + hashtags", () => {
+  const withCredits = {
+    ...video,
+    description:
+      "100 rhinos left. Now 752.\nHow did Nepal do it?\nWould you visit Chitwan?\nOne more line that is too much.\n\n📷 Photos: Unsplash: Ram K · Wikimedia Commons: Hari B (CC BY 4.0)\nSource: Kathmandu Post\nPhoto by Sita M on Unsplash",
+  };
+  const text = uploadFiles(withCredits)[0]!.text;
+  assert.equal(
+    text,
+    "Nepal had 100 rhinos left. Now 752.\n\n100 rhinos left. Now 752.\nHow did Nepal do it?\nWould you visit Chitwan?\n\n#rhino #nepal #shorts #NamasteFacts\n",
+  );
+  assert.doesNotMatch(text, /📷|Unsplash|Wikimedia|Source/);
+  const ne = uploadFiles({ ...video, description: "नेपालमा गैँडा बढे।\n\n📷 फोटो: Wikimedia Commons: Hari B (CC BY 4.0)\nस्रोत: नेपाल सरकार" })[0]!.text;
+  assert.doesNotMatch(ne, /📷|फोटो:|स्रोत/);
+  assert.doesNotMatch(uploadText(withCredits), /📷|Unsplash|Source:/);
+});

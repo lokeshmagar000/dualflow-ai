@@ -10,7 +10,7 @@ import { setUploaded, uploadAll, uploadVideo } from "./actions";
 import { TikTokUploadButton } from "@/components/TikTokUploadButton";
 import { MyPictures } from "@/components/MyPictures";
 import { ShortsPinnedComment } from "@/components/GrowthControls";
-import { captionText, LONG_LINK_PLACEHOLDER, pinnedComment } from "@dualflow/shared";
+import { captionText, LONG_LINK_PLACEHOLDER, pinnedComment, shortDescription } from "@dualflow/shared";
 
 /**
  * Ready to upload: every finished video, Nepali and English side by side.
@@ -189,7 +189,9 @@ export default async function ReadyPage({ searchParams }: { searchParams: Promis
 function VideoCard({ v, canUpload, tiktok, wide = false }: { v: ReadyVariant; canUpload: boolean; tiktok: boolean; wide?: boolean }) {
   const tags = (v.hashtags ?? []).map((h) => `#${h.replace(/^#/, "")}`);
   const hashtags = tags.join(" ");
-  const fullText = [v.description, hashtags].filter(Boolean).join("\n\n");
+  // Short description without photo credits / sources (they stay saved, but are not pasted).
+  const description = shortDescription(v.description);
+  const fullText = [description, hashtags].filter(Boolean).join("\n\n");
   // The whole caption for TikTok, Facebook and Instagram: title, description, hashtags. No labels.
   const caption = captionText({ title: v.title, description: v.description, hashtags: v.hashtags ?? [] });
   const hasVideo = Boolean(v.outputKey);
@@ -244,7 +246,7 @@ function VideoCard({ v, canUpload, tiktok, wide = false }: { v: ReadyVariant; ca
 
         <div className="min-w-0 flex-1 space-y-3">
           <Field label="Title" text={v.title ?? ""} lang={v.language} big />
-          <Field label="Description" text={v.description ?? ""} lang={v.language} />
+          <Field label="Description" text={description} lang={v.language} />
           <Hashtags tags={tags} lang={v.language} />
           {caption && (
             <div className="flex items-center justify-between gap-2 rounded-md bg-brand-tint px-3 py-2">

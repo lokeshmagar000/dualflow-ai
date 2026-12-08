@@ -289,12 +289,36 @@ export function stripLabels(text: string): string {
 }
 
 /**
+ * Credit / source lines the pipeline adds to the saved description (e.g. "📷 Photos: Unsplash: Ram K",
+ * "📷 फोटो: ...", "Source: ..."). They stay in the database, but the owner does not want them in the
+ * text they copy or download.
+ */
+const CREDIT_LINE =
+  /^\s*(?:[📷🎵🎶🎬🎞🎥🔗]|(?:photos?|videos?|music|audio|footage|clips?|credits?|sources?|images?|pictures?)\b\s*(?:by\b|:)|स्रोत\s*:|फोटो\s*:|भिडियो\s*:|संगीत\s*:)/iu;
+
+/** Most lines a "light" description keeps (V3 writes 3: hook, key fact, question). */
+export const SHORT_DESCRIPTION_LINES = 3;
+
+/**
+ * The description as the owner pastes it: no labels, no credit/source lines, no hashtags inside,
+ * at most SHORT_DESCRIPTION_LINES lines.
+ */
+export function shortDescription(description: string | null | undefined): string {
+  return stripLabels(description ?? "")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l !== "" && !CREDIT_LINE.test(l) && !/^(#\S+\s*)+$/u.test(l))
+    .slice(0, SHORT_DESCRIPTION_LINES)
+    .join("\n");
+}
+
+/**
  * The ready-to-paste caption for TikTok, Facebook and Instagram: the title (the hook) on the first line,
- * the description, then the hashtags. No labels, no file names.
+ * a short description (no photo credits or sources), then the hashtags. No labels, no file names.
  */
 export function captionText(v: { title: string | null; description: string | null; hashtags: string[] }): string {
   const title = stripLabels(v.title ?? "");
-  const description = stripLabels(v.description ?? "");
+  const description = shortDescription(v.description);
   const tags = v.hashtags.map((h) => `#${tagOf(h)}`).filter((h) => h.length > 1).join(" ");
   return [title, description, tags].filter(Boolean).join("\n\n");
 }
