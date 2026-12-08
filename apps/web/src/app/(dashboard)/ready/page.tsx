@@ -10,7 +10,7 @@ import { setUploaded, uploadAll, uploadVideo } from "./actions";
 import { TikTokUploadButton } from "@/components/TikTokUploadButton";
 import { MyPictures } from "@/components/MyPictures";
 import { ShortsPinnedComment } from "@/components/GrowthControls";
-import { captionText, LONG_LINK_PLACEHOLDER, pinnedComment, shortDescription } from "@dualflow/shared";
+import { captionText, LONG_LINK_PLACEHOLDER, pinnedComment, requiredCredits, shortDescription } from "@dualflow/shared";
 
 /**
  * Ready to upload: every finished video, Nepali and English side by side.
@@ -191,7 +191,9 @@ function VideoCard({ v, canUpload, tiktok, wide = false }: { v: ReadyVariant; ca
   const hashtags = tags.join(" ");
   // Short description without photo credits / sources (they stay saved, but are not pasted).
   const description = shortDescription(v.description);
-  const fullText = [description, hashtags].filter(Boolean).join("\n\n");
+  // Kept only when a picture's licence requires a credit (Wikimedia CC BY).
+  const credit = requiredCredits(v.description);
+  const fullText = [description, credit, hashtags].filter(Boolean).join("\n\n");
   // The whole caption for TikTok, Facebook and Instagram: title, description, hashtags. No labels.
   const caption = captionText({ title: v.title, description: v.description, hashtags: v.hashtags ?? [] });
   const hasVideo = Boolean(v.outputKey);
