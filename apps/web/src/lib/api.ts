@@ -198,6 +198,8 @@ export interface Variant {
   id: string;
   language: "ne" | "en";
   status: string;
+  /** Set when you pressed "Mark as uploaded" on the Ready page (posting by hand). */
+  manualUploadedAt?: string | null;
 }
 export interface Story {
   id: string;

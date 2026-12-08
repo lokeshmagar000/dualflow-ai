@@ -30,6 +30,12 @@ export default async function HomePage() {
 
   const daily = costs.budgets?.find((b) => b.period === "DAILY")?.capUsd;
   const count = (s: string) => stories.filter((x) => x.status === s).length;
+  // Posting by hand: a story counts as uploaded when every language was marked "uploaded" on the Ready page.
+  const uploaded = stories.filter(
+    (x) => x.status === "PUBLISHED" || (x.variants.length > 0 && x.variants.every((v) => Boolean(v.manualUploadedAt))),
+  ).length;
+  // "Ready to upload" = topics still waiting on the Ready page (not the ones you already marked uploaded).
+  const waiting = ready?.total ?? count("READY");
   const toPost = readyToPost(ready);
   const quotas = (pipeline?.quotas ?? []).filter((q) => q.limit && q.limit > 0).slice(0, 4);
 
@@ -40,9 +46,9 @@ export default async function HomePage() {
       <HeroCard auto={auto} paused={costs.paused} />
 
       <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat dot="ne" label="Ready to upload" value={count("READY")} href="/ready" />
+        <Stat dot="ne" label="Ready to upload" value={waiting} href="/ready" />
         <Stat dot="en" label="Being made" value={count("GENERATING") + count("DRAFT")} href="/content" />
-        <Stat dot="ok" label="Uploaded" value={count("PUBLISHED")} href="/calendar" />
+        <Stat dot="ok" label="Uploaded" value={uploaded} href="/ready?show=uploaded" />
         <Stat dot="gold" label="Spend today" value={`$${(costs.todayUsd ?? 0).toFixed(2)}`}
           note={costs.paused ? "Automation paused" : daily ? `Daily cap $${daily}` : "Free plan"} tone={costs.paused ? "bad" : undefined} href="/costs" />
       </div>
