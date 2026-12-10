@@ -11,6 +11,7 @@
  * Everything here is plain code (no AI call), so it is free and easy to test.
  */
 import type { Language } from "./index";
+import { brandFor } from "./brand";
 
 /* ---------------------------------------------------------------- the switch */
 
@@ -49,6 +50,8 @@ export const SERIES_SHARE: Record<string, number> = {
   "duniya-rahasya": 0.1,
 };
 
+const DEFAULT_SERIES_SHARE = SERIES_SHARE;
+
 /**
  * Which series comes next (V3): the ticked series that is furthest BELOW its share in the
  * last `recent` videos. A calendar series (Festival Facts) still goes first when a big day is near.
@@ -59,8 +62,11 @@ export function nextSeriesByShare(opts: {
   recent: string[];
   calendarId?: string | null;
   calendarDue?: boolean;
+  /** Shares to use (default SERIES_SHARE; the fix list uses RETENTION_SERIES_SHARE). */
+  shares?: Record<string, number>;
 }): string | null {
   if (opts.calendarId && opts.calendarDue && opts.enabled.includes(opts.calendarId)) return opts.calendarId;
+  const SERIES_SHARE = opts.shares ?? DEFAULT_SERIES_SHARE;
   const ids = opts.enabled.filter((id) => (SERIES_SHARE[id] ?? 0) > 0);
   if (ids.length === 0) return opts.enabled.find((id) => id !== opts.calendarId) ?? null;
   const total = ids.reduce((sum, id) => sum + SERIES_SHARE[id]!, 0);
@@ -341,7 +347,12 @@ export function requiredCredits(description: string | null | undefined): string 
  * a short description (no sources), the ONE credit line only when a picture's licence requires it,
  * then the hashtags. No labels, no file names.
  */
-export function captionText(v: { title: string | null; description: string | null; hashtags: string[] }): string {
+export function captionText(
+  v: { title: string | null; description: string | null; hashtags: string[] },
+  /** Give the language and format: a short then gets the fix-list caption (2 lines + question + 3 tags). */
+  opts: { language?: Language; format?: "SHORT" | "LONG"; env?: Record<string, string | undefined> } = {},
+): string {
+  if (opts.language && opts.format === "SHORT" && retentionRulesOn(opts.env)) return captionTextShort(v, opts.language, brandFor(opts.language, opts.env).hashtags);
   const title = stripLabels(v.title ?? "");
   const description = shortDescription(v.description);
   const credit = requiredCredits(v.description);
@@ -507,4 +518,172 @@ export function scriptProblems(opts: { lines: string[]; title: string }): string
   if (banned.length) out.push(`worn-out line: ${banned.join(", ")}`);
   if (endingRepeatsTitle(opts.lines.at(-1) ?? "", opts.title)) out.push("the last line repeats the title");
   return out;
+}
+
+/* ---------------------------------------------------------------- 7. retention fix list (2026-12-10) */
+/*
+ * The owner's fix list from the channel analytics (2026-12-10):
+ *   1. HOOK in the first 2 seconds: say the surprise first ("9% of Earth's birds live here", "3x deeper than the
+ *      Grand Canyon"). Never "Discover how...". The biggest drop is at 0:04-0:06.
+ *   2. ONE fact, ONE payoff: 25-30 seconds (was 38-40). Hook > Why > Payoff > a question people answer in ~3 words.
+ *   3. A visual change (text pop + zoom) at about 4 seconds, to stop the drop at 0:04-0:06.
+ *   4. CAPTION: 2 lines + question + at most 3 hashtags (#subject #nepal #NamasteFacts).
+ *   5. TOPICS: more "Nepal vs World" and record facts (Bird 275 views / 39 shares, Gorge 296, Snow Leopard 232).
+ *      No date-history topics ("first climbed in 1953" got 6 views).
+ * It only changes V3 shorts (not news, not the weekly full video).
+ * Off switch: RETENTION_RULES=off (back to the rules before 2026-12-10). CONTENT_RULES=v2 turns this off too.
+ */
+
+type Env = Record<string, string | undefined>;
+const envOf = (): Env => (globalThis as { process?: { env: Env } }).process?.env ?? {};
+
+/** RETENTION_RULES setting: on by default; "off" = the rules before 2026-12-10. Needs CONTENT_RULES v3. */
+export function retentionRulesOn(env: Env = envOf()): boolean {
+  return contentRules(env) === "v3" && (env.RETENTION_RULES ?? "").trim().toLowerCase() !== "off";
+}
+
+/** How long a short should be now (seconds). */
+export const RETENTION_SECONDS = { min: 25, max: 30 } as const;
+
+/**
+ * Most spoken words in a 25-30 s short. Measured on our own voices (snow leopard sample, 2026-11-30):
+ * English about 2.35 words/s, Nepali about 1.8 words/s, with the short pauses between lines.
+ */
+export const RETENTION_MAX_WORDS: Record<Language, number> = { en: 72, ne: 55 };
+/** The word range the writer is asked for (a little under the maximum, so most scripts fit at once). */
+export const RETENTION_TARGET_WORDS: Record<Language, string> = { en: "55-70", ne: "42-55" };
+
+/** Updated winners (2026-12-10 analytics): Nepal vs World and record facts. Shown to the topic picker. */
+export const RETENTION_WINNERS = [
+  "Nepal has about 9% of the world's bird species (275 views, 39 shares)",
+  "Nepal's Kali Gandaki gorge is about 3 times deeper than the Grand Canyon (296 views)",
+  "Snow leopards of Nepal's Himalaya: the cat that cannot roar (232 views)",
+  "Nepal had 100 rhinos left, now 752 (5,539 views)",
+  "Nepal fits inside Chile about 5 times (967 views in 4 hours)",
+];
+
+/** Updated losers: date-history topics joined space and weather. */
+export const RETENTION_LOSERS = [
+  "Everest was first climbed in 1953 (a date from history: 6 views)",
+  ...LOSING_EXAMPLES,
+];
+
+/** Growth series shares now: more Nepal vs World (it wins), less world mysteries. */
+export const RETENTION_SERIES_SHARE: Record<string, number> = {
+  "nepal-vs-world": 0.45,
+  "nepal-fact": 0.35,
+  "himalaya-files": 0.15,
+  "duniya-rahasya": 0.05,
+};
+
+/** Record and comparison words: what our winners said in their first words. */
+const RECORD_EN = /\b(deepest|highest|tallest|biggest|largest|smallest|oldest|longest|fastest|only|most|more than|times|than|percent|per cent|record|world'?s|every|no other|half|double|twice|triple)\b|%|\b[0-9]+x\b/i;
+const RECORD_NE = /(सबैभन्दा|मात्र|मात्रै|गुणा|भन्दा|प्रतिशत|विश्वकै|संसारकै|एक्लो|आधा|दोब्बर|तेब्बर|%)/;
+
+/** Openers that tell instead of surprise: "Discover how...", "Learn why...", "Meet the...". */
+const TELL_OPENERS =
+  /^\s*(discover|learn|find out|explore|meet|watch|imagine|ever wondered|have you ever|did you know|here'?s|here is|this is|let me|let'?s|today|in this video|welcome|hello|hi|namaste|so,|जान्नुहोस्|हेर्नुहोस्|आउनुहोस्|कल्पना गर्नुहोस्|के तपाईंलाई थाहा|के तपाईलाई थाहा|आज|नमस्ते|नमस्कार|यो भिडियोमा)/i;
+
+/**
+ * True when a hook says the surprise at once: a number, a record or a comparison in its FIRST 4 words,
+ * and it does not open with "Discover / Learn / Meet / Did you know...".
+ */
+export function hookSaysSurpriseFirst(text: string): boolean {
+  const clean = text.normalize("NFC").trim();
+  if (!clean || TELL_OPENERS.test(clean)) return false;
+  const first4 = clean.split(/\s+/).slice(0, 4).join(" ");
+  return hasNumber(first4) || RECORD_EN.test(first4) || RECORD_NE.test(first4);
+}
+
+/** The words a viewer hears (any script), for the length check. */
+export function spokenWordCount(lines: string[]): number {
+  return lines.reduce((n, l) => n + l.normalize("NFC").split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length, 0);
+}
+
+/**
+ * True when the last line ends with a short question people can answer in about 3 words
+ * ("Which one would you visit?", "तपाईं कुन रोज्नुहुन्छ?"): its last sentence ends with "?" and has at most 12 words.
+ */
+export function endsWithShortQuestion(lastLine: string): boolean {
+  const line = lastLine.normalize("NFC").trim();
+  if (!/[?？]\s*["”']?$/.test(line)) return false;
+  const sentences = line.split(/(?<=[.!।?？])\s+/).filter(Boolean);
+  const question = sentences.at(-1) ?? line;
+  return question.split(/\s+/).filter(Boolean).length <= 12;
+}
+
+/**
+ * True for a date-history topic: the only number is a year ("first climbed in 1953", "founded in 1768")
+ * and there is no record or comparison. These got the fewest views.
+ */
+export function isDateHistoryTopic(text: string): boolean {
+  const t = text.normalize("NFC");
+  const nums = numbersOf(t).map((n) => n.replace(/[,.]/g, ""));
+  const years = nums.filter((n) => /^(1[0-9]{3}|20[0-9]{2})$/.test(n));
+  const historyWords = /\b(first (climbed|ascent|summit|reached|built|opened|discovered)|founded|was born|anniversary|history of|in the year|since)\b|(पहिलो पटक|स्थापना|जन्म|इतिहास|सालमा)/i;
+  const hasRecord = RECORD_EN.test(t.replace(/\b(1[0-9]{3}|20[0-9]{2})\b/g, "")) || RECORD_NE.test(t);
+  if (years.length && years.length === nums.length && !hasRecord) return true;
+  return historyWords.test(t) && !hasRecord && nums.every((n) => years.includes(n));
+}
+
+/** What the fix list still finds wrong in a short's narration (empty = fine). */
+export function retentionProblems(opts: { lines: string[]; language: Language }): string[] {
+  const out: string[] = [];
+  if (!hookSaysSurpriseFirst(opts.lines[0] ?? "")) out.push("the hook does not say the surprise first");
+  const words = spokenWordCount(opts.lines);
+  if (words > RETENTION_MAX_WORDS[opts.language]) out.push(`too long (${words} words, max ${RETENTION_MAX_WORDS[opts.language]})`);
+  if (!endsWithShortQuestion(opts.lines.at(-1) ?? "")) out.push("the last line is not a short question");
+  return out;
+}
+
+/** Most hashtags on a short now. */
+export const RETENTION_HASHTAGS = 3;
+
+/**
+ * At most 3 hashtags: one about the subject, one for Nepal, the brand ("#rhino #nepal #NamasteFacts").
+ * Works on the V3 list (subject, subject, nepal, shorts, brand) and on any older, longer list.
+ */
+export function limitHashtags(tags: string[], opts: { language: Language; brand: string[]; max?: number }): string[] {
+  const max = opts.max ?? RETENTION_HASHTAGS;
+  const clean = [...new Set(tags.map(tagOf).filter(Boolean))];
+  const lower = (t: string) => t.toLowerCase();
+  const brandSet = new Set(opts.brand.map((b) => lower(tagOf(b))));
+  const isNepal = (t: string) => ["nepal", "नेपाल"].includes(lower(t));
+  const generic = new Set(["shorts", "facts", "didyouknow", "viral", "fyp", "trending", "foryou", "foryoupage", "explore", "reels", "nepali", "learnsomethingnew", "nepalifacts", "रोचकतथ्य"]);
+  const subject = clean.find((t) => !brandSet.has(lower(t)) && !isNepal(t) && !generic.has(lower(t)));
+  const nepal = clean.find(isNepal) ?? (opts.language === "ne" ? "नेपाल" : "nepal");
+  const brand = clean.find((t) => brandSet.has(lower(t))) ?? tagOf(opts.brand[0] ?? "");
+  const out: string[] = [];
+  for (const t of [subject, nepal, brand]) if (t && !out.some((o) => lower(o) === lower(t))) out.push(t);
+  for (const t of clean) {
+    if (out.length >= max) break;
+    if (!out.some((o) => lower(o) === lower(t)) && !generic.has(lower(t))) out.push(t);
+  }
+  return out.slice(0, max);
+}
+
+/** True when a description line only repeats the title (V3 descriptions started with the hook = the title). */
+function repeatsTitle(line: string, title: string): boolean {
+  const tw = [...new Set(wordsOf(title).filter((w) => !STOP.has(w)))];
+  if (!tw.length) return false;
+  const lw = new Set(wordsOf(line));
+  return tw.filter((w) => lw.has(w)).length / tw.length >= 0.7;
+}
+
+/**
+ * The fix-list caption: 2 lines (the title = the hook, then ONE key fact) + the question + at most 3 hashtags.
+ * The one licence credit line stays when a picture needs it (owner's rule, 2026-12-08).
+ */
+export function captionTextShort(v: { title: string | null; description: string | null; hashtags: string[] }, language: Language, brand: string[]): string {
+  const title = stripLabels(v.title ?? "");
+  const lines = shortDescription(v.description)
+    .split("\n")
+    .filter((l) => l && !repeatsTitle(l, title));
+  const question = lines.find((l) => /[?？]\s*$/.test(l)) ?? "";
+  const fact = lines.find((l) => l !== question) ?? "";
+  const credit = requiredCredits(v.description);
+  const tags = limitHashtags(v.hashtags, { language, brand })
+    .map((h) => `#${h}`)
+    .join(" ");
+  return [[title, fact].filter(Boolean).join("\n"), question, credit, tags].filter(Boolean).join("\n\n");
 }

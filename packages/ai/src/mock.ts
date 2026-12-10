@@ -127,6 +127,7 @@ export function mockScript(input: { language: Language; title: string; research:
     emphasis: [],
     cards: [],
     followText: isNe ? "भाग २ का लागि फलो गर्नुहोस्" : "Follow for Part 2",
+    popText: "",
     commentQuestion: isNe ? "के तपाईंलाई यो थाहा थियो?" : "Did you know this?",
     // Practice news graphics (only for news / politics videos), so the layout can be checked without a key.
     newsCards: input.politics

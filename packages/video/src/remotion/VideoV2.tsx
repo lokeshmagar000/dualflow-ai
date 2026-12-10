@@ -65,6 +65,12 @@ export function VideoV2(props: V2Props) {
   const lastPunch = punchFrames.filter((f) => f <= frame).at(-1);
   const punch = lastPunch == null ? 0 : interpolate(frame - lastPunch, [0, 3, 14], [0, 1, 0], { ...clamp, easing: Easing.out(Easing.quad) });
 
+  // FIX LIST (2026-12-10): the 4-second beat. A clear zoom-in at about 4 s that eases back over a second,
+  // so the picture visibly changes right where half the viewers used to leave (0:04-0:06).
+  const beatFrame = props.beat ? ms(props.beat.atMs) : null;
+  const beatZoom =
+    beatFrame == null ? 0 : interpolate(frame - beatFrame, [0, 5, 32], [0, 1, 0.25], { ...clamp, easing: Easing.out(Easing.cubic) }) * (frame >= beatFrame ? 1 : 0);
+
   // Hook shake on the first frames (not in the cinematic look: no artificial shaking).
   const shake = !cine && frame < 8 ? Math.sin(frame * 2.3) * (8 - frame) * 1.6 : 0;
 
@@ -77,7 +83,7 @@ export function VideoV2(props: V2Props) {
 
   return (
     <AbsoluteFill style={{ backgroundColor: "black" }}>
-      <AbsoluteFill style={{ transform: `scale(${1 + (cine ? 0.025 : 0.07) * punch}) translate(${shake}px, ${shake * 0.6}px)` }}>
+      <AbsoluteFill style={{ transform: `scale(${1 + (cine ? 0.025 : 0.07) * punch + 0.1 * beatZoom}) translate(${shake}px, ${shake * 0.6}px)` }}>
         {props.shots.map((shot, i) => {
           const from = i === 0 ? 0 : Math.max(0, ms(shot.startMs) - Math.round(inFrames(i) / 2));
           const to = i === props.shots.length - 1 ? durationInFrames : ms(props.shots[i + 1]!.startMs) + inFrames(i + 1);
@@ -136,6 +142,11 @@ export function VideoV2(props: V2Props) {
           <ChapterTitle chapter={c} language={props.language} />
         </Sequence>
       ))}
+      {props.beat?.text ? (
+        <Sequence from={ms(props.beat.atMs)} durationInFrames={ms(1700)}>
+          <BeatPop text={props.beat.text} language={props.language} />
+        </Sequence>
+      ) : null}
       {cine ? <CineCaptions props={props} emphasis={emphasis} /> : <Captions props={props} emphasis={emphasis} />}
       {props.follow ? (
         <Sequence from={ms(props.follow.atMs)} durationInFrames={ms(2600)}>
@@ -505,6 +516,40 @@ function SourceRow({ props }: { props: V2Props }) {
           {props.source}
         </span>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * FIX LIST (2026-12-10): the text that pops at 4 s. Caption style (yellow, thick black outline, no box),
+ * slams in with a little overshoot, floats, then shrinks away. Sits where the number cards go.
+ */
+function BeatPop({ text, language }: { text: string; language: "ne" | "en" }) {
+  const frame = useCurrentFrame();
+  const { fps, durationInFrames } = useVideoConfig();
+  const layout = useLayout();
+  const inn = spring({ frame, fps, config: { damping: 10, mass: 0.5, stiffness: 190 } });
+  const out = interpolate(frame, [durationInFrames - 7, durationInFrames], [1, 0], clamp);
+  const size = (language === "ne" ? 118 : 124) * layout.cardScale * (text.length > 16 ? 0.78 : 1);
+  return (
+    <div style={{ position: "absolute", top: layout.cardTop, left: 40, right: 40, display: "flex", justifyContent: "center", opacity: out }}>
+      <div
+        style={{
+          fontFamily: WORD_POP_FONT[language],
+          fontSize: size,
+          fontWeight: 900,
+          lineHeight: 1.05,
+          textAlign: "center",
+          textTransform: language === "en" ? "uppercase" : undefined,
+          color: "#FFE14D",
+          WebkitTextStroke: `${Math.round(size * 0.075)}px #000`,
+          paintOrder: "stroke fill",
+          textShadow: `0 ${Math.round(size * 0.05)}px 0 rgba(0,0,0,0.9), 0 0 ${Math.round(size * 0.25)}px rgba(0,0,0,0.45)`,
+          transform: `translateY(${Math.sin(frame / 10) * 5 - (1 - out) * 24}px) scale(${(0.4 + 0.6 * inn) * (1 - 0.15 * (1 - out))}) rotate(${(1 - inn) * -6}deg)`,
+        }}
+      >
+        {text}
+      </div>
     </div>
   );
 }

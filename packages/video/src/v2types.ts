@@ -132,6 +132,12 @@ export type V2Props = {
   chapters?: V2Chapter[];
   /** CINEMATIC documentary look (null = Style V2 look). Always send it (see V2Cinema). */
   cinema?: V2Cinema | null;
+  /**
+   * FIX LIST (2026-12-10): the "4-second beat". Viewers dropped most at 0:04-0:06, so at about 4 s the camera
+   * zooms in and (when there is one) a short text pops big on screen. null = no beat (the old video).
+   * Always send it (Remotion fills a missing prop from Root.tsx's example).
+   */
+  beat?: { atMs: number; text: string } | null;
 };
 
 /** Lower case, no punctuation: used to match key words. */

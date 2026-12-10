@@ -11,7 +11,7 @@
  */
 import { prisma, Prisma } from "@dualflow/db";
 import { findHashtags, researchTopic, writeScript, type Research, type TopicSource } from "@dualflow/ai";
-import { subjectCheckRule, subjectRulesOn, namedQueries, wantClipNext, clipShare, contentRules, hookIsStrong, namesSubject, subjectWords, GROWTH_CATEGORY, growthSeries, seriesFollowText, seriesLabel, seriesPlaylist, seriesTitle, previousEpisodeLine } from "@dualflow/shared";
+import { limitHashtags, retentionRulesOn, subjectCheckRule, subjectRulesOn, namedQueries, wantClipNext, clipShare, contentRules, hookIsStrong, namesSubject, subjectWords, GROWTH_CATEGORY, growthSeries, seriesFollowText, seriesLabel, seriesPlaylist, seriesTitle, previousEpisodeLine } from "@dualflow/shared";
 import { BRAND_COLORS, brandFor, politicsSeries, POLITICS_CATEGORY, sourceLine, JOB_NAMES, videoStyle, type JobName, type Language, type PipelineJobData } from "@dualflow/shared";
 import { AIQuotaError, nextQuotaReset } from "@dualflow/ai";
 import {
@@ -177,7 +177,10 @@ const script: Step = async (data) => {
 
   // Trending hashtags for this language (Google search through Gemini, 1 more free request).
   // If today's free limit is nearly used up, skip the search: the script's own hashtags are used.
-  const searchAllowed = await assertGeminiQuota(story.workspaceId, 1).then(() => true, () => false);
+  // FIX LIST (2026-12-10): a V3 short keeps only 3 hashtags (subject, #nepal, brand), so the trending search is
+  // skipped (it saves 1 free Gemini request); the script's own subject tags are enough.
+  const fixShort = contentRules() === "v3" && retentionRulesOn() && story.format === "SHORT" && story.topic.category !== POLITICS_CATEGORY;
+  const searchAllowed = fixShort ? false : await assertGeminiQuota(story.workspaceId, 1).then(() => true, () => false);
   const tags = await findHashtags({
     language: variant.language as Language,
     format: story.format,
@@ -192,6 +195,7 @@ const script: Step = async (data) => {
         : undefined,
   });
   await recordCosts(story.workspaceId, story.id, tags.costs);
+  if (fixShort) tags.hashtags = limitHashtags(tags.hashtags, { language: variant.language as Language, brand: brandFor(variant.language as Language).hashtags });
 
   // Growth series ("Nepal Fact #12"): same title style, a "Follow for #13" pill, playlist line.
   const ep = seriesEpisodeOf(story.topic, variant.language as Language);
@@ -234,6 +238,7 @@ const script: Step = async (data) => {
           emphasis: script.emphasis,
           cards: script.cards,
           followText: script.followText,
+          popText: script.popText,
           previousEpisode,
           newsCards: script.newsCards,
           people: script.people,
@@ -657,6 +662,8 @@ const render: Step = async (data) => {
         news: await prepareNews(story, language, variant.style as Partial<V2Text> | null, job.dir, job.url),
         ...(long ? fullVideoExtras(story.research, variant.style as Partial<V2Text> | null, variant.scenes, language, durationMs) : {}),
         cinema: cine ? { grade: gradeFor((story.research as { grade?: string } | null)?.grade, `${baseFocus} ${story.topic.title}`) } : null,
+        // FIX LIST (2026-12-10): zoom + text pop at 4 s on V3 shorts (RETENTION_RULES=off = no beat).
+        beat: v3Render && retentionRulesOn(),
       });
       fullProps = props;
       if (cine) {

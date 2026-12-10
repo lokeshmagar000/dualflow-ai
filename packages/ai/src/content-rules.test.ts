@@ -169,6 +169,7 @@ function script(over: Partial<Script> = {}): Script {
     emphasis: [],
     cards: [{ order: 1, kind: "number", big: "100 → 752", small: "rhinos" }],
     followText: "",
+    popText: "",
     commentQuestion: "",
     newsCards: [],
     people: [],

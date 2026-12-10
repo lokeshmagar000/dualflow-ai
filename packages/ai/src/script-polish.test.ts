@@ -91,6 +91,7 @@ function script(lines: string[], cards = 3): Script {
     emphasis: [],
     cards: Array.from({ length: cards }, (_, i) => ({ order: i + 1, kind: "number", big: `${i + 5}`, small: "x" })),
     followText: "",
+    popText: "",
     commentQuestion: "",
     newsCards: [],
     people: [],
