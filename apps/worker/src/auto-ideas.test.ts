@@ -20,7 +20,8 @@ test("backup runs add a video only when the main run was skipped", async () => {
   assert.equal(roomForRun({ ...base, today: 1, slot: 1 }), 0); // 3 AM backup when 2 AM worked
   assert.equal(roomForRun({ ...base, today: 1, slot: 2 }), 1); // 4 AM run
   assert.equal(roomForRun({ ...base, today: 2, slot: 2 }), 0); // 5 AM backup when 4 AM worked
-  assert.equal(roomForRun({ ...base, today: 0, slot: 2 }), 1); // both skipped: still one per run
+  assert.equal(roomForRun({ ...base, today: 0, slot: 2 }), 2); // both skipped: this run makes both
+  assert.equal(roomForRun({ ...base, perDay: 1, today: 0, slot: 2 }), 1); // never past the daily limit
   assert.equal(roomForRun({ ...base, today: 2 }), 0); // "Run now" without slot
   assert.equal(roomForRun({ ...base, today: 1, force: true }), 1); // Generate now with room left
   assert.equal(roomForRun({ ...base, today: 2, force: true }), 0); // Generate now never goes past 2 a day
