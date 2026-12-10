@@ -703,3 +703,43 @@ export function captionTextShort(v: { title: string | null; description: string 
     .join(" ");
   return [[title, fact].filter(Boolean).join("\n"), question, credit, tags].filter(Boolean).join("\n\n");
 }
+
+/* ---------------------------------------------------------------- 8. title and description apart (2026-12-10) */
+/*
+ * YouTube, TikTok and Facebook have a separate Title box and Description box, but the caption file
+ * put both in one place (line 1 = title). The two functions below give each box its own text.
+ * They use the same rules as captionText (no labels, no sources, the one required credit line,
+ * max 3 hashtags on a short), so title + description together say exactly what the caption says.
+ */
+
+/** The title alone, one line, no labels: for the Title box. */
+export function titleText(v: { title: string | null }): string {
+  return stripLabels(v.title ?? "").replace(/\s*\n+\s*/g, " ").trim();
+}
+
+/**
+ * Everything that goes in the Description box: the short description (on a short: one key fact +
+ * the question), the ONE credit line only when a licence requires it, then the hashtags.
+ * It never starts with the title.
+ */
+export function descriptionText(
+  v: { title: string | null; description: string | null; hashtags: string[] },
+  opts: { language?: Language; format?: "SHORT" | "LONG"; env?: Record<string, string | undefined> } = {},
+): string {
+  const title = titleText(v);
+  const credit = requiredCredits(v.description);
+  if (opts.language && opts.format === "SHORT" && retentionRulesOn(opts.env)) {
+    // Same pick as captionTextShort: one fact line that is not the title again, then the question.
+    const lines = shortDescription(v.description)
+      .split("\n")
+      .filter((l) => l && !repeatsTitle(l, title));
+    const question = lines.find((l) => /[?？]\s*$/.test(l)) ?? "";
+    const fact = lines.find((l) => l !== question) ?? "";
+    const tags = limitHashtags(v.hashtags, { language: opts.language, brand: brandFor(opts.language, opts.env).hashtags })
+      .map((h) => `#${h}`)
+      .join(" ");
+    return [fact, question, credit, tags].filter(Boolean).join("\n\n");
+  }
+  const tags = v.hashtags.map((h) => `#${tagOf(h)}`).filter((h) => h.length > 1).join(" ");
+  return [shortDescription(v.description), credit, tags].filter(Boolean).join("\n\n");
+}

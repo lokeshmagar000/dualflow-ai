@@ -15,7 +15,7 @@ import type { FastifyInstance } from "fastify";
 import archiver from "archiver";
 import { prisma, type Prisma } from "@dualflow/db";
 import { contentTypeFor, downloadUrlFor, fileExists, fileSize, readFile, readStream, storageDriver, storageLabel, storageProblem } from "@dualflow/storage";
-import { captionText, contentRules, requiredCredits, shortDescription, facebookCheck, GROWTH_CATEGORY, growthSeries, pinnedComment, postAtFor, seriesLabel, seriesPlaylist, slotOfDay, type Language } from "@dualflow/shared";
+import { captionText, contentRules, descriptionText, titleText, requiredCredits, shortDescription, facebookCheck, GROWTH_CATEGORY, growthSeries, pinnedComment, postAtFor, seriesLabel, seriesPlaylist, slotOfDay, type Language } from "@dualflow/shared";
 import { POLITICS_CATEGORY, politicsSeries, sourceName, THUMBNAIL_SIZE_NAMES, thumbnailKeyFor, type ThumbnailSizeName } from "@dualflow/shared";
 import { getDefaultWorkspace } from "../workspace";
 
@@ -77,8 +77,10 @@ export function clipsOf(value: unknown): Clip[] {
 /**
  * CONTENT RULES V3: the text files put next to each video in the zip, with NO labels inside
  * (people pasted the old file whole, so captions started with "TITLE:"):
- *   <video>-caption.txt         paste it whole in TikTok, Facebook and Instagram. For YouTube, line 1 is the
- *                               title and the rest is the description (with the hashtags at the end).
+ *   <video>-title.txt           the title only (one line): paste it in the Title box (YouTube, TikTok, Facebook)
+ *   <video>-description.txt     the description only (short text + question, required credit, hashtags):
+ *                               paste it in the Description box. It never repeats the title.
+ *   <video>-caption.txt         title + description in one: for Instagram and other one-box captions
  *   <video>-pinned-comment.txt  the comment to post and pin (only when there is one)
  */
 export function uploadFiles(v: {
@@ -90,7 +92,12 @@ export function uploadFiles(v: {
   language?: Language;
   format?: "SHORT" | "LONG";
 }): { suffix: string; text: string }[] {
-  const files = [{ suffix: "-caption.txt", text: `${captionText(v, { language: v.language, format: v.format })}\n` }];
+  const opts = { language: v.language, format: v.format };
+  const files = [
+    { suffix: "-title.txt", text: `${titleText(v)}\n` },
+    { suffix: "-description.txt", text: `${descriptionText(v, opts)}\n` },
+    { suffix: "-caption.txt", text: `${captionText(v, opts)}\n` },
+  ];
   if (v.comment?.trim()) files.push({ suffix: "-pinned-comment.txt", text: `${v.comment.trim()}\n` });
   return files;
 }

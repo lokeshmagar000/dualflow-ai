@@ -10,7 +10,7 @@ import { setUploaded, uploadAll, uploadVideo } from "./actions";
 import { TikTokUploadButton } from "@/components/TikTokUploadButton";
 import { MyPictures } from "@/components/MyPictures";
 import { ShortsPinnedComment } from "@/components/GrowthControls";
-import { captionText, LONG_LINK_PLACEHOLDER, pinnedComment, requiredCredits, shortDescription } from "@dualflow/shared";
+import { captionText, descriptionText, LONG_LINK_PLACEHOLDER, pinnedComment, shortDescription } from "@dualflow/shared";
 
 /**
  * Ready to upload: every finished video, Nepali and English side by side.
@@ -103,7 +103,7 @@ export default async function ReadyPage({ searchParams }: { searchParams: Promis
       </nav>
       {videoCount > 0 && (
         <p className="-mt-2 mb-4 text-xs text-fg3">
-          The zip has a Nepali and an English folder: each video with its thumbnails, subtitles and a text file with the title, description and hashtags. A big zip takes a few minutes.
+          The zip has a Nepali and an English folder: each video with its thumbnails, subtitles, a title file (Title box) and a description file (Description box, with the hashtags). The caption file has both together, for Instagram. A big zip takes a few minutes.
           Want only one topic? Press <b>Download this topic</b> on its card.
         </p>
       )}
@@ -188,12 +188,11 @@ export default async function ReadyPage({ searchParams }: { searchParams: Promis
 
 function VideoCard({ v, canUpload, tiktok, wide = false }: { v: ReadyVariant; canUpload: boolean; tiktok: boolean; wide?: boolean }) {
   const tags = (v.hashtags ?? []).map((h) => `#${h.replace(/^#/, "")}`);
-  const hashtags = tags.join(" ");
   // Short description without photo credits / sources (they stay saved, but are not pasted).
   const description = shortDescription(v.description);
-  // Kept only when a picture's licence requires a credit (Wikimedia CC BY).
-  const credit = requiredCredits(v.description);
-  const fullText = [description, credit, hashtags].filter(Boolean).join("\n\n");
+  // The whole Description box (YouTube, TikTok, Facebook): description + required credit + hashtags,
+  // never the title (the title has its own Copy button above). Same rules as the caption.
+  const fullText = descriptionText({ title: v.title, description: v.description, hashtags: v.hashtags ?? [] }, { language: v.language, format: wide ? "LONG" : "SHORT" });
   // The whole caption for TikTok, Facebook and Instagram: title, description, hashtags. No labels.
   // Fix list (2026-12-10): a short's caption = 2 lines + question + max 3 hashtags.
   const caption = captionText({ title: v.title, description: v.description, hashtags: v.hashtags ?? [] }, { language: v.language, format: wide ? "LONG" : "SHORT" });
@@ -260,8 +259,8 @@ function VideoCard({ v, canUpload, tiktok, wide = false }: { v: ReadyVariant; ca
           {v.facebook && <FacebookCheckBox check={v.facebook} />}
           {fullText && (
             <div className="flex items-center justify-between gap-2 rounded-md bg-subtle px-3 py-2">
-              <span className="text-xs text-fg3">Description + hashtags in one go</span>
-              <CopyButton text={fullText} label="Copy both" />
+              <span className="text-xs text-fg3">Description box (YouTube, TikTok, Facebook): text + hashtags, no title</span>
+              <CopyButton text={fullText} label="Copy description" />
             </div>
           )}
           {v.pinnedComment && (
