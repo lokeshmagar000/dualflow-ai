@@ -11,6 +11,17 @@ It changes **V3 shorts only** (not news videos, not the weekly 4-5 minute full v
 | 4 | **Caption**: title + one fact line, the question, max 3 hashtags (`#subject #nepal #NamasteFacts`). Old videos also get 3 tags in Copy caption / zip. Full videos keep the old caption. | `captionTextShort`, `limitHashtags` |
 | 5 | **Topics**: more Nepal vs World (45% share) and record facts. Date-history topics ("first climbed in 1953") are rejected. | `RETENTION_WINNERS`, `isDateHistoryTopic`, `RETENTION_SERIES_SHARE` (topic.ts, growth-topic.ts) |
 
+## Owner's Sherpa sample (added 2026-12-10, before merge)
+
+- **Hero / legend stories**: a new topic idea beside map and animal facts. ONE real person from Nepal, told through ONE
+  verified record (Who > What makes them a legend > Payoff line > question). Every claim about the person needs a source;
+  counts that no source gives ("40+ climbs") are not allowed. The "who" scene looks for a REAL photo of the person (newsPhoto).
+- **Everyday-life hook**: "He has stood on top of the world more times than most people have flown in a plane." passes
+  the hook check (comparison in the first 10 words, at most 18 words).
+- **Picture cut at 4 s**: the shot changes exactly at 4.0 s, together with the zoom + text pop (`cutAtBeat`).
+- **Payoff text**: a second big text pops when the payoff line starts ("Carried by Sherpas"; `payoffText`, `planPayoffPop`).
+  With the hook text at 0 s and the pop at 4 s, that makes 3 on-screen texts like the sample.
+
 The script retry is still ONE extra AI call at most (all problems go in one note), so the free Gemini limit is safe.
 V3 shorts now skip the trending-hashtag search (only 3 tags are kept), which saves 1 Gemini request per video.
 

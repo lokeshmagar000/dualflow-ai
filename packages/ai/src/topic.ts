@@ -24,6 +24,7 @@ import {
   retentionRulesOn,
   RETENTION_LOSERS,
   RETENTION_WINNERS,
+  HERO_STORY_IDEA,
   WINNING_EXAMPLES,
 } from "@dualflow/shared";
 
@@ -86,7 +87,10 @@ What our viewers REALLY watch (our own numbers, December 2026):
 So:
 - Pick a "Nepal vs World" comparison or a RECORD fact: Nepal's deepest / highest / only / most, "X% of the world's ...",
   "3 times deeper than ...", "fits inside ... 5 times". ONE big, checkable number or comparison that can be said in the first second.
-  The "hook" field says that surprise in its first 4 words ("9% of Earth's birds live here.", "3x deeper than the Grand Canyon.").
+  The "hook" field says that surprise in its first 4 words ("9% of Earth's birds live here.", "3x deeper than the Grand Canyon."),
+  or compares it with everyday life in its first 10 words ("He has stood on top of the world more times than most people have flown in a plane.").
+- NEW, try it sometimes: ${HERO_STORY_IDEA}. The angle is the record, not a life story. Only records that reliable sources
+  state, and say them as they are true TODAY (a record someone later broke is "in 2019 he became the youngest ...").
   Never start the hook with "Discover", "Learn", "Meet" or "Did you know".
 - ONE fact with ONE payoff: the whole video is 25-30 seconds, so the topic must not need a long story.
 - NO date-history topics (when something was first climbed, founded, built or signed): a year is not a surprise.

@@ -138,6 +138,8 @@ export type V2Props = {
    * Always send it (Remotion fills a missing prop from Root.tsx's example).
    */
   beat?: { atMs: number; text: string } | null;
+  /** FIX LIST (owner's Sherpa sample): a short text that pops when the payoff line starts ("Carried by Sherpas"). null = none. */
+  payoffPop?: { atMs: number; text: string } | null;
 };
 
 /** Lower case, no punctuation: used to match key words. */

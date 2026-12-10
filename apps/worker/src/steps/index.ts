@@ -32,6 +32,7 @@ import {
   prepareIntro,
   prepareV2,
   splitLongShots,
+  cutAtBeat,
   renderThumbnail,
   pickThumbnailStyle,
   renderVideo,
@@ -239,6 +240,7 @@ const script: Step = async (data) => {
           cards: script.cards,
           followText: script.followText,
           popText: script.popText,
+          payoffText: script.payoffText,
           previousEpisode,
           newsCards: script.newsCards,
           people: script.people,
@@ -412,7 +414,10 @@ const render: Step = async (data) => {
     const v2 = long || (videoStyle() === "v2" && format === "SHORT");
     // CINEMATIC documentary look on top of Style V2 (VIDEO_LOOK=v2 turns it off).
     const cine = v2 && cinemaOn();
-    const shots = long ? splitLongShots(lineShots, 6500, 3500) : v2 ? splitLongShots(lineShots) : lineShots.map((s) => ({ ...s, extra: false }));
+    const split = long ? splitLongShots(lineShots, 6500, 3500) : v2 ? splitLongShots(lineShots) : lineShots.map((s) => ({ ...s, extra: false }));
+    // FIX LIST (2026-12-10): on V3 shorts the picture changes exactly at 4 s (with the zoom + text pop).
+    const beatCut = v2 && !long && contentRules() === "v3" && retentionRulesOn() && story.topic.category !== POLITICS_CATEGORY;
+    const shots = beatCut ? cutAtBeat(split) : split;
     const broll = ((story.research as { broll?: { query: string; mustShow?: string }[] } | null)?.broll ?? []).filter((b) => b?.query);
     let nextBroll = 0;
     // No repeats: pictures used by other videos in the last 30 days are skipped (NO_REPEAT_DAYS).

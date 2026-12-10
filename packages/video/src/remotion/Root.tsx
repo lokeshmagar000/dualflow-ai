@@ -78,6 +78,7 @@ const sampleV2: V2Props = {
   cinema: null,
   // Fix list (2026-12-10): no 4-second beat unless the worker sends one.
   beat: null,
+  payoffPop: null,
 };
 
 export function Root() {

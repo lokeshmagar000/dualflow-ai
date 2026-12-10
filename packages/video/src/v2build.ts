@@ -32,6 +32,8 @@ export type V2Text = {
   followText: string;
   /** FIX LIST (2026-12-10): 1-3 words that pop on screen at second 4 (the "why" key word). */
   popText?: string;
+  /** FIX LIST (owner's Sherpa sample): 2-4 words that pop when the payoff line starts. */
+  payoffText?: string;
   /** News / politics videos: the news graphics the script asked for (pictures not downloaded yet). */
   newsCards?: {
     order: number;
@@ -259,6 +261,10 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
     sfx.push({ atMs: beat.atMs - 120, src: job.url("whoosh.wav"), volume: cine ? 0.2 : 0.3 });
     if (beat.text) sfx.push({ atMs: beat.atMs, src: job.url("pop.wav"), volume: cine ? 0.24 : 0.32 });
   }
+  // Owner's Sherpa sample: the payoff gets its own big text ("Carried by Sherpas"), unless a card is on screen then.
+  const payoffPop = beat ? planPayoffPop({ payoffText: t.payoffText, payoff, cards }) : null;
+
+
 
   // FULL VIDEO: chapter titles. Number cards and news graphics wait until the title has gone.
   const chapters = (input.chapters ?? [])
@@ -300,7 +306,25 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
     chapters,
     cinema,
     beat,
+    payoffPop,
   };
+}
+
+/**
+ * FIX LIST (owner's Sherpa sample, 2026-12-10): the text that pops when the payoff line starts
+ * (at most 4 words; none before 6 s, so it never sits on the 4-second pop; none while a number card shows).
+ */
+export function planPayoffPop(opts: {
+  payoffText?: string;
+  payoff?: { startMs: number; endMs: number } | null;
+  cards: { startMs: number; endMs: number }[];
+}): { atMs: number; text: string } | null {
+  const text = (opts.payoffText ?? "").normalize("NFC").trim().split(/\s+/).filter(Boolean).slice(0, 4).join(" ");
+  const p = opts.payoff;
+  if (!text || !p || p.startMs < 6000) return null;
+  const atMs = p.startMs + 100;
+  if (opts.cards.some((c) => c.startMs < atMs + 1700 && c.endMs > atMs)) return null;
+  return { atMs, text };
 }
 
 /** How long a chapter title stays on screen (VideoV2.tsx ChapterTitle). */
@@ -443,6 +467,33 @@ export function nameSpokenAt(name: string, words: VideoWord[], line: { startMs: 
     if (said && parts.some((p) => said.startsWith(p) || (said.length > 2 && p.startsWith(said)))) return w.startMs;
   }
   return null;
+}
+
+/**
+ * FIX LIST (2026-12-10): the picture CHANGES at the 4-second beat (owner: "cut at 4s to the next shot").
+ *   - a cut already within ±450 ms of 4 s is moved to exactly 4 s;
+ *   - otherwise the shot that covers 4 s is cut there; the new piece is `extra: true` (another view of the line).
+ * Both sides keep at least 900 ms, so no flash frames.
+ */
+export function cutAtBeat<T extends { startMs: number; endMs: number; extra: boolean }>(shots: T[], atMs = BEAT_MS): T[] {
+  const out = shots.map((s) => ({ ...s }));
+  const MIN = 900;
+  const near = out.findIndex((s, i) => i > 0 && Math.abs(s.startMs - atMs) <= 450);
+  if (near > 0) {
+    const prev = out[near - 1]!;
+    const cur = out[near]!;
+    if (atMs - prev.startMs >= MIN && cur.endMs - atMs >= MIN) {
+      prev.endMs = atMs;
+      cur.startMs = atMs;
+    }
+    return out;
+  }
+  const i = out.findIndex((s) => s.startMs < atMs && s.endMs > atMs);
+  if (i < 0) return out;
+  const s = out[i]!;
+  if (atMs - s.startMs < MIN || s.endMs - atMs < MIN) return out;
+  out.splice(i, 1, { ...s, endMs: atMs }, { ...s, startMs: atMs, extra: true });
+  return out;
 }
 
 /**

@@ -288,6 +288,15 @@ ONE fact, ONE payoff: the whole video tells one surprising fact and why it is tr
   ("Which one would you visit?", "Guess how many?", "Have you seen one?"). No "comment below", no "like and follow", no goodbye.
 - No "open_loop" scene: the video is too short for it. NEVER write "But that's not even the strangest part", "but that's not all" or "but wait".
 - At most 3 numbers in the whole short. Plain words a 12-year-old knows.
+HERO / LEGEND STORY (a real person from Nepal, e.g. a Sherpa climber): the same 25-30 s, as Who > What makes them a legend > Payoff.
+- Hook: the record, or the record compared with everyday life ("He has stood on top of the world more times than most people
+  have flown in a plane."). Scene 2 (purpose "point"): who they are, in one line. 1-2 scenes: what makes them a legend
+  (the record, a rescue, a first). "payoff": one strong line that lifts the whole people ("Everest is not conquered by boots.
+  It is carried by Sherpas."). Last scene: the short question ("Who is your Himalayan hero?").
+- Every claim about the person MUST come from a reliable source with its sourceUrl (official records, major news, Wikipedia
+  with sources). Never round up or invent counts ("40+ climbs"); if a record was broken later, say "in 2019 he became ...".
+- The "who" scene sets "newsPhoto" to the person's full name + what they are (e.g. "Mingma David Sherpa mountaineer"), so a REAL
+  photo of them is found. Other scenes show the mountains, ridges, rope teams and camps of the story.
 ${PICTURE_RULES}
 ${SUBJECT_PICTURES}
 `;

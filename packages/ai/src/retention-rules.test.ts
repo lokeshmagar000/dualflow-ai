@@ -127,3 +127,26 @@ test("series: Nepal vs World gets the biggest share now", () => {
   const recent = ["nepal-vs-world", "nepal-vs-world", "nepal-fact", "nepal-vs-world", "himalaya-files"];
   assert.equal(nextSeriesByShare({ enabled, recent, shares: RETENTION_SERIES_SHARE }), "nepal-fact");
 });
+
+test("owner's Sherpa sample: an everyday-life comparison hook passes; a slow bio opener does not", () => {
+  assert.equal(hookSaysSurpriseFirst("He has stood on top of the world more times than most people have flown in a plane."), true);
+  assert.equal(hookSaysSurpriseFirst("This is Mingma David Sherpa, a guide from Nepal."), false);
+  assert.equal(hookSaysSurpriseFirst("Meet Mingma David Sherpa, the man who climbs more than anyone."), false);
+  const sample = [
+    "He has stood on top of the world more times than most people have flown in a plane.",
+    "This is Mingma David Sherpa, a mountain guide from Nepal.",
+    "In January 2021, he was one of ten Nepali climbers who first stood on K2 in winter.",
+    "Everest is not conquered by boots. It is carried by Sherpas.",
+    "Who is your Himalayan hero?",
+  ];
+  assert.deepEqual(retentionProblems({ lines: sample, language: "en" }), []);
+  assert.equal(topicProblem({ title: "Mingma David Sherpa, the Sherpa who guides where maps end", hook: "He has stood on top of the world more times than most people have flown in a plane.", notes: "" }), "");
+});
+
+test("the Sherpa sample caption: TITLE: never leaks, 3 tags, question kept", () => {
+  const c = captionText(
+    { title: "TITLE: The Sherpa Who Guides Where Maps End", description: "He made the first winter K2 summit in 2021.\nWho is your Himalayan hero?", hashtags: ["sherpa", "nepal", "himalaya", "shorts", "NamasteFacts"] },
+    { language: "en", format: "SHORT", env: {} },
+  );
+  assert.equal(c, "The Sherpa Who Guides Where Maps End\nHe made the first winter K2 summit in 2021.\n\nWho is your Himalayan hero?\n\n#sherpa #nepal #NamasteFacts");
+});

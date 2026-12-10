@@ -562,6 +562,13 @@ export const RETENTION_WINNERS = [
   "Nepal fits inside Chile about 5 times (967 views in 4 hours)",
 ];
 
+/**
+ * A NEW topic type to try (owner's sample, 2026-12-10): a Nepal hero / legend story. ONE real person from Nepal,
+ * told through ONE verified record. Not measured yet, so it is offered as an idea, not as a winner.
+ */
+export const HERO_STORY_IDEA =
+  'Nepal hero / legend: ONE real person from Nepal told through ONE verified record (e.g. "Mingma David Sherpa: one of the 10 Nepali climbers who made the first winter summit of K2, January 2021")';
+
 /** Updated losers: date-history topics joined space and weather. */
 export const RETENTION_LOSERS = [
   "Everest was first climbed in 1953 (a date from history: 6 views)",
@@ -584,15 +591,24 @@ const RECORD_NE = /(सबैभन्दा|मात्र|मात्रै|
 const TELL_OPENERS =
   /^\s*(discover|learn|find out|explore|meet|watch|imagine|ever wondered|have you ever|did you know|here'?s|here is|this is|let me|let'?s|today|in this video|welcome|hello|hi|namaste|so,|जान्नुहोस्|हेर्नुहोस्|आउनुहोस्|कल्पना गर्नुहोस्|के तपाईंलाई थाहा|के तपाईलाई थाहा|आज|नमस्ते|नमस्कार|यो भिडियोमा)/i;
 
+/** An everyday-life comparison: "more times than you have flown in a plane", "taller than 3 Eiffel Towers". */
+const EVERYDAY_EN = /\b(more|less|fewer|longer|higher|taller|faster|bigger|older|deeper|heavier)\b[^.?!]{0,30}\bthan\b|\b(times|as (big|tall|high|long|old|heavy) as)\b/i;
+const EVERYDAY_NE = /(भन्दा\s*(बढी|धेरै|ठूलो|अग्लो|लामो|पुरानो|गहिरो)|गुणा|जत्तिकै)/;
+
 /**
- * True when a hook says the surprise at once: a number, a record or a comparison in its FIRST 4 words,
- * and it does not open with "Discover / Learn / Meet / Did you know...".
+ * True when a hook says the surprise at once, and does not open with "Discover / Learn / Meet / Did you know...":
+ *   - a number, a record or a comparison in its FIRST 4 words ("9% of Earth's birds live here."), or
+ *   - (2026-12-10, owner's Sherpa sample) an everyday-life comparison in its first 10 words, in a hook of
+ *     at most 18 words: "He has stood on top of the world more times than most people have flown in a plane."
  */
 export function hookSaysSurpriseFirst(text: string): boolean {
   const clean = text.normalize("NFC").trim();
   if (!clean || TELL_OPENERS.test(clean)) return false;
-  const first4 = clean.split(/\s+/).slice(0, 4).join(" ");
-  return hasNumber(first4) || RECORD_EN.test(first4) || RECORD_NE.test(first4);
+  const words = clean.split(/\s+/);
+  const first4 = words.slice(0, 4).join(" ");
+  if (hasNumber(first4) || RECORD_EN.test(first4) || RECORD_NE.test(first4)) return true;
+  const first10 = words.slice(0, 10).join(" ");
+  return words.length <= 18 && (EVERYDAY_EN.test(first10) || EVERYDAY_NE.test(first10));
 }
 
 /** The words a viewer hears (any script), for the length check. */

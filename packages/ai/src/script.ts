@@ -97,6 +97,10 @@ export const ScriptSchema = z.object({
     .default([])
     .describe("0-3 animated cards for striking numbers, years, dates or times that the narration says (at most one per scene)"),
   followText: z.string().default("").describe("Short follow message, target language, e.g. 'Follow for Part 2'"),
+  payoffText: z
+    .string()
+    .default("")
+    .describe("SHORTS: 2-4 words, target language, that pop big when the 'payoff' scene starts (e.g. 'Carried by Sherpas'). Empty for full videos"),
   popText: z
     .string()
     .default("")
@@ -211,6 +215,8 @@ ${pivotAndEndingRules(seed)}
  */
 const RETENTION_SCRIPT_RULES = `- Scene 1 is the hook: one sentence under 8 words, spoken in the FIRST 2 SECONDS, that SAYS THE SURPRISE in its
   first 4 words: "9% of Earth's birds live here." / "3x deeper than the Grand Canyon." / "100 rhinos left. Now 752."
+  Or compare the surprise with everyday life in the first 10 words (at most 18 words): "He has stood on top of the world
+  more times than most people have flown in a plane."
   NEVER start with "Discover", "Learn", "Meet", "Explore", "Here's", "Did you know", "Namaste", a greeting or the topic name.
 - hookOptions: write 3 DIFFERENT versions of that hook sentence (all true, all from the facts, all surprise-first). Scene 1's text is your best one.
 - ONE fact, ONE payoff: Hook > Why > Payoff > Question. Scene 2 says WHY or HOW at once, with a new detail (viewers decide at
@@ -225,6 +231,13 @@ const RETENTION_SCRIPT_RULES = `- Scene 1 is the hook: one sentence under 8 word
   3 why    "Every step up is a new home for different birds."
   4 payoff "And one of them, the spiny babbler, lives nowhere else on Earth."
   5 ask    "Have you ever seen one?"
+- A HERO / LEGEND story (a real person) follows the owner's Sherpa sample: Who > What makes them a legend > Payoff line > question:
+  1 hook   (the record compared with everyday life)
+  2 who    "This is Mingma David Sherpa, a mountain guide from Nepal."
+  3 legend the record / rescue / first, ONLY as the facts state it (never "40+" or other counts the facts do not give)
+  4 payoff "Everest is not conquered by boots. It is carried by Sherpas."
+  5 ask    "Who is your Himalayan hero?"
+- payoffText: 2-4 words that pop big when the "payoff" scene starts (e.g. "Carried by Sherpas"), target language.
 - At most 3 numbers in the WHOLE short. Plain words a 12-year-old knows (explain science with an everyday picture, not a term).
 - No filler ("interestingly", "let's find out"). Each fact only once. Energetic, curious, spoken style.`;
 
@@ -708,7 +721,10 @@ export async function writeScript(input: ScriptInput): Promise<{ script: Script;
   // News graphics only for news / politics videos, and only the ones we can trust.
   result.script.newsCards = input.politics && !isMockAI() ? trustedNewsCards(result.script.newsCards, input.research, input.headlines, limitsFor(input.format).newsCards) : input.politics ? result.script.newsCards : [];
   if (input.format !== "LONG") result.script.chapterTitles = [];
-  else result.script.popText = "";
+  else {
+    result.script.popText = "";
+    result.script.payoffText = "";
+  }
   // Fix list: the pinned comment asks the same question as the last line (one question, more comments).
   if (isV3(input) && retentionRulesOn() && !isMockAI()) {
     const last = [...result.script.scenes].sort((a, b) => a.order - b.order).at(-1)?.text ?? "";

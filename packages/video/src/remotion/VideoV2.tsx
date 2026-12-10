@@ -147,6 +147,11 @@ export function VideoV2(props: V2Props) {
           <BeatPop text={props.beat.text} language={props.language} />
         </Sequence>
       ) : null}
+      {props.payoffPop?.text ? (
+        <Sequence from={ms(props.payoffPop.atMs)} durationInFrames={ms(2000)}>
+          <BeatPop text={props.payoffPop.text} language={props.language} />
+        </Sequence>
+      ) : null}
       {cine ? <CineCaptions props={props} emphasis={emphasis} /> : <Captions props={props} emphasis={emphasis} />}
       {props.follow ? (
         <Sequence from={ms(props.follow.atMs)} durationInFrames={ms(2600)}>
