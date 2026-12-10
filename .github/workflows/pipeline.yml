@@ -98,8 +98,9 @@ permissions:
 jobs:
   run:
     runs-on: ubuntu-latest
-    # A full 4-5 minute video (2 languages + 6 shorts) renders for 1-2 hours; normal runs stay short.
-    timeout-minutes: ${{ (inputs.full_video || github.event.schedule == '5 16 * * 4') && 300 || 55 }}
+    # A full 4-5 minute video (2 languages + 6 shorts) renders for 1-2 hours. A normal run makes
+    # one story (~35 min), or two when a night run catches up a skipped one (~60-70 min).
+    timeout-minutes: ${{ (inputs.full_video || github.event.schedule == '5 16 * * 4') && 300 || 95 }}
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       # AI for writing (topics, research, scripts, picture checks). The dashboard's Settings page
@@ -170,7 +171,7 @@ jobs:
       READY_KEEP_DAYS: ${{ vars.READY_KEEP_DAYS || '30' }}
       # A full video renders one language at a time (two big renders at once ran out of memory).
       WORKER_CONCURRENCY: ${{ (inputs.full_video || github.event.schedule == '5 16 * * 4') && '1' || '2' }}
-      WORKER_MAX_MINUTES: ${{ (inputs.full_video || github.event.schedule == '5 16 * * 4') && '270' || '40' }}
+      WORKER_MAX_MINUTES: ${{ (inputs.full_video || github.event.schedule == '5 16 * * 4') && '270' || '80' }}
       # A full video's render job runs long: never take it for a crashed job (see packages/queue).
       QUEUE_LOCK_MINUTES: ${{ (inputs.full_video || github.event.schedule == '5 16 * * 4') && '280' || '20' }}
       # Uploads to social channels (see docs/social-setup.md). Off until PUBLISH_ENABLED=true.

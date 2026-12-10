@@ -21,8 +21,9 @@
  * for an extra video.
  *
  * Scheduled runs pass AUTO_SLOT: "1" for the 1:05 AM run, "2" for the 1:35 AM run and the
- * 2:05 / 2:35 AM backups. A run only adds a story while today has fewer than its slot
- * number, so a backup run adds one only when an earlier run did not.
+ * 2:05 / 2:35 AM backups. A run fills today up to its slot number: a backup run adds a story
+ * only when an earlier run did not, and when BOTH were skipped, the slot-2 run adds both
+ * (AUTO_STORIES_PER_RUN only limits runs without a slot).
  *
  * Nepal Politics series (Ideas page): when it is on, the day's LAST video(s) are politics
  * videos (politics.perDay, default 1 of the 2). "Generate politics video now" passes
@@ -70,8 +71,15 @@ export function startOfLocalDay(timeZone: string, now = new Date()): Date {
 export function roomForRun(opts: { force: boolean; perDay: number; perRun: number; today: number; slot?: number }): number {
   // Generate now: one story, but never past the day's limit.
   if (opts.force) return opts.today < Math.max(opts.perDay, 0) ? 1 : 0;
-  const cap = opts.slot && opts.slot > 0 ? Math.min(opts.perDay, opts.slot) : opts.perDay;
-  return Math.max(0, Math.min(opts.perRun, cap - opts.today));
+  if (opts.slot && opts.slot > 0) {
+    // Night run: make EVERY video still missing up to this slot, in this one run.
+    // Why: GitHub often skips the 1:05 AM run, and the backup timer only starts a new run when
+    // someone opens /healthz. On 2026-12-10 one backup run made video 1 at 2:35 AM, nothing
+    // pinged again before 6 AM, and video 2 was never made. Now that run makes both.
+    // The day's limit (perDay) still holds: this never makes a 3rd video.
+    return Math.max(0, Math.min(opts.perDay, opts.slot) - opts.today);
+  }
+  return Math.max(0, Math.min(opts.perRun, opts.perDay - opts.today));
 }
 
 async function main() {
