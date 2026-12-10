@@ -159,3 +159,18 @@ test("qualityCheck: with the title, V3 also checks worn-out lines, the ending, n
   // Nepali: no hard-word check (17 checks).
   assert.equal(qualityCheck({ ...base, language: "ne", spokenLines: ["एक सय गैँडा।"], v3 }).total, 17);
 });
+
+test("Nepali number words are read too, so the Nepali video's numbers get checked (2026-12-10)", async () => {
+  const { nepaliSpokenNumbers } = await import("./cinema");
+  assert.deepEqual(nepaliSpokenNumbers("एक सय एक्कासी प्रजातिका स्तनधारी जीवहरू पाइन्छन्।"), ["181"]);
+  assert.deepEqual(nepaliSpokenNumbers("एक सयभन्दा बढी स्तनधारी"), ["100"]);
+  assert.deepEqual(nepaliSpokenNumbers("सन् दुई हजार पच्चीसमा"), ["2025"]);
+  assert.deepEqual(nepaliSpokenNumbers("सन् उन्नाइस सय बयसट्ठी, डिसेम्बर सोह्र तारिखमा"), ["1962", "16"]);
+  assert.deepEqual(nepaliSpokenNumbers("आठ हजार आठ सय उनन्चास मिटर अग्लो"), ["8849"]);
+  assert.deepEqual(nepaliSpokenNumbers("तीन लाख मानिस"), ["300000"]);
+  assert.deepEqual(nepaliSpokenNumbers("हजारौं वर्ष पुरानो"), []); // "thousands of years" is not one number
+  assert.deepEqual(nepaliSpokenNumbers("नेपाल सुन्दर छ।"), ["6"]); // "छ" (is) = 6, but numbers up to 12 are ignored by the check
+  // The check: the Nepali line says 181, the facts say 208 -> flagged; a matching fact -> fine.
+  assert.deepEqual(unsupportedNumbers(["एक सय एक्कासी प्रजातिका स्तनधारी"], ["Nepal has 208 mammal species."]), ["181"]);
+  assert.deepEqual(unsupportedNumbers(["एक सय एक्कासी प्रजातिका स्तनधारी"], ["Nepal is home to 181 mammal species."]), []);
+});

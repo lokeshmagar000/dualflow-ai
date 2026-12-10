@@ -226,16 +226,92 @@ export function spokenNumbers(text: string): string[] {
 }
 
 /**
+ * Nepali number words (1-99 are all different words in Nepali, so they are listed one by one).
+ * Spelling variants we see in AI scripts are listed too; ँ/ं and ई/इ are treated the same.
+ */
+const NE_UNITS: Record<string, number> = {};
+[
+  "एक", "दुई", "तीन", "चार", "पाँच", "छ", "सात", "आठ", "नौ", "दश|दस",
+  "एघार", "बाह्र", "तेह्र", "चौध", "पन्ध्र", "सोह्र", "सत्र", "अठार", "उन्नाइस|उन्नीस", "बीस",
+  "एक्काइस", "बाइस", "तेइस", "चौबीस", "पच्चीस", "छब्बीस", "सत्ताइस", "अठ्ठाइस|अट्ठाइस", "उनन्तीस", "तीस",
+  "एकतीस", "बत्तीस", "तेत्तीस", "चौंतीस", "पैंतीस", "छत्तीस", "सैंतीस", "अठतीस|अड्तीस", "उनन्चालीस", "चालीस",
+  "एकचालीस", "बयालीस", "त्रिचालीस", "चवालीस", "पैंतालीस", "छयालीस", "सतचालीस", "अठचालीस", "उनन्पचास|उनन्चास", "पचास",
+  "एकाउन्न", "बाउन्न", "त्रिपन्न", "चवन्न", "पचपन्न", "छपन्न", "सन्ताउन्न", "अन्ठाउन्न", "उनन्साठी", "साठी|साठ",
+  "एकसट्ठी", "बयसट्ठी|बैसट्ठी", "त्रिसट्ठी", "चौसट्ठी", "पैंसट्ठी", "छयसट्ठी", "सतसट्ठी", "अठसट्ठी", "उनन्सत्तरी", "सत्तरी",
+  "एकहत्तर", "बहत्तर", "त्रिहत्तर", "चौहत्तर", "पचहत्तर", "छयहत्तर", "सतहत्तर", "अठहत्तर", "उनासी|उन्नासी", "असी|अस्सी",
+  "एकासी|एक्कासी", "बयासी", "त्रियासी", "चौरासी", "पचासी", "छयासी", "सतासी", "अठासी", "उनान्नब्बे|उनानब्बे", "नब्बे",
+  "एकानब्बे", "बयानब्बे", "त्रियानब्बे", "चौरानब्बे", "पन्चानब्बे|पञ्चानब्बे", "छयानब्बे", "सन्तानब्बे", "अन्ठानब्बे", "उनान्सय",
+].forEach((words, i) => {
+  for (const w of words.split("|")) NE_UNITS[neNorm(w)] = i + 1;
+});
+const NE_SCALES: Record<string, number> = { सय: 100, हजार: 1000, लाख: 100_000, करोड: 10_000_000 };
+/**
+ * Endings a number word can carry: "सयभन्दा" (more than a hundred), "बीसवटा", "पच्चीसमा".
+ * Not "ौं": "सयौं" / "हजारौं" mean "hundreds / thousands of", not one number.
+ */
+const NE_ENDINGS = ["", "भन्दा", "वटा", "ओटा", "जना", "को", "मा", "ले"];
+
+function neNorm(w: string): string {
+  return w.normalize("NFC").replace(/ँ/g, "ं").replace(/ई/g, "इ");
+}
+
+/** The number a Nepali word stands for ("एक्कासी" -> 81, "सयभन्दा" -> 100 scale), or null. */
+type NeWord = { unit?: number; scale?: number; ended: boolean };
+function neWord(token: string): NeWord | null {
+  const t = neNorm(token);
+  for (const end of NE_ENDINGS) {
+    if (end && !t.endsWith(end)) continue;
+    const stem = end ? t.slice(0, -end.length) : t;
+    if (stem in NE_UNITS) return { unit: NE_UNITS[stem], ended: end !== "" };
+    if (stem in NE_SCALES) return { scale: NE_SCALES[stem], ended: end !== "" };
+  }
+  return null;
+}
+
+/**
+ * Nepali number words -> digits, for the check only. The Nepali script writes every number as words
+ * (the voice reads digits badly), so without this the Nepali video's numbers were never checked.
+ * "एक सय एक्कासी" -> 181, "दुई हजार पच्चीस" -> 2025, "उन्नाइस सय बयसट्ठी" -> 1962, "एक सयभन्दा बढी" -> 100.
+ */
+export function nepaliSpokenNumbers(text: string): string[] {
+  const out: string[] = [];
+  const tokens = text.split(/[\s,.।!?;:"'()\-–—]+/u).filter(Boolean);
+  let i = 0;
+  while (i < tokens.length) {
+    const run: NeWord[] = [];
+    let w: NeWord | null;
+    while (i < tokens.length && (w = neWord(tokens[i]!))) {
+      run.push(w);
+      i++;
+      if (w.ended) break; // a word with an ending ("सयभन्दा") closes the number
+    }
+    if (!run.length) {
+      i++;
+      continue;
+    }
+    let total = 0;
+    let part = 0;
+    for (const x of run) {
+      if (x.unit !== undefined) part += x.unit;
+      else if (x.scale === 100) part = (part || 1) * 100;
+      else (total += (part || 1) * x.scale!), (part = 0);
+    }
+    out.push(String(total + part));
+  }
+  return out;
+}
+
+/**
  * Numbers the narration says that NO researched fact contains (a sign of an invented number).
  * Small counts (0-12, "one", "two"...) are ignored: they are usually words, not statistics.
  * `facts` = the research claims (English). `cards` = big texts on the animated cards.
  */
 export function unsupportedNumbers(spoken: string[], facts: string[], cards: string[] = []): string[] {
   const known = new Set<string>();
-  for (const f of facts) for (const n of [...numbersIn(f), ...spokenNumbers(f)]) known.add(n);
+  for (const f of facts) for (const n of [...numbersIn(f), ...spokenNumbers(f), ...nepaliSpokenNumbers(f)]) known.add(n);
   const bad = new Set<string>();
   for (const text of [...spoken, ...cards]) {
-    for (const n of [...numbersIn(text), ...spokenNumbers(text)]) {
+    for (const n of [...numbersIn(text), ...spokenNumbers(text), ...nepaliSpokenNumbers(text)]) {
       if (Number(n) <= 12) continue;
       // "8849" also matches "8,849" and "8849.86"; "300" matches "300-400".
       const ok = known.has(n) || [...known].some((k) => k.startsWith(n) || n.startsWith(k + "."));

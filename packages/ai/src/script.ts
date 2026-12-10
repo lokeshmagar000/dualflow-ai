@@ -160,11 +160,14 @@ const STYLE: Record<Language, string> = {
 - Do NOT translate from English word by word. Think in Nepali.
 - Short sentences (under 12 words). Simple words most Nepali viewers know.
 - Write ALL numbers as Nepali words, because the voice reads digits badly: "३ सय" -> "तीन सय", "2025" -> "दुई हजार पच्चीस".
+- Use the EXACT number from the facts, the same in the title, hook, description and narration. Never round it or change it
+  ("एक सयभन्दा बढी" when the fact says 181 is wrong: say "एक सय एक्कासी" everywhere, and "१८१" in the title and thumbnail).
 - English brand or technical words are fine if Nepalis really use them (मोबाइल, इन्टरनेट); write them in Devanagari.
 - Use proper Unicode Devanagari with correct punctuation (।).`,
   en: `Write in clear, friendly spoken English for a global audience.
 - Short sentences (under 12 words). No jargon without a quick explanation.
-- Write numbers as they should be spoken ("three hundred", "twenty twenty-five").`,
+- Write numbers as they should be spoken ("three hundred", "twenty twenty-five").
+- Use the EXACT number from the facts, the same in the title, hook, description and narration. Never round it or change it.`,
 };
 
 /** Most words in one scene, so one picture never has to cover a long speech. */
