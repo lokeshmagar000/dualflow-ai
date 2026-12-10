@@ -17,6 +17,9 @@ import {
   MOON_FESTIVALS,
   nextGrowthSeries,
   nextSeriesByShare,
+  retentionRulesOn,
+  RETENTION_SERIES_SHARE,
+  SERIES_SHARE,
   upcomingEvents,
   type GrowthSeries,
 } from "@dualflow/shared";
@@ -81,6 +84,8 @@ export async function nextSeriesEpisode(workspaceId: string, settings: GrowthSet
       recent: recent.map((r) => r.series!).filter(Boolean),
       calendarId: calendar?.id ?? null,
       calendarDue: soon.length > 0 && (!lastCalendar || now.getTime() - lastCalendar.getTime() > 4 * 86_400_000),
+      // Fix list (2026-12-10): Nepal vs World wins, so it gets the biggest share (RETENTION_RULES=off = V3 shares).
+      shares: retentionRulesOn() ? RETENTION_SERIES_SHARE : SERIES_SHARE,
     });
   } else {
     id = nextGrowthSeries({ enabled: settings.series, lastUsed, eventSoon: soon.length > 0, now });

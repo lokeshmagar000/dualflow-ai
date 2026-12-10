@@ -81,8 +81,16 @@ export function clipsOf(value: unknown): Clip[] {
  *                               title and the rest is the description (with the hashtags at the end).
  *   <video>-pinned-comment.txt  the comment to post and pin (only when there is one)
  */
-export function uploadFiles(v: { title: string | null; description: string | null; hashtags: string[]; comment?: string | null }): { suffix: string; text: string }[] {
-  const files = [{ suffix: "-caption.txt", text: `${captionText(v)}\n` }];
+export function uploadFiles(v: {
+  title: string | null;
+  description: string | null;
+  hashtags: string[];
+  comment?: string | null;
+  /** Fix list (2026-12-10): a short's caption = 2 lines + question + max 3 hashtags (RETENTION_RULES=off = old caption). */
+  language?: Language;
+  format?: "SHORT" | "LONG";
+}): { suffix: string; text: string }[] {
+  const files = [{ suffix: "-caption.txt", text: `${captionText(v, { language: v.language, format: v.format })}\n` }];
   if (v.comment?.trim()) files.push({ suffix: "-pinned-comment.txt", text: `${v.comment.trim()}\n` });
   return files;
 }
@@ -266,7 +274,7 @@ export async function readyRoutes(app: FastifyInstance) {
           }
           const comment = growthFor({ language: v.language as Language, format: v.story.format, createdAt: v.story.createdAt, topic: v.story.topic, style: v.style, slot: 0 }).pinnedComment;
           if (contentRules() === "v3") {
-            for (const f of uploadFiles({ ...v, comment })) zip.append(f.text, { name: `${folder}/${videoName.replace(/\.mp4$/, "")}${f.suffix}` });
+            for (const f of uploadFiles({ ...v, comment, language: v.language as Language, format: v.story.format })) zip.append(f.text, { name: `${folder}/${videoName.replace(/\.mp4$/, "")}${f.suffix}` });
           } else {
             zip.append(uploadText({ ...v, comment }), { name: `${folder}/${videoName.replace(/\.mp4$/, "")}-text.txt` });
           }

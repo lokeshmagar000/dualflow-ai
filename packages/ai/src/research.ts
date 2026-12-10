@@ -11,7 +11,7 @@ import { claudeCost, type CostLine } from "./cost";
 import { isMockAI, mockResearch } from "./mock";
 import { withGeminiBackup } from "./provider";
 import { askGemini, askGeminiJson } from "./gemini";
-import { contentRules, NEUTRAL_RULES, pivotAndEndingRules, subjectRulesOn, videoStyle } from "@dualflow/shared";
+import { contentRules, NEUTRAL_RULES, pivotAndEndingRules, retentionRulesOn, subjectRulesOn, videoStyle } from "@dualflow/shared";
 import type { TopicSource } from "./politics";
 
 export const ResearchSchema = z.object({
@@ -81,7 +81,7 @@ export const ResearchSchema = z.object({
           ),
       }),
     )
-    .describe("Ordered scenes, one spoken idea each. Shorts: 7-9 scenes. Full videos (4-5 minutes): 45-60 scenes."),
+    .describe("Ordered scenes, one spoken idea each. Shorts: 5-9 scenes (as the plan rules say). Full videos (4-5 minutes): 45-60 scenes."),
   chapters: z
     .array(
       z.object({
@@ -236,6 +236,20 @@ const V2_PLAN_RULES = `How to build the visual plan (the pictures must match the
   "That's why it's the only flag on Earth that breaks the rule."). NO "like and follow", no goodbye.
 ${PICTURE_RULES}`;
 
+/** V3 (and the fix list): the pictures follow the subject the whole time. */
+const SUBJECT_PICTURES = `PICTURES FOLLOW THE SUBJECT (most important, our viewers left when the pictures showed other things):
+- "subject" = the one filmable thing the video is about. The subject is on screen in almost every scene.
+  A rhino video shows rhinos: a herd in Chitwan grass, a rhino walking, a mother and calf, a mud bath, the horn close up,
+  rangers on patrol, Chitwan from above. Each scene takes the shot of the subject that fits what it says.
+- A side word in a sentence never gets its own picture: "bigger than a football field" or "as heavy as a car" in a rhino
+  video still shows a rhino. Only a real comparison video (Nepal vs Chile) shows both sides, because both ARE the subject.
+- Every fact gets a PROOF picture ("proves"): "only 100 were left" -> one lone rhino; "poachers killed them for their horns" ->
+  a rhino horn close up or rangers on patrol; "now there are 752" -> a big herd. Put the subject's name in every visualQuery.
+- "heroShot": the single most striking real picture of the subject. It plays under the hook on frame 1 and is the thumbnail.
+- "broll": 6-10 pictures of THE SUBJECT ITSELF in other moments (other angles, actions, places, its young, people with it),
+  never "things around the topic". Example for rhinos: "rhino calf mother", "rhino mud bath", "rhinos grazing grassland",
+  "rhino close up eye", "chitwan national park aerial", "elephant safari rhino".`;
+
 /**
  * CONTENT RULES V3 (views report, 2026-12-04): the winners (rhino 100 -> 752, Nepal fits inside Chile)
  * said the big number in the FIRST second and showed the real subject the whole time.
@@ -253,18 +267,38 @@ const V3_PLAN_RULES = (seed: string) => `How to build the visual plan (the pictu
 - The last scene (purpose "loop_back") leads straight back into the hook, so the video loops. NO "like and follow", no goodbye.
 ${pivotAndEndingRules(seed)}
 ${PICTURE_RULES}
-PICTURES FOLLOW THE SUBJECT (most important, our viewers left when the pictures showed other things):
-- "subject" = the one filmable thing the video is about. The subject is on screen in almost every scene.
-  A rhino video shows rhinos: a herd in Chitwan grass, a rhino walking, a mother and calf, a mud bath, the horn close up,
-  rangers on patrol, Chitwan from above. Each scene takes the shot of the subject that fits what it says.
-- A side word in a sentence never gets its own picture: "bigger than a football field" or "as heavy as a car" in a rhino
-  video still shows a rhino. Only a real comparison video (Nepal vs Chile) shows both sides, because both ARE the subject.
-- Every fact gets a PROOF picture ("proves"): "only 100 were left" -> one lone rhino; "poachers killed them for their horns" ->
-  a rhino horn close up or rangers on patrol; "now there are 752" -> a big herd. Put the subject's name in every visualQuery.
-- "heroShot": the single most striking real picture of the subject. It plays under the hook on frame 1 and is the thumbnail.
-- "broll": 6-10 pictures of THE SUBJECT ITSELF in other moments (other angles, actions, places, its young, people with it),
-  never "things around the topic". Example for rhinos: "rhino calf mother", "rhino mud bath", "rhinos grazing grassland",
-  "rhino close up eye", "chitwan national park aerial", "elephant safari rhino".
+${SUBJECT_PICTURES}
+`;
+
+/**
+ * FIX LIST (owner's analytics, 2026-12-10): ONE fact, ONE payoff, 25-30 seconds (was 38-40).
+ * Hook (the surprise, in the first 2 seconds) > Why > Payoff > a question people answer in about 3 words.
+ * The biggest drop was at 0:04-0:06, so scene 2 must already give something new. RETENTION_RULES=off = V3 shape.
+ */
+const RETENTION_PLAN_RULES = `How to build the visual plan (the pictures must match the story). Shorts: 5-7 scenes, 25-30 seconds in total.
+ONE fact, ONE payoff: the whole video tells one surprising fact and why it is true. No second story, no side facts.
+- Each scene is ONE spoken idea: one short sentence, about 3-5 seconds of speech.
+- Scene 1 (purpose "hook"): ONE sentence under 8 words that SAYS THE SURPRISE at once, in its first 4 words:
+  "9% of Earth's birds live here." / "3x deeper than the Grand Canyon." / "100 rhinos left. Now 752."
+  NEVER start with "Discover", "Learn", "Meet", "Explore", "Here's", "Did you know", a greeting or the topic name.
+- Scene 2 (purpose "point"): WHY or HOW, fast, with a new detail (viewers decide at second 4: no slow set-up, no repeat of the hook).
+- 1-2 more scenes (purpose "point" or "example"): the rest of the why, one idea each.
+- The second-to-last scene (purpose "payoff"): the payoff of THIS fact, the "wow" that answers the why.
+- The last scene (purpose "loop_back"): ONE short question for the comments that people can answer in about 3 words
+  ("Which one would you visit?", "Guess how many?", "Have you seen one?"). No "comment below", no "like and follow", no goodbye.
+- No "open_loop" scene: the video is too short for it. NEVER write "But that's not even the strangest part", "but that's not all" or "but wait".
+- At most 3 numbers in the whole short. Plain words a 12-year-old knows.
+HERO / LEGEND STORY (a real person from Nepal, e.g. a Sherpa climber): the same 25-30 s, as Who > What makes them a legend > Payoff.
+- Hook: the record, or the record compared with everyday life ("He has stood on top of the world more times than most people
+  have flown in a plane."). Scene 2 (purpose "point"): who they are, in one line. 1-2 scenes: what makes them a legend
+  (the record, a rescue, a first). "payoff": one strong line that lifts the whole people ("Everest is not conquered by boots.
+  It is carried by Sherpas."). Last scene: the short question ("Who is your Himalayan hero?").
+- Every claim about the person MUST come from a reliable source with its sourceUrl (official records, major news, Wikipedia
+  with sources). Never round up or invent counts ("40+ climbs"); if a record was broken later, say "in 2019 he became ...".
+- The "who" scene sets "newsPhoto" to the person's full name + what they are (e.g. "Mingma David Sherpa mountaineer"), so a REAL
+  photo of them is found. Other scenes show the mountains, ridges, rope teams and camps of the story.
+${PICTURE_RULES}
+${SUBJECT_PICTURES}
 `;
 
 /**
@@ -364,18 +398,24 @@ function notesPrompt(input: ResearchInput) {
   return `Research this video topic: "${input.title}".${input.notes ? `\nCreator notes: ${input.notes}` : ""}${news}${politics}${long}
 Write research notes: key facts (each with its source URL), useful numbers, and anything specific to Nepal or Nepali viewers.`;
 }
+/** Fix list (2026-12-10): 25-30 s shorts (Style V2 + V3 rules, not news). */
+function retentionShort(input: ResearchInput): boolean {
+  return input.format === "SHORT" && videoStyle() === "v2" && contentRules() === "v3" && !input.politics && retentionRulesOn();
+}
 function planPrompt(input: ResearchInput, notes: string) {
   const long = input.format === "LONG";
   const shape = long
     ? LONG_PLAN_RULES
     : videoStyle() === "v2"
       ? contentRules() === "v3" && !input.politics
-        ? V3_PLAN_RULES(input.title)
+        ? retentionRulesOn()
+          ? RETENTION_PLAN_RULES
+          : V3_PLAN_RULES(input.title)
         : V2_PLAN_RULES
       : CLASSIC_PLAN_RULES;
   const news = input.politics ? `\n${long ? LONG_NEWS_RULES : NEWS_STORY_RULES(input.politics.seriesName)}` : "";
   const subjectRules = subjectRulesOn() ? SUBJECT_PICTURE_RULES : "";
-  return `Topic: "${input.title}". Video format: ${input.format === "SHORT" ? (videoStyle() === "v2" ? "vertical short, 30-45 seconds" : "vertical short, about 60 seconds") : "FULL VIDEO, 4-5 minutes, wide 16:9 for YouTube"}.
+  return `Topic: "${input.title}". Video format: ${input.format === "SHORT" ? (videoStyle() === "v2" ? (retentionShort(input) ? "vertical short, 25-30 seconds" : "vertical short, 30-45 seconds") : "vertical short, about 60 seconds") : "FULL VIDEO, 4-5 minutes, wide 16:9 for YouTube"}.
 Using ONLY these research notes, produce the facts list${long ? " (12-20 facts for a full video)" : ""}, the visual plan${long ? " and the chapters" : ""}.
 
 ${shape}${subjectRules}${input.politics ? `${news}\n${NEUTRAL_RULES}\n- Every fact MUST have its sourceUrl. Drop any fact without one.\n- Pictures: no photos of politicians (stock sites do not have them); show places, buildings, flags, maps, documents, ballot boxes, people voting.\n` : ""}

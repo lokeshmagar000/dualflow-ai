@@ -30,6 +30,10 @@ export type V2Text = {
   /** Older scripts saved one number card here. */
   numberCard?: { order: number; big: string; small: string };
   followText: string;
+  /** FIX LIST (2026-12-10): 1-3 words that pop on screen at second 4 (the "why" key word). */
+  popText?: string;
+  /** FIX LIST (owner's Sherpa sample): 2-4 words that pop when the payoff line starts. */
+  payoffText?: string;
   /** News / politics videos: the news graphics the script asked for (pictures not downloaded yet). */
   newsCards?: {
     order: number;
@@ -141,7 +145,35 @@ export type V2Input = {
   follow?: { atMs: number; text: string } | null;
   /** CINEMATIC documentary look: the video's colour grade (null / left out = Style V2 look). */
   cinema?: { grade: Grade } | null;
+  /** FIX LIST (2026-12-10): add the 4-second beat (zoom + text pop). Left out / false = no beat. */
+  beat?: boolean;
 };
+
+/** When the 4-second beat happens (ms). */
+export const BEAT_MS = 4000;
+
+/**
+ * FIX LIST (2026-12-10): plan the "4-second beat" (zoom + text pop), because half the viewers left at 0:04-0:06.
+ *   - at 4.0 s (a video under 7 s gets none);
+ *   - the text = the script's popText, else a key word spoken between 3.2 s and 6.5 s, else none (zoom only);
+ *   - a number card that already pops between 3.3 s and 5.3 s IS the text pop, so no second text on top of it.
+ */
+export function planBeat(opts: {
+  durationMs: number;
+  popText?: string;
+  words: VideoWord[];
+  emphasis: string[];
+  cards: { startMs: number }[];
+}): { atMs: number; text: string } | null {
+  if (opts.durationMs < 7000) return null;
+  const atMs = BEAT_MS;
+  if (opts.cards.some((c) => c.startMs >= 3300 && c.startMs <= 5300)) return { atMs, text: "" };
+  const own = (opts.popText ?? "").normalize("NFC").trim().split(/\s+/).filter(Boolean).slice(0, 3).join(" ");
+  if (own) return { atMs, text: own };
+  const key = new Set(opts.emphasis.map(plain));
+  const word = opts.words.find((w) => w.startMs >= 3200 && w.startMs <= 6500 && key.has(plain(w.text)));
+  return { atMs, text: word ? word.text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu, "") : "" };
+}
 
 const DEFAULT_FOLLOW = { en: "Follow for Part 2", ne: "भाग २ का लागि फलो गर्नुहोस्" };
 
@@ -223,6 +255,17 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
     }
   }
 
+  // FIX LIST: the 4-second beat (zoom + text pop) with a whoosh and a pop sound.
+  const beat = input.beat && !input.wide && !isNews ? planBeat({ durationMs: input.durationMs, popText: t.popText, words, emphasis, cards }) : null;
+  if (beat) {
+    sfx.push({ atMs: beat.atMs - 120, src: job.url("whoosh.wav"), volume: cine ? 0.2 : 0.3 });
+    if (beat.text) sfx.push({ atMs: beat.atMs, src: job.url("pop.wav"), volume: cine ? 0.24 : 0.32 });
+  }
+  // Owner's Sherpa sample: the payoff gets its own big text ("Carried by Sherpas"), unless a card is on screen then.
+  const payoffPop = beat ? planPayoffPop({ payoffText: t.payoffText, payoff, cards }) : null;
+
+
+
   // FULL VIDEO: chapter titles. Number cards and news graphics wait until the title has gone.
   const chapters = (input.chapters ?? [])
     .map((c) => ({ title: c.title.trim(), startMs: lines.find((l) => l.order === c.order)?.startMs ?? -1 }))
@@ -262,7 +305,26 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
     wide: Boolean(input.wide),
     chapters,
     cinema,
+    beat,
+    payoffPop,
   };
+}
+
+/**
+ * FIX LIST (owner's Sherpa sample, 2026-12-10): the text that pops when the payoff line starts
+ * (at most 4 words; none before 6 s, so it never sits on the 4-second pop; none while a number card shows).
+ */
+export function planPayoffPop(opts: {
+  payoffText?: string;
+  payoff?: { startMs: number; endMs: number } | null;
+  cards: { startMs: number; endMs: number }[];
+}): { atMs: number; text: string } | null {
+  const text = (opts.payoffText ?? "").normalize("NFC").trim().split(/\s+/).filter(Boolean).slice(0, 4).join(" ");
+  const p = opts.payoff;
+  if (!text || !p || p.startMs < 6000) return null;
+  const atMs = p.startMs + 100;
+  if (opts.cards.some((c) => c.startMs < atMs + 1700 && c.endMs > atMs)) return null;
+  return { atMs, text };
 }
 
 /** How long a chapter title stays on screen (VideoV2.tsx ChapterTitle). */
@@ -405,6 +467,33 @@ export function nameSpokenAt(name: string, words: VideoWord[], line: { startMs: 
     if (said && parts.some((p) => said.startsWith(p) || (said.length > 2 && p.startsWith(said)))) return w.startMs;
   }
   return null;
+}
+
+/**
+ * FIX LIST (2026-12-10): the picture CHANGES at the 4-second beat (owner: "cut at 4s to the next shot").
+ *   - a cut already within ±450 ms of 4 s is moved to exactly 4 s;
+ *   - otherwise the shot that covers 4 s is cut there; the new piece is `extra: true` (another view of the line).
+ * Both sides keep at least 900 ms, so no flash frames.
+ */
+export function cutAtBeat<T extends { startMs: number; endMs: number; extra: boolean }>(shots: T[], atMs = BEAT_MS): T[] {
+  const out = shots.map((s) => ({ ...s }));
+  const MIN = 900;
+  const near = out.findIndex((s, i) => i > 0 && Math.abs(s.startMs - atMs) <= 450);
+  if (near > 0) {
+    const prev = out[near - 1]!;
+    const cur = out[near]!;
+    if (atMs - prev.startMs >= MIN && cur.endMs - atMs >= MIN) {
+      prev.endMs = atMs;
+      cur.startMs = atMs;
+    }
+    return out;
+  }
+  const i = out.findIndex((s) => s.startMs < atMs && s.endMs > atMs);
+  if (i < 0) return out;
+  const s = out[i]!;
+  if (atMs - s.startMs < MIN || s.endMs - atMs < MIN) return out;
+  out.splice(i, 1, { ...s, endMs: atMs }, { ...s, startMs: atMs, extra: true });
+  return out;
 }
 
 /**

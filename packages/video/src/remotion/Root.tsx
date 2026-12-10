@@ -76,6 +76,9 @@ const sampleV2: V2Props = {
   chapters: [],
   // Remotion fills missing props from here: null = Style V2 look unless the worker sends the cinematic look.
   cinema: null,
+  // Fix list (2026-12-10): no 4-second beat unless the worker sends one.
+  beat: null,
+  payoffPop: null,
 };
 
 export function Root() {

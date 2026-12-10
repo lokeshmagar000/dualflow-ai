@@ -14,7 +14,19 @@ import { claudeCost, type CostLine } from "./cost";
 import { isMockAI } from "./mock";
 import { withGeminiBackup } from "./provider";
 import { askGeminiJson } from "./gemini";
-import { contentRules, hookIsStrong, isWeakTopic, LOSING_EXAMPLES, WINNING_EXAMPLES } from "@dualflow/shared";
+import {
+  contentRules,
+  hookIsStrong,
+  hookSaysSurpriseFirst,
+  isDateHistoryTopic,
+  isWeakTopic,
+  LOSING_EXAMPLES,
+  retentionRulesOn,
+  RETENTION_LOSERS,
+  RETENTION_WINNERS,
+  HERO_STORY_IDEA,
+  WINNING_EXAMPLES,
+} from "@dualflow/shared";
 
 export const TopicIdeaSchema = z.object({
   title: z.string().describe("The video topic in English, 4-12 words, e.g. 'Why Mount Everest grows taller every year'"),
@@ -63,9 +75,33 @@ So:
 - The subject must be something a camera can film (an animal, a place, people, a building, a mountain), so every
   second of the video can show it.`;
 
+/**
+ * FIX LIST (owner's analytics, 2026-12-10): repeat the winners. "Nepal vs World" and record facts won
+ * (Bird 275 views + 39 shares, Gorge 296, Snow Leopard 232); a date-history topic ("first climbed in 1953") got 6 views.
+ * Replaces the V3 winners/losers lines. RETENTION_RULES=off = the V3 prompt above.
+ */
+const RETENTION_RULES_TEXT = `
+What our viewers REALLY watch (our own numbers, December 2026):
+- Winners: ${RETENTION_WINNERS.join("; ")}.
+- Losers: ${RETENTION_LOSERS.join("; ")}.
+So:
+- Pick a "Nepal vs World" comparison or a RECORD fact: Nepal's deepest / highest / only / most, "X% of the world's ...",
+  "3 times deeper than ...", "fits inside ... 5 times". ONE big, checkable number or comparison that can be said in the first second.
+  The "hook" field says that surprise in its first 4 words ("9% of Earth's birds live here.", "3x deeper than the Grand Canyon."),
+  or compares it with everyday life in its first 10 words ("He has stood on top of the world more times than most people have flown in a plane.").
+- NEW, try it sometimes: ${HERO_STORY_IDEA}. The angle is the record, not a life story. Only records that reliable sources
+  state, and say them as they are true TODAY (a record someone later broke is "in 2019 he became the youngest ...").
+  Never start the hook with "Discover", "Learn", "Meet" or "Did you know".
+- ONE fact with ONE payoff: the whole video is 25-30 seconds, so the topic must not need a long story.
+- NO date-history topics (when something was first climbed, founded, built or signed): a year is not a surprise.
+- NO space or weather topics, unless the topic is about Nepal.
+- The subject must be something a camera can film (an animal, a place, people, a building, a mountain), so every
+  second of the video can show it.`;
+
 /** The system prompt for the current content rules. */
 function systemPrompt() {
-  return contentRules() === "v3" ? `${SYSTEM}\n${V3_RULES}` : SYSTEM;
+  if (contentRules() !== "v3") return SYSTEM;
+  return retentionRulesOn() ? `${SYSTEM}\n${RETENTION_RULES_TEXT}` : `${SYSTEM}\n${V3_RULES}`;
 }
 
 /** A growth-plan series episode the topic must fit (packages/shared/src/growth.ts). */
@@ -131,13 +167,20 @@ export async function suggestTopic(input: {
   const again = await ask(`${text}\n\nYour last idea "${first.idea.title}" was rejected: it ${problem}. Pick a DIFFERENT topic that follows every rule.`);
   const costs = [...first.costs, ...again.costs];
   // Still not right: keep the better of the two (the second unless it is a space/weather topic).
-  return { idea: isWeakTopic(again.idea.title) && !isWeakTopic(first.idea.title) ? first.idea : again.idea, costs };
+  // Fix list: the same, but a date-history topic also counts as weak.
+  const weak = (i: TopicIdea) => isWeakTopic(i.title) || (retentionRulesOn() && isDateHistoryTopic(`${i.title}\n${i.hook ?? ""}`));
+  return { idea: weak(again.idea) && !weak(first.idea) ? first.idea : again.idea, costs };
 }
 
 /** Why a V3 topic idea is not good enough, or "" when it is fine. */
 export function topicProblem(idea: Pick<TopicIdea, "title" | "hook" | "notes">): string {
   if (isWeakTopic(idea.title)) return "is a space or weather topic (our weakest kind)";
   if (!hookIsStrong(idea.hook ?? "")) return "has no big number or comparison in its hook";
+  if (retentionRulesOn()) {
+    // Fix list (2026-12-10): date-history topics lose; the hook must say the surprise in its first words.
+    if (isDateHistoryTopic(`${idea.title}\n${idea.hook ?? ""}`)) return "is a date-history topic (a year is not a surprise; our weakest kind)";
+    if (!hookSaysSurpriseFirst(idea.hook ?? "")) return 'does not say the surprise in the first 4 words of its hook (or starts with "Discover"/"Did you know")';
+  }
   return "";
 }
 

@@ -16,6 +16,9 @@ import {
   numbersOf,
   pickBestHook,
   pivotAndEndingRules,
+  retentionProblems,
+  retentionRulesOn,
+  RETENTION_TARGET_WORDS,
   scriptProblems,
   stripLabels,
   subjectWords,
@@ -94,6 +97,14 @@ export const ScriptSchema = z.object({
     .default([])
     .describe("0-3 animated cards for striking numbers, years, dates or times that the narration says (at most one per scene)"),
   followText: z.string().default("").describe("Short follow message, target language, e.g. 'Follow for Part 2'"),
+  payoffText: z
+    .string()
+    .default("")
+    .describe("SHORTS: 2-4 words, target language, that pop big when the 'payoff' scene starts (e.g. 'Carried by Sherpas'). Empty for full videos"),
+  popText: z
+    .string()
+    .default("")
+    .describe("SHORTS: 1-3 words, target language, that pop big on screen at second 4: the key word of the 'why' (e.g. 'Himalayan forests', 'हिमाली जङ्गल'). Empty for full videos"),
   commentQuestion: z
     .string()
     .default("")
@@ -198,6 +209,49 @@ const V3_SCRIPT_RULES = (seed: string) => `- Scene 1 is the hook: one sentence u
 ${pivotAndEndingRules(seed)}
 - No filler ("interestingly", "let's find out"). Each fact only once. Energetic, curious, spoken style.`;
 
+/**
+ * FIX LIST (owner's analytics, 2026-12-10): the surprise in the first 2 seconds, ONE fact with ONE payoff in 25-30 s,
+ * and a last line that asks a question people answer in about 3 words. Replaces V3_SCRIPT_RULES (RETENTION_RULES=off = V3).
+ */
+const RETENTION_SCRIPT_RULES = `- Scene 1 is the hook: one sentence under 8 words, spoken in the FIRST 2 SECONDS, that SAYS THE SURPRISE in its
+  first 4 words: "9% of Earth's birds live here." / "3x deeper than the Grand Canyon." / "100 rhinos left. Now 752."
+  Or compare the surprise with everyday life in the first 10 words (at most 18 words): "He has stood on top of the world
+  more times than most people have flown in a plane."
+  NEVER start with "Discover", "Learn", "Meet", "Explore", "Here's", "Did you know", "Namaste", a greeting or the topic name.
+- hookOptions: write 3 DIFFERENT versions of that hook sentence (all true, all from the facts, all surprise-first). Scene 1's text is your best one.
+- ONE fact, ONE payoff: Hook > Why > Payoff > Question. Scene 2 says WHY or HOW at once, with a new detail (viewers decide at
+  second 4: never repeat the hook, never a slow set-up). The "payoff" scene gives the wow that answers the why.
+- The LAST scene is ONE short question for the comments that people can answer in about 3 words, ending with "?":
+  "Which one would you visit?", "Guess how many?", "Have you seen one?" (Nepali: "तपाईंले कहिल्यै देख्नुभएको छ?").
+  No "comment below", no "like and follow", no goodbye, never a summary of the title. commentQuestion = this same question.
+- NEVER write "But that's not even the strangest part", "but that's not all" or "but wait".
+- The owner's model script (the SHAPE only: never copy its facts or numbers, use only the facts below):
+  1 hook   "Nine percent of the world's bird species live in Nepal."
+  2 why    "Why? In a few hours you go from tropical jungle to the highest peaks on Earth."
+  3 why    "Every step up is a new home for different birds."
+  4 payoff "And one of them, the spiny babbler, lives nowhere else on Earth."
+  5 ask    "Have you ever seen one?"
+- A HERO / LEGEND story (a real person) follows the owner's Sherpa sample: Who > What makes them a legend > Payoff line > question:
+  1 hook   (the record compared with everyday life)
+  2 who    "This is Mingma David Sherpa, a mountain guide from Nepal."
+  3 legend the record / rescue / first, ONLY as the facts state it (never "40+" or other counts the facts do not give)
+  4 payoff "Everest is not conquered by boots. It is carried by Sherpas."
+  5 ask    "Who is your Himalayan hero?"
+- payoffText: 2-4 words that pop big when the "payoff" scene starts (e.g. "Carried by Sherpas"), target language.
+- At most 3 numbers in the WHOLE short. Plain words a 12-year-old knows (explain science with an everyday picture, not a term).
+- No filler ("interestingly", "let's find out"). Each fact only once. Energetic, curious, spoken style.`;
+
+/** Fix list: the caption is 2 lines + question + max 3 hashtags (no labels, no 10+ hashtags). */
+const RETENTION_META_RULES = `Title, description, hashtags and thumbnail (they must match the video exactly):
+- title: the hook's surprise with the number and the subject, like a headline: "9% of Earth's birds live in Nepal" (under 70 characters).
+  No clickbait the video does not answer, no hashtags in the title, never a label like "TITLE:".
+- description: EXACTLY 2 short lines and nothing else: line 1 = the key "why" fact with its number (NOT the title again),
+  line 2 = the same short question as the last scene. No labels like "DESCRIPTION:", no hashtags inside it.
+- hashtags: 3-5 tags that name THIS video's subject and place (e.g. birds, himalaya). Our code keeps 3: the subject, #nepal and #NamasteFacts.
+  Never unrelated trending tags.
+- thumbnailHeadline: 2-4 words taken from the TITLE's promise, with the number in digits ("9% OF ALL BIRDS", Nepali: "९% चराहरू").
+- hookLines (the big text on frame 1): the same surprise, short, WITH the number in digits: ["9% of all birds", "live here"].`;
+
 /** V3: the pictures inside a line stay on the subject (replaces the "start a part at every visible thing" rule). */
 const V3_PARTS_RULES = (subject: string) => `Pictures inside a line ("parts"):
 - The video is about: ${subject}. EVERY part shows ${subject} (other angles, actions, places, its young, people with it).
@@ -250,10 +304,14 @@ function scriptPrompt(input: ScriptInput): { system: string; prompt: string } {
   const long = input.format === "LONG";
   // CONTENT RULES V3: shorts (not news) follow the views report's rules.
   const v3 = isV3(input);
+  // FIX LIST (2026-12-10): 25-30 s, surprise first, question at the end (V3 shorts only).
+  const fix = v3 && retentionRulesOn();
   const subject = research.subject?.trim() || research.focus?.trim() || input.title;
   const length =
     input.format === "SHORT"
-      ? videoStyle() === "v2"
+      ? fix
+        ? `The whole script must take about 25-30 seconds to speak: about ${RETENTION_TARGET_WORDS[language]} ${language === "ne" ? "Nepali" : "English"} words IN TOTAL. Shorter is better than longer.`
+        : videoStyle() === "v2"
         ? "The whole script must take about 30-45 seconds to speak."
         : "The whole script must take about 40-55 seconds to speak."
       : "This is a FULL VIDEO: the whole script must take about 4-5 minutes to speak (about 600-700 English words; Nepali about the same length when spoken).";
@@ -274,12 +332,12 @@ Rules (the picture changes with every scene, so the words must fit the picture):
 - Each entry says ONLY that scene's "say" idea, and talks about what is "on screen" at that moment.
   Never talk about the next scene's thing early, and never go back to an earlier one.
 - Each entry: one or two short sentences, at most ${MAX_SCENE_WORDS[language]} words.
-${long ? LONG_SCRIPT_RULES : v3 ? V3_SCRIPT_RULES(input.title) : videoStyle() === "v2" ? V2_SCRIPT_RULES : CLASSIC_SCRIPT_RULES}
+${long ? LONG_SCRIPT_RULES : fix ? RETENTION_SCRIPT_RULES : v3 ? V3_SCRIPT_RULES(input.title) : videoStyle() === "v2" ? V2_SCRIPT_RULES : CLASSIC_SCRIPT_RULES}
 - Plain spoken words only: no emojis, hashtags, brackets, stage directions or "Scene 1:" labels.
 
 ${v3 ? `${V3_PARTS_RULES(subject)}
 
-${V3_META_RULES}
+${fix ? RETENTION_META_RULES : V3_META_RULES}
 
 Ignore the older picture rules below where they disagree with the two blocks above.
 
@@ -307,6 +365,7 @@ On-screen text (target language):
   on that scene: kind "number" (counts up), "year" (digits roll), "date" (calendar flips), "time" (clock turns).${subjectRulesOn() ? CARD_TIMING_RULES : ""}
 ${subjectRulesOn() ? `- title: name the subject (${subject}) in its first words, in the target language, and keep the big number when the story has one.\n` : ""}- followText: ${long ? 'a short "Subscribe for more" message.' : 'a short "Follow for Part 2" message.'}
 - commentQuestion: one easy question about this topic for the pinned comment (answerable in 1-3 words).
+${fix ? "- popText: 1-3 words that pop big on screen at second 4 (the key word of the 'why' scene, target language).\n" : ""}
 ${input.politics ? NEWS_CARD_RULES(input) : "- newsCards and people: leave empty."}
 
 Summary:
@@ -616,9 +675,12 @@ export function applyV3(script: Script, research: Pick<Research, "subject" | "fo
 const WEAK_HOOK = "the hook has no big number or comparison";
 
 /** What is still wrong with a V3 short after applyV3 (empty = fine). */
-export function v3Problems(p: { script: Script; hookStrong: boolean }): string[] {
+export function v3Problems(p: { script: Script; hookStrong: boolean }, fix?: { language: Language }): string[] {
   const lines = [...p.script.scenes].sort((a, b) => a.order - b.order).map((sc) => sc.text);
-  return [...(p.hookStrong ? [] : [WEAK_HOOK]), ...scriptProblems({ lines, title: p.script.title })];
+  const out = [...(p.hookStrong ? [] : [WEAK_HOOK]), ...scriptProblems({ lines, title: p.script.title })];
+  // FIX LIST (2026-12-10): surprise-first hook, 25-30 s, a short question at the end.
+  if (fix) for (const r of retentionProblems({ lines, language: fix.language })) if (!(r.includes("surprise") && out.includes(WEAK_HOOK))) out.push(r);
+  return out;
 }
 
 /** The note added to the prompt when we ask again: one sentence per problem. */
@@ -628,6 +690,9 @@ export function retryNote(problems: string[]): string {
     if (p === WEAK_HOOK) say.push("Scene 1 and every hookOption MUST say the big number or comparison from the facts in the first 4 words.");
     else if (p.startsWith("worn-out line")) say.push(`Your last answer used a worn-out line (${p.replace("worn-out line: ", "")}). Write the middle scene in fresh words that fit THIS subject.`);
     else if (p.includes("repeats the title")) say.push('Your last line repeated the title. End with ONE new vivid detail or a short question that flows back into the hook; never start it with "That\'s why".');
+    else if (p.includes("surprise first")) say.push('Scene 1 must SAY THE SURPRISE in its first 4 words (a number, a record or a comparison, e.g. "9% of Earth\'s birds live here."). Never start with "Discover", "Learn", "Meet" or "Did you know".');
+    else if (p.startsWith("too long")) say.push(`Your script was ${p.replace("too long ", "")}: it must take only 25-30 seconds. Keep ONE fact and its payoff, cut every side fact, and use shorter sentences.`);
+    else if (p.includes("short question")) say.push('The LAST scene must be ONE short question people can answer in about 3 words, ending with "?" (e.g. "Which one would you visit?").');
   }
   return `Fix these in your new answer:\n- ${say.join("\n- ")}`;
 }
@@ -635,8 +700,9 @@ export function retryNote(problems: string[]): string {
 export async function writeScript(input: ScriptInput): Promise<{ script: Script; costs: CostLine[] }> {
   const result = await writeScriptChecked(input);
   if (isV3(input) && !isMockAI()) {
+    const fix = retentionRulesOn() ? { language: input.language } : undefined;
     let polished = applyV3(result.script, input.research);
-    const problems = v3Problems(polished);
+    const problems = v3Problems(polished, fix);
     if (problems.length) {
       // A weak hook, a worn-out middle line or an ending that repeats the title: ask ONCE more with every
       // reason in one note (one extra AI call at most, so the free Gemini limit is not used up).
@@ -645,9 +711,9 @@ export async function writeScript(input: ScriptInput): Promise<{ script: Script;
       const second = applyV3(again.script, input.research);
       result.costs.push(...again.costs);
       // Keep the answer with fewer problems (a tie: the stronger hook).
-      const secondProblems = v3Problems(second);
+      const secondProblems = v3Problems(second, fix);
       if (secondProblems.length < problems.length || (secondProblems.length === problems.length && second.hookScore >= polished.hookScore)) polished = second;
-      const left = v3Problems(polished);
+      const left = v3Problems(polished, fix);
       if (left.length) console.warn(`Script (${input.language}): still ${left.join("; ")} (kept the better answer).`);
     }
     result.script = polished.script;
@@ -655,6 +721,16 @@ export async function writeScript(input: ScriptInput): Promise<{ script: Script;
   // News graphics only for news / politics videos, and only the ones we can trust.
   result.script.newsCards = input.politics && !isMockAI() ? trustedNewsCards(result.script.newsCards, input.research, input.headlines, limitsFor(input.format).newsCards) : input.politics ? result.script.newsCards : [];
   if (input.format !== "LONG") result.script.chapterTitles = [];
+  else {
+    result.script.popText = "";
+    result.script.payoffText = "";
+  }
+  // Fix list: the pinned comment asks the same question as the last line (one question, more comments).
+  if (isV3(input) && retentionRulesOn() && !isMockAI()) {
+    const last = [...result.script.scenes].sort((a, b) => a.order - b.order).at(-1)?.text ?? "";
+    const question = last.split(/(?<=[.!।])\s+/).at(-1)?.trim() ?? "";
+    if (/[?？]$/.test(question)) result.script.commentQuestion = question;
+  }
   if (!input.politics) result.script.people = [];
   return result;
 }

@@ -195,7 +195,8 @@ function VideoCard({ v, canUpload, tiktok, wide = false }: { v: ReadyVariant; ca
   const credit = requiredCredits(v.description);
   const fullText = [description, credit, hashtags].filter(Boolean).join("\n\n");
   // The whole caption for TikTok, Facebook and Instagram: title, description, hashtags. No labels.
-  const caption = captionText({ title: v.title, description: v.description, hashtags: v.hashtags ?? [] });
+  // Fix list (2026-12-10): a short's caption = 2 lines + question + max 3 hashtags.
+  const caption = captionText({ title: v.title, description: v.description, hashtags: v.hashtags ?? [] }, { language: v.language, format: wide ? "LONG" : "SHORT" });
   const hasVideo = Boolean(v.outputKey);
   const hasThumb = (v.thumbnails?.length ?? 0) > 0 && hasVideo;
   // Direct R2 address when there is one (fast); otherwise through the dashboard.
