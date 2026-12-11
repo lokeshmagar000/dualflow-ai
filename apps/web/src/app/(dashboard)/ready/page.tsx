@@ -103,7 +103,7 @@ export default async function ReadyPage({ searchParams }: { searchParams: Promis
       </nav>
       {videoCount > 0 && (
         <p className="-mt-2 mb-4 text-xs text-fg3">
-          The zip has a Nepali and an English folder: each video with its thumbnails, subtitles, a title file (Title box) and a description file (Description box, with the hashtags). The caption file has both together, for Instagram. A big zip takes a few minutes.
+          The zip has a Nepali and an English folder: each video with its thumbnail, its subtitles (.srt) and ONE text file. The text file has, from top to bottom: Title, Description, Hashtags and Sources. A big zip takes a few minutes.
           Want only one topic? Press <b>Download this topic</b> on its card.
         </p>
       )}
@@ -250,6 +250,7 @@ function VideoCard({ v, canUpload, tiktok, wide = false }: { v: ReadyVariant; ca
           <Field label="Title" text={v.title ?? ""} lang={v.language} big />
           <Field label="Description" text={description} lang={v.language} />
           <Hashtags tags={tags} lang={v.language} />
+          {v.sources && <Sources lines={v.sources} lang={v.language} />}
           {caption && (
             <div className="flex items-center justify-between gap-2 rounded-md bg-brand-tint px-3 py-2">
               <span className="text-xs text-brand-fg">Caption for TikTok, Facebook and Instagram ({langName} page)</span>
@@ -301,6 +302,8 @@ function VideoCard({ v, canUpload, tiktok, wide = false }: { v: ReadyVariant; ca
           </a>
         )}
         {hasVideo && (v.subtitles?.length ?? 0) > 0 && <a href={`/download/${v.id}/srt`} className="btn">Subtitles (.srt)</a>}
+        {/* The ONE text file: Title, Description, Hashtags, Sources (same as in the zip). */}
+        <a href={`/download/${v.id}/text`} className="btn" title="One .txt: Title, Description, Hashtags, Sources">Text file (.txt)</a>
         <div className="ml-auto">
           {v.manualUploadedAt ? (
             <ActionButton action={setUploaded} fields={{ variantId: v.id, uploaded: "false" }} align="end"
@@ -394,6 +397,28 @@ function Field({ label, text, lang, big }: { label: string; text: string; lang: 
         {text || "Not written"}
       </p>
     </div>
+  );
+}
+
+/**
+ * SOURCES: where the facts and pictures came from (the last part of the one text file).
+ * Only to check; it is not pasted with the post (the one licence credit is already in the description).
+ */
+function Sources({ lines, lang }: { lines: string[]; lang: string }) {
+  return (
+    <details className="rounded-md border border-stroke px-3 py-2">
+      <summary className="cursor-pointer text-xs font-semibold text-fg3">Sources ({lines.length})</summary>
+      {lines.length === 0 ? (
+        <p className="mt-1 text-sm text-fg3">No sources saved for this video</p>
+      ) : (
+        <div className="mt-1">
+          <ul lang={lang} className="space-y-0.5 break-words text-sm text-fg2">
+            {lines.map((l) => <li key={l}>{l}</li>)}
+          </ul>
+          <div className="mt-1 flex justify-end"><CopyButton text={lines.join("\n")} label="Copy sources" /></div>
+        </div>
+      )}
+    </details>
   );
 }
 

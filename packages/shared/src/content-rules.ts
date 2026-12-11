@@ -726,20 +726,107 @@ export function descriptionText(
   v: { title: string | null; description: string | null; hashtags: string[] },
   opts: { language?: Language; format?: "SHORT" | "LONG"; env?: Record<string, string | undefined> } = {},
 ): string {
-  const title = titleText(v);
+  return [descriptionBody(v, opts), hashtagsLine(v, opts)].filter(Boolean).join("\n\n");
+}
+
+/**
+ * The description WITHOUT the hashtags: the short description (on a short: one key fact + the
+ * question), then the ONE credit line only when a licence requires it. Never the title.
+ */
+export function descriptionBody(
+  v: { title: string | null; description: string | null },
+  opts: { language?: Language; format?: "SHORT" | "LONG"; env?: Record<string, string | undefined> } = {},
+): string {
   const credit = requiredCredits(v.description);
   if (opts.language && opts.format === "SHORT" && retentionRulesOn(opts.env)) {
     // Same pick as captionTextShort: one fact line that is not the title again, then the question.
+    const title = titleText(v);
     const lines = shortDescription(v.description)
       .split("\n")
       .filter((l) => l && !repeatsTitle(l, title));
     const question = lines.find((l) => /[?？]\s*$/.test(l)) ?? "";
     const fact = lines.find((l) => l !== question) ?? "";
-    const tags = limitHashtags(v.hashtags, { language: opts.language, brand: brandFor(opts.language, opts.env).hashtags })
+    return [fact, question, credit].filter(Boolean).join("\n\n");
+  }
+  return [shortDescription(v.description), credit].filter(Boolean).join("\n\n");
+}
+
+/** The hashtags on one line ("#a #b #c"); a short gets at most 3 (fix list), like the caption. */
+export function hashtagsLine(
+  v: { hashtags: string[] },
+  opts: { language?: Language; format?: "SHORT" | "LONG"; env?: Record<string, string | undefined> } = {},
+): string {
+  if (opts.language && opts.format === "SHORT" && retentionRulesOn(opts.env)) {
+    return limitHashtags(v.hashtags, { language: opts.language, brand: brandFor(opts.language, opts.env).hashtags })
       .map((h) => `#${h}`)
       .join(" ");
-    return [fact, question, credit, tags].filter(Boolean).join("\n\n");
   }
-  const tags = v.hashtags.map((h) => `#${tagOf(h)}`).filter((h) => h.length > 1).join(" ");
-  return [shortDescription(v.description), credit, tags].filter(Boolean).join("\n\n");
+  return v.hashtags.map((h) => `#${tagOf(h)}`).filter((h) => h.length > 1).join(" ");
+}
+
+/* ---------------------------------------------------------------- 9. ONE text file per video (2026-12-11) */
+/*
+ * Owner ask 2026-12-11: the zip had 4-5 text files per video (-title, -description, -caption,
+ * -pinned-comment). Now each video gets ONE .txt, top to bottom: Title, Description, Hashtags, Sources.
+ * The .srt subtitles stay a separate file. Each section has a small heading, so you copy one
+ * section at a time (the Ready page Copy buttons give the same text without headings).
+ */
+
+/** A web page a fact came from, e.g. { name: "Kathmandu Post", url: "https://..." }. */
+export type FactSource = { name?: string | null; url: string };
+
+/**
+ * Every source of a video, one per line, no repeats:
+ *   1. the credit / source lines the pipeline saved in the description ("📷 Photos: ...", "स्रोत: DNPWC"),
+ *   2. the web pages the research used ("Name: https://...").
+ */
+export function sourceLines(description: string | null | undefined, factSources: FactSource[] = []): string[] {
+  const lines: string[] = [];
+  const add = (line: string) => {
+    const l = line.trim();
+    if (l && !lines.includes(l)) lines.push(l);
+  };
+  for (const l of stripLabels(description ?? "").split("\n")) if (CREDIT_LINE.test(l)) add(l);
+  for (const s of factSources) {
+    const url = s.url?.trim();
+    if (!url || lines.some((l) => l.includes(url))) continue;
+    const name = s.name?.trim();
+    add(name && name !== url ? `${name}: ${url}` : url);
+  }
+  return lines;
+}
+
+/** Section headings of the one text file (same in both languages, so they are easy to spot). */
+export const TEXT_FILE_HEADINGS = { title: "TITLE", description: "DESCRIPTION", hashtags: "HASHTAGS", sources: "SOURCES", comment: "PINNED COMMENT (post it, then pin it)" } as const;
+
+/**
+ * The ONE text file of a video:
+ *
+ *   TITLE
+ *   <the title>
+ *
+ *   DESCRIPTION
+ *   <short text + question, and the one required credit line>
+ *
+ *   HASHTAGS
+ *   #a #b #c
+ *
+ *   SOURCES
+ *   <one source per line>
+ *
+ * (and, only when there is one, the pinned comment at the very end).
+ */
+export function videoTextFile(
+  v: { title: string | null; description: string | null; hashtags: string[]; comment?: string | null },
+  opts: { language?: Language; format?: "SHORT" | "LONG"; env?: Record<string, string | undefined>; sources?: FactSource[] } = {},
+): string {
+  const sources = sourceLines(v.description, opts.sources);
+  const sections: [string, string][] = [
+    [TEXT_FILE_HEADINGS.title, titleText(v)],
+    [TEXT_FILE_HEADINGS.description, descriptionBody(v, opts)],
+    [TEXT_FILE_HEADINGS.hashtags, hashtagsLine(v, opts)],
+    [TEXT_FILE_HEADINGS.sources, sources.join("\n")],
+  ];
+  if (v.comment?.trim()) sections.push([TEXT_FILE_HEADINGS.comment, v.comment.trim()]);
+  return sections.map(([h, text]) => `${h}\n${text || "-"}`).join("\n\n") + "\n";
 }
