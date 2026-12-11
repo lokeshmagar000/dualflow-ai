@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "style-v2 = before/after videos; thumbnails = the 5 thumbnail styles (NE + EN, 3 sizes)"
+        description: "style-v2 = before/after videos; thumbnails = the 5 thumbnail styles (NE + EN, short 9:16 + full 16:9)"
         type: choice
         options: [style-v2, thumbnails, cinematic]
         default: style-v2
@@ -33,6 +33,8 @@ jobs:
       NO_REPEAT_DAYS: ${{ vars.NO_REPEAT_DAYS }}
       # SUBJECT_RULES=off = thumbnails, pictures, cards and clips as before 2026-12-07 (docs/subject-rules.md).
       SUBJECT_RULES: ${{ vars.SUBJECT_RULES }}
+      # THUMB_TEXT=big = the big thumbnail words and red number box from before 2026-12-11.
+      THUMB_TEXT: ${{ vars.THUMB_TEXT }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

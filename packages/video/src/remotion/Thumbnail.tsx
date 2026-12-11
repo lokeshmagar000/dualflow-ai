@@ -17,6 +17,14 @@
  *   - the logo is small (top left), so most of the attention goes to the subject
  *   - the series ribbon ("NEPAL FACT #12") bottom left, like a red brush stroke
  *
+ * SMALL TEXT (owner, 2026-12-11, props.compact): the words were covering the photo. Now:
+ *   - the headline is about 35% smaller and sits low on the text side, so the photo stays clear
+ *   - the photo gets more room (wide: 74% of the width, tall: the top 74%) and less dark shading
+ *   - number style: just the number in yellow, left of the words, no red box, smaller than the old box
+ *   - Nepali headline in Noto Sans Devanagari (open letters, clean conjuncts) with a thinner outline,
+ *     so letters like क्ष, त्र, ङ्ग and the matras stay sharp when small
+ *   compact off (THUMB_TEXT=big) = the big-text look below, exactly as before.
+ *
  * One drawing, three sizes (see THUMBNAIL_SIZES): wide 1280x720 (YouTube), tall 1080x1920 (Shorts),
  * 1080x1350 (feed). Wide: text left, photo right. Tall: photo on top, text below.
  */
@@ -41,6 +49,14 @@ const HEADLINE = { en: '"Anton", "Baloo 2", sans-serif', ne: '"Mukta", "Noto San
 const HEADLINE_WEIGHT = { en: 400, ne: 800 } as const;
 const LABEL = { en: '"League Spartan", "Baloo 2", sans-serif', ne: '"Noto Sans Devanagari", "Baloo 2", sans-serif' } as const;
 const LINE_HEIGHT = { en: 1.0, ne: 1.18 } as const;
+/** SMALL TEXT: the Nepali headline font. Noto Sans Devanagari is built for screens: open shapes,
+ * correct half-letters and conjuncts, readable at small sizes. Taller line height keeps the matras
+ * (ि ी ु ू ृ) from touching the next line. */
+const CLEAN_NE = { font: '"Noto Sans Devanagari", "Mukta", sans-serif', weight: 800, lineHeight: 1.34 } as const;
+/** SMALL TEXT: biggest headline size (before 175 wide / 230 tall) and the plain number size (no box). */
+const COMPACT_MAX = { wide: 112, tall: 150 } as const;
+const COMPACT_NUMBER = { wide: 150, tall: 210 } as const;
+
 /** The key word is this much bigger than the other words. */
 export const KEY_SCALE = 1.25;
 
@@ -127,10 +143,26 @@ export function Thumbnail(props: ThumbnailProps) {
   const style: ThumbnailStyle =
     props.style ?? pickThumbnailStyle({ headline: props.headline, seed: props.headline, hasPicture: Boolean(props.media) });
   const { number, words, key } = splitHeadline(props.headline, style);
+  const compact = Boolean(props.compact);
+  const font = ne && compact ? CLEAN_NE.font : HEADLINE[props.language];
+  const weight = ne && compact ? CLEAN_NE.weight : HEADLINE_WEIGHT[props.language];
+  const lineHeight = ne && compact ? CLEAN_NE.lineHeight : LINE_HEIGHT[props.language];
 
   // Where the headline goes.
-  const numberBox = number ? (wide ? 230 : 300) * u : 0;
-  const box = wide
+  const numberBox = number && !compact ? (wide ? 230 : 300) * u : 0;
+  // SMALL TEXT: the plain number stands left of the words (one row), so the words keep their full height.
+  const numberSize = number && compact ? (wide ? COMPACT_NUMBER.wide : COMPACT_NUMBER.tall) * u : 0;
+  const numberFont = ne ? CLEAN_NE.font : HEADLINE.en;
+  const numberWeight = ne ? CLEAN_NE.weight : 400;
+  const numberGap = numberSize * 0.22;
+  const numberWidth = useMemo(
+    () => (number && compact ? measurer(numberFont, numberWeight, false)(number) * (numberSize / 100) + numberGap : 0),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ready, number, compact, numberSize],
+  );
+  const box = compact
+    ? compactBox({ style, wide, safe, u, height, series: Boolean(props.series), hasNumber: Boolean(number) })
+    : wide
     ? {
         left: (style === "number" ? 48 + numberBox + 22 : 52) * u,
         top: 108 * u,
@@ -152,25 +184,24 @@ export function Thumbnail(props: ThumbnailProps) {
           width: 968 * u,
           height: height * (style === "number" ? 0.27 : 0.33) - (props.series ? 40 * u : 0),
         };
-  const font = HEADLINE[props.language];
+  const maxSize = (compact ? (wide ? COMPACT_MAX.wide : COMPACT_MAX.tall) : wide ? 175 : 230) * u;
   const layout = useMemo(
-    () =>
-      fitHeadline(words, key, box, (wide ? 175 : 230) * u, measurer(font, HEADLINE_WEIGHT[props.language], !ne), LINE_HEIGHT[props.language]),
+    () => fitHeadline(words, key, { width: box.width - numberWidth, height: box.height }, maxSize, measurer(font, weight, !ne), lineHeight),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [ready, props.headline, style, width, height],
+    [ready, props.headline, style, width, height, compact, numberWidth],
   );
   const size = layout.size;
   const frame = ne ? LOGO.crimson : LOGO.marigold;
 
   return (
     <AbsoluteFill style={{ backgroundColor: "#050914", overflow: "hidden" }}>
-      <Scene style={style} media={props.media ?? null} wide={wide} width={width} height={height} safe={safe} />
+      <Scene style={style} media={props.media ?? null} wide={wide} width={width} height={height} safe={safe} compact={compact} />
 
       {/* Small logo, top left. */}
       <Brand name={props.brand} tag={props.brandTag} scale={u * (wide ? 0.78 : 1.1)} opacity={1} top={safe ? safeTop + 24 * u : undefined} />
 
       {/* Number style: the red number box. */}
-      {number && (
+      {number && !compact && (
         <NumberBox
           text={number}
           ne={ne}
@@ -189,39 +220,62 @@ export function Thumbnail(props: ThumbnailProps) {
           position: "absolute",
           ...box,
           display: "flex",
-          flexDirection: "column",
-          justifyContent: "center",
-          alignItems: wide ? "flex-start" : "center",
-          transform: `rotate(${wide ? -3 : -2}deg)`,
+          flexDirection: number && compact ? "row" : "column",
+          justifyContent: number && compact ? (wide ? "flex-start" : "center") : compact ? "flex-end" : "center",
+          alignItems: number && compact ? "center" : wide ? "flex-start" : "center",
+          gap: numberGap,
+          transform: `rotate(${compact ? (wide ? -2 : -1) : wide ? -3 : -2}deg)`,
           opacity: ready ? 1 : 0,
         }}
       >
-        {layout.lines.map((line, li) => {
-          const isKey = line.words.includes(key) && li === layout.lines.length - 1;
-          const s = isKey ? size * KEY_SCALE : size;
-          return (
-            <div
-              key={li}
-              style={{
-                fontFamily: font,
-                fontWeight: HEADLINE_WEIGHT[props.language],
-                fontSize: s,
-                lineHeight: LINE_HEIGHT[props.language],
-                whiteSpace: "nowrap",
-                textTransform: ne ? undefined : "uppercase",
-                letterSpacing: ne ? 0 : s * 0.005,
-                transform: ne ? undefined : "skewX(-7deg)",
-                marginTop: isKey && style === "cinematic" ? s * 0.06 : 0,
-              }}
-            >
-              {isKey && style === "cinematic" ? (
-                <BrushWord text={words[key] ?? ""} size={s} ne={ne} />
-              ) : (
-                <BigText text={line.words.map((i) => words[i]).join(" ")} size={s} color={isKey ? THUMB.yellow : THUMB.white} />
-              )}
-            </div>
-          );
-        })}
+        {/* SMALL TEXT: number style shows just the number, in yellow, left of the words (no box). */}
+        {number && compact && (
+          <div
+            style={{
+              fontFamily: numberFont,
+              fontWeight: numberWeight,
+              fontSize: numberSize,
+              lineHeight: ne ? 1.2 : 1.02,
+              whiteSpace: "nowrap",
+              transform: ne ? undefined : "skewX(-7deg)",
+            }}
+          >
+            <BigText text={number} size={numberSize} color={THUMB.yellow} outline={ne ? 0.05 : 0.07} />
+          </div>
+        )}
+        <div style={{ display: "flex", flexDirection: "column", alignItems: wide || (number && compact) ? "flex-start" : "center" }}>
+          {layout.lines.map((line, li) => {
+            const isKey = line.words.includes(key) && li === layout.lines.length - 1;
+            const s = isKey ? size * KEY_SCALE : size;
+            return (
+              <div
+                key={li}
+                style={{
+                  fontFamily: font,
+                  fontWeight: weight,
+                  fontSize: s,
+                  lineHeight,
+                  whiteSpace: "nowrap",
+                  textTransform: ne ? undefined : "uppercase",
+                  letterSpacing: ne ? 0 : s * 0.005,
+                  transform: ne ? undefined : "skewX(-7deg)",
+                  marginTop: isKey && style === "cinematic" ? s * 0.06 : 0,
+                }}
+              >
+                {isKey && style === "cinematic" ? (
+                  <BrushWord text={words[key] ?? ""} size={s} ne={ne} />
+                ) : (
+                  <BigText
+                    text={line.words.map((i) => words[i]).join(" ")}
+                    size={s}
+                    color={isKey ? THUMB.yellow : THUMB.white}
+                    outline={compact ? (ne ? 0.05 : 0.07) : undefined}
+                  />
+                )}
+              </div>
+            );
+          })}
+        </div>
       </div>
 
       {/* Question style: a giant glowing question mark next to the words. */}
@@ -229,14 +283,20 @@ export function Thumbnail(props: ThumbnailProps) {
         <div
           style={{
             position: "absolute",
-            ...(wide ? { left: 735 * u, top: 60 * u } : { right: 60 * u, top: box.top - 470 * u }),
+            ...(compact
+              ? wide
+                ? { left: box.left + box.width - 10 * u, top: box.top - 70 * u }
+                : { right: 70 * u, top: box.top - 290 * u }
+              : wide
+                ? { left: 735 * u, top: 60 * u }
+                : { right: 60 * u, top: box.top - 470 * u }),
             fontFamily: HEADLINE.en,
-            fontSize: (wide ? 470 : 440) * u,
+            fontSize: (compact ? (wide ? 230 : 260) : wide ? 470 : 440) * u,
             lineHeight: 1,
             color: THUMB.yellow,
             opacity: 0.92,
             transform: "rotate(12deg)",
-            WebkitTextStroke: `${10 * u}px #000`,
+            WebkitTextStroke: `${(compact ? 7 : 10) * u}px #000`,
             paintOrder: "stroke fill",
             filter: `drop-shadow(0 0 ${30 * u}px rgba(255,210,31,0.75)) drop-shadow(0 ${14 * u}px 0 rgba(0,0,0,0.85))`,
           }}
@@ -246,8 +306,8 @@ export function Thumbnail(props: ThumbnailProps) {
       )}
 
       {/* A few sparks (the logo's energy). */}
-      <div style={{ position: "absolute", ...(wide ? { left: box.left + box.width - 20 * u, top: 96 * u } : { right: 70 * u, top: box.top - 60 * u }) }}>
-        <SparkIcon size={(wide ? 44 : 70) * u} color={THUMB.yellow} />
+      <div style={{ position: "absolute", ...(wide ? { left: box.left + box.width - 20 * u, top: compact ? box.top - 40 * u : 96 * u } : { right: 70 * u, top: box.top - 60 * u }) }}>
+        <SparkIcon size={(compact ? (wide ? 32 : 50) : wide ? 44 : 70) * u} color={THUMB.yellow} />
       </div>
 
       {/* Growth series: a brush-stroke ribbon, bottom left ("— NEPAL FACT #12 —"). */}
@@ -259,13 +319,41 @@ export function Thumbnail(props: ThumbnailProps) {
   );
 }
 
+/**
+ * SMALL TEXT: the headline box. Low on the text side (bottom left of a wide picture, under the
+ * photo on a tall one), so the subject keeps most of the picture.
+ * Tall + safe: the words still end above the series ribbon and the 240 px that profile grids cut.
+ */
+export function compactBox(o: {
+  style: ThumbnailStyle;
+  wide: boolean;
+  safe: boolean;
+  u: number;
+  height: number;
+  series: boolean;
+  hasNumber: boolean;
+}): { left: number; top: number; width: number; height: number } {
+  const { u, height } = o;
+  if (o.wide) {
+    const boxH = (o.hasNumber ? 330 : 290) * u;
+    const bottomRoom = (o.series ? 108 : 52) * u;
+    return { left: 52 * u, top: height - bottomRoom - boxH, width: (o.style === "closeup" ? 470 : 520) * u, height: boxH };
+  }
+  const extra = o.hasNumber ? 0.03 : 0; // the number row is taller than two small lines
+  if (o.safe) return { left: 56 * u, top: height * (0.66 - extra), width: 968 * u, height: height * (0.16 + extra) };
+  return { left: 56 * u, top: height * (0.69 - extra), width: 968 * u, height: height * (0.19 + extra) - (o.series ? 60 * u : 0) };
+}
+
 /** Big white (or yellow) words with a thick black outline and a hard black shadow. */
-function BigText({ text, size, color }: { text: string; size: number; color: string }) {
+function BigText({ text, size, color, outline }: { text: string; size: number; color: string; outline?: number }) {
+  // outline = stroke width as a part of the font size. SMALL TEXT uses a thinner one (Devanagari
+  // conjuncts fill up and blur under a thick stroke).
+  const stroke = outline === undefined ? Math.max(5, size * 0.085) : Math.max(3, size * outline);
   return (
     <span
       style={{
         color,
-        WebkitTextStroke: `${Math.max(5, size * 0.085)}px #000`,
+        WebkitTextStroke: `${stroke}px #000`,
         paintOrder: "stroke fill",
         textShadow: `0 ${size * 0.06}px 0 #000, 0 ${size * 0.1}px ${size * 0.22}px rgba(0,0,0,0.85)${
           color === THUMB.yellow ? `, 0 0 ${size * 0.35}px rgba(255,180,0,0.45)` : ""
@@ -380,24 +468,47 @@ function Picture({ media, style }: { media: Media; style: React.CSSProperties })
 /** Colour grade used on every photo: richer colours and contrast, like a film still. */
 const GRADE = "saturate(1.35) contrast(1.15) brightness(1.03)";
 
-function Scene({ style, media, wide, width, height, safe = false }: { style: ThumbnailStyle; media: Media | null; wide: boolean; width: number; height: number; safe?: boolean }) {
-  if (style === "map") return <MapScene media={media} wide={wide} width={width} height={height} safe={safe} />;
+function Scene({
+  style,
+  media,
+  wide,
+  width,
+  height,
+  safe = false,
+  compact = false,
+}: {
+  style: ThumbnailStyle;
+  media: Media | null;
+  wide: boolean;
+  width: number;
+  height: number;
+  safe?: boolean;
+  compact?: boolean;
+}) {
+  if (style === "map") return <MapScene media={media} wide={wide} width={width} height={height} safe={safe} compact={compact} />;
 
   // Where the sharp subject sits: right side (wide) or top (tall).
   // SAFE (tall): the sharp picture starts BELOW the 240 px that profile grids cut off, so a head or a
   // peak is never lost; the blurred copy of the same photo fills the very top.
-  const subject: React.CSSProperties = wide
-    ? { left: style === "closeup" ? "40%" : "34%", top: 0, width: style === "closeup" ? "60%" : "66%", height: "100%" }
-    : safe
-      ? { left: 0, top: "11%", width: "100%", height: style === "closeup" ? "55%" : "52%" }
-      : { left: 0, top: 0, width: "100%", height: style === "closeup" ? "64%" : "60%" };
+  // SMALL TEXT: the photo gets more of the picture, because the words need less room.
+  const subject: React.CSSProperties = compact
+    ? wide
+      ? { left: style === "closeup" ? "30%" : "26%", top: 0, width: style === "closeup" ? "70%" : "74%", height: "100%" }
+      : safe
+        ? { left: 0, top: "11%", width: "100%", height: "60%" }
+        : { left: 0, top: 0, width: "100%", height: "74%" }
+    : wide
+      ? { left: style === "closeup" ? "40%" : "34%", top: 0, width: style === "closeup" ? "60%" : "66%", height: "100%" }
+      : safe
+        ? { left: 0, top: "11%", width: "100%", height: style === "closeup" ? "55%" : "52%" }
+        : { left: 0, top: 0, width: "100%", height: style === "closeup" ? "64%" : "60%" };
   const fade = wide
-    ? "linear-gradient(to right, transparent 0%, #000 22%, #000 100%)"
+    ? `linear-gradient(to right, transparent 0%, #000 ${compact ? 16 : 22}%, #000 100%)`
     : safe
-      ? "linear-gradient(to bottom, transparent 0%, #000 7%, #000 74%, transparent 100%)"
-      : "linear-gradient(to bottom, #000 0%, #000 72%, transparent 100%)";
+      ? `linear-gradient(to bottom, transparent 0%, #000 7%, #000 ${compact ? 80 : 74}%, transparent 100%)`
+      : `linear-gradient(to bottom, #000 0%, #000 ${compact ? 80 : 72}%, transparent 100%)`;
   // SAFE: a gentle zoom only, centred on where the picture check saw the subject (top / middle / bottom).
-  const zoom = safe ? (style === "closeup" ? 1.15 : 1.03) : style === "closeup" ? 1.45 : style === "number" ? 1.1 : 1.04;
+  const zoom = safe ? (style === "closeup" ? 1.15 : 1.03) : style === "closeup" ? (compact ? 1.3 : 1.45) : style === "number" ? 1.1 : 1.04;
   const focusY = media?.subjectZone === "top" ? "18%" : media?.subjectZone === "bottom" ? "78%" : "45%";
   const aim: React.CSSProperties = safe ? { objectPosition: `50% ${focusY}`, transformOrigin: `50% ${focusY}` } : {};
   const tint =
@@ -424,9 +535,14 @@ function Scene({ style, media, wide, width, height, safe = false }: { style: Thu
       {/* 2. Deep blue cinematic light from the text side. */}
       <AbsoluteFill
         style={{
-          background: wide
-            ? `linear-gradient(to right, rgba(4,14,52,0.96) 0%, rgba(7,26,74,0.75) 30%, rgba(7,26,74,0) 60%)`
-            : `linear-gradient(to top, rgba(4,14,52,0.98) 0%, rgba(7,26,74,0.8) 36%, rgba(7,26,74,0) 55%)`,
+          // SMALL TEXT: lighter and lower, so less of the photo is darkened.
+          background: compact
+            ? wide
+              ? `linear-gradient(to right, rgba(4,14,52,0.92) 0%, rgba(7,26,74,0.6) 24%, rgba(7,26,74,0) 46%)`
+              : `linear-gradient(to top, rgba(4,14,52,0.96) 0%, rgba(7,26,74,0.7) 24%, rgba(7,26,74,0) 40%)`
+            : wide
+              ? `linear-gradient(to right, rgba(4,14,52,0.96) 0%, rgba(7,26,74,0.75) 30%, rgba(7,26,74,0) 60%)`
+              : `linear-gradient(to top, rgba(4,14,52,0.98) 0%, rgba(7,26,74,0.8) 36%, rgba(7,26,74,0) 55%)`,
         }}
       />
       {/* 3. The sharp subject, a little zoomed, with soft edges into the backdrop. */}
@@ -518,12 +634,26 @@ const NEPAL = nepalPath();
 const TALL_SAFE = { top: 240, height: 1920 } as const;
 
 // (The map already sits inside the safe middle part of a tall thumbnail, so `safe` changes nothing here.)
-function MapScene({ media, wide, width, height }: { media: Media | null; wide: boolean; width: number; height: number; safe?: boolean }) {
+function MapScene({
+  media,
+  wide,
+  width,
+  height,
+  compact = false,
+}: {
+  media: Media | null;
+  wide: boolean;
+  width: number;
+  height: number;
+  safe?: boolean;
+  compact?: boolean;
+}) {
   // Map box: right side (wide) or upper middle (tall).
-  const mapW = wide ? width * 0.66 : width * 1.02;
+  // SMALL TEXT: a bigger map (more photo), since the words take less room.
+  const mapW = wide ? width * (compact ? 0.74 : 0.66) : width * (compact ? 1.08 : 1.02);
   const mapH = mapW * 0.56;
-  const left = wide ? width * 0.33 : (width - mapW) / 2;
-  const top = wide ? (height - mapH) / 2 + height * 0.04 : height * 0.2;
+  const left = wide ? width * (compact ? 0.25 : 0.33) : (width - mapW) / 2;
+  const top = wide ? (height - mapH) / 2 + height * (compact ? 0 : 0.04) : height * (compact ? 0.24 : 0.2);
   const src = media?.kind === "image" ? media.src : null;
   return (
     <AbsoluteFill>
@@ -576,9 +706,13 @@ function MapScene({ media, wide, width, height }: { media: Media | null; wide: b
       {/* Readable text area: dark on the left (wide) or the bottom (tall). */}
       <AbsoluteFill
         style={{
-          background: wide
-            ? "linear-gradient(to right, rgba(3,6,24,0.85) 0%, rgba(3,6,24,0.4) 35%, transparent 55%)"
-            : "linear-gradient(to top, rgba(3,6,24,0.92) 0%, rgba(3,6,24,0.55) 35%, transparent 52%)",
+          background: compact
+            ? wide
+              ? "linear-gradient(to right, rgba(3,6,24,0.8) 0%, rgba(3,6,24,0.3) 26%, transparent 42%)"
+              : "linear-gradient(to top, rgba(3,6,24,0.9) 0%, rgba(3,6,24,0.5) 24%, transparent 38%)"
+            : wide
+              ? "linear-gradient(to right, rgba(3,6,24,0.85) 0%, rgba(3,6,24,0.4) 35%, transparent 55%)"
+              : "linear-gradient(to top, rgba(3,6,24,0.92) 0%, rgba(3,6,24,0.55) 35%, transparent 52%)",
         }}
       />
       <AbsoluteFill style={{ background: "radial-gradient(ellipse at 55% 45%, transparent 55%, rgba(0,0,0,0.55) 100%)" }} />

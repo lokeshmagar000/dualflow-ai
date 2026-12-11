@@ -22,3 +22,15 @@ test("number style takes the number out of the words; the last word is the key w
   assert.deepEqual(splitHeadline("सगरमाथाका ३ रहस्य", "number"), { number: "३", words: ["सगरमाथाका", "रहस्य"], key: 1 });
   assert.deepEqual(splitHeadline("Who built this?", "question"), { number: null, words: ["Who", "built", "this?"], key: 2 });
 });
+
+test("SMALL TEXT: the headline box stays low and inside the safe part of tall thumbnails", async () => {
+  const { compactBox } = await import("./remotion/Thumbnail");
+  const wide = compactBox({ style: "cinematic", wide: true, safe: false, u: 1, height: 720, series: true, hasNumber: false });
+  assert.ok(wide.top > 720 * 0.4, "wide words start in the lower half");
+  assert.ok(wide.top + wide.height <= 720 - 100, "wide words end above the series ribbon");
+  for (const hasNumber of [false, true]) {
+    const tall = compactBox({ style: "number", wide: false, safe: true, u: 1, height: 1920, series: true, hasNumber });
+    assert.ok(tall.top + tall.height <= 1920 - 240, "tall words end above the 240 px that profile grids cut");
+    assert.ok(tall.top >= 1920 * 0.6, "tall words sit under the photo");
+  }
+});
