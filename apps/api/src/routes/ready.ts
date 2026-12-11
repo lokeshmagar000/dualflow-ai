@@ -4,7 +4,8 @@
  *   GET  /ready?show=waiting|uploaded|all&page=1   finished stories, newest first, 10 per page
  *   GET  /ready/zip?show=waiting|uploaded|all      "Download all": every video of that tab in one .zip
  *   GET  /ready/zip?story=<id>                     "Download this topic": only that topic's Nepali + English pair
- *   GET  /variants/:id/download/:kind              video, thumbnail, srt or clip (?inline=1 to play/show it,
+ *   GET  /variants/:id/download/:kind              video, thumbnail, srt, text or clip (?inline=1 to play/show it,
+ *                                                  text = the ONE .txt: title, description, hashtags, sources,
  *                                                  thumbnail: ?size=shorts|youtube|feed for another size,
  *                                                  clip: ?n=1|2|3 = a short cut from a full video,
  *                                                  clipthumb: ?n=1|2|3 = that short's own 9:16 thumbnail)
@@ -15,11 +16,11 @@ import type { FastifyInstance } from "fastify";
 import archiver from "archiver";
 import { prisma, type Prisma } from "@dualflow/db";
 import { contentTypeFor, downloadUrlFor, fileExists, fileSize, readFile, readStream, storageDriver, storageLabel, storageProblem } from "@dualflow/storage";
-import { captionText, contentRules, descriptionText, titleText, requiredCredits, shortDescription, facebookCheck, GROWTH_CATEGORY, growthSeries, pinnedComment, postAtFor, seriesLabel, seriesPlaylist, slotOfDay, type Language } from "@dualflow/shared";
+import { captionText, contentRules, descriptionText, titleText, requiredCredits, sourceLines, videoTextFile, type FactSource, shortDescription, facebookCheck, GROWTH_CATEGORY, growthSeries, pinnedComment, postAtFor, seriesLabel, seriesPlaylist, slotOfDay, type Language } from "@dualflow/shared";
 import { POLITICS_CATEGORY, politicsSeries, sourceName, THUMBNAIL_SIZE_NAMES, thumbnailKeyFor, type ThumbnailSizeName } from "@dualflow/shared";
 import { getDefaultWorkspace } from "../workspace";
 
-const KINDS = ["video", "thumbnail", "srt", "clip", "clipthumb"] as const;
+const KINDS = ["video", "thumbnail", "srt", "clip", "clipthumb", "text"] as const;
 type Kind = (typeof KINDS)[number];
 
 /** "Why Mount Everest grows!" -> "why-mount-everest-grows" (letters a-z and numbers only). */
@@ -37,7 +38,7 @@ export function slugify(text: string, max = 50): string {
 
 /** e.g. "2026-11-20-en-why-mount-everest-grows.mp4". Nepali titles use the English title for the name. */
 export function downloadName(opts: { createdAt: Date; language: string; englishTitle: string; kind: Kind; size?: string; n?: number }): string {
-  const ext = { video: "mp4", thumbnail: "jpg", srt: "srt", clip: "mp4", clipthumb: "jpg" }[opts.kind];
+  const ext = { video: "mp4", thumbnail: "jpg", srt: "srt", clip: "mp4", clipthumb: "jpg", text: "txt" }[opts.kind];
   const extra =
     opts.kind === "thumbnail" ? `-thumbnail${opts.size ? `-${opts.size}` : ""}` : opts.kind === "srt" ? "-subtitles" : opts.kind === "clip" ? `-short-${opts.n ?? 1}` : opts.kind === "clipthumb" ? `-short-${opts.n ?? 1}-thumbnail` : "";
   // CONTENT RULES V3: the language in BIG letters first, so a Nepali video never goes to the English page by mistake.
@@ -75,7 +76,50 @@ export function clipsOf(value: unknown): Clip[] {
 }
 
 /**
- * CONTENT RULES V3: the text files put next to each video in the zip, with NO labels inside
+ * Which text files go next to each video (2026-12-11 owner ask):
+ *   "one"   (default)         ONE <video>.txt: Title, Description, Hashtags, Sources (videoTextFile)
+ *   "split" (TEXT_FILES=split) the PR #66 files: -title.txt, -description.txt, -caption.txt, -pinned-comment.txt
+ * CONTENT_RULES=v2 still gives the very old "-text.txt" with TITLE:/DESCRIPTION: labels.
+ */
+export function textFilesMode(env: Record<string, string | undefined> = process.env): "one" | "split" {
+  return (env.TEXT_FILES ?? "").trim().toLowerCase() === "split" ? "split" : "one";
+}
+
+/**
+ * The web pages a video's facts came from: the news the topic came from first, then the
+ * research's facts and pages. At most 8, no repeats. Used for the Sources part of the text file
+ * and for the politics "check these sources" list.
+ */
+export function factSourcesOf(topicSources: unknown, research: unknown, max = 8): { name: string; url: string }[] {
+  const list: { name: string; url: string }[] = [];
+  const add = (url: string | undefined | null, name?: string | null) => {
+    if (typeof url !== "string" || !/^https?:\/\//i.test(url) || list.some((l) => l.url === url) || list.length >= max) return;
+    list.push({ url, name: name || sourceName(url) || url });
+  };
+  const news = Array.isArray(topicSources) ? (topicSources as { url?: string; publisher?: string; title?: string }[]) : [];
+  for (const n of news) add(n?.url, n?.publisher ? `${n.publisher}: ${n.title ?? ""}` : n?.title);
+  const r = (research && typeof research === "object" ? research : {}) as { facts?: { sourceUrl?: string }[]; sources?: { url: string; title: string }[] };
+  for (const f of Array.isArray(r.facts) ? r.facts : []) add(f?.sourceUrl);
+  for (const x of Array.isArray(r.sources) ? r.sources : []) add(x?.url, x?.url ? sourceName(x.url, x.title) : null);
+  return list;
+}
+
+/**
+ * The text file(s) put next to ONE video in the zip, as { suffix, text }.
+ * Default: ONE file, suffix ".txt" (the video name with .txt instead of .mp4).
+ */
+export function zipTextFiles(
+  v: { title: string | null; description: string | null; hashtags: string[]; comment?: string | null; language?: Language; format?: "SHORT" | "LONG" },
+  sources: FactSource[] = [],
+  env: Record<string, string | undefined> = process.env,
+): { suffix: string; text: string }[] {
+  if (contentRules(env) !== "v3") return [{ suffix: "-text.txt", text: uploadText(v) }];
+  if (textFilesMode(env) === "split") return uploadFiles(v);
+  return [{ suffix: ".txt", text: videoTextFile(v, { language: v.language, format: v.format, sources, env }) }];
+}
+
+/**
+ * TEXT_FILES=split (PR #66): the text files put next to each video in the zip, with NO labels inside
  * (people pasted the old file whole, so captions started with "TITLE:"):
  *   <video>-title.txt           the title only (one line): paste it in the Title box (YouTube, TikTok, Facebook)
  *   <video>-description.txt     the description only (short text + question, required credit, hashtags):
@@ -184,7 +228,10 @@ export async function readyRoutes(app: FastifyInstance) {
     // picture went browser -> dashboard -> API -> R2, which made the page slow to fill.
     // (Making the address is quick: it is signed here, without asking R2.)
     const withPictures = await Promise.all(
-      stories.map(async ({ research, myPictures, topic: { sources, ...topic }, ...s }) => ({
+      stories.map(async ({ research, myPictures, topic: { sources, ...topic }, ...s }) => {
+        // The web pages this story's facts came from (for the Sources box and the text file).
+        const facts = factSourcesOf(sources, research);
+        return {
         ...s,
         topic,
         // "My pictures": small previews (photos) and names, for the panel under the story.
@@ -204,17 +251,20 @@ export async function readyRoutes(app: FastifyInstance) {
             facebook: s.format === "LONG" ? null : facebookCheck({ language: v.language as Language, hookLines: hookLinesOf(style), title: v.title, description: v.description, hashtags: v.hashtags }),
             thumbnails: thumbnails.map(() => ({ id: "latest" })),
             thumbnailUrl: thumbnails[0] && v.outputKey ? await downloadUrlFor(thumbnails[0].storageKey, { inline: true }) : null,
+            // SOURCES part of the one text file: credit/source lines + the fact pages.
+            sources: sourceLines(v.description, facts),
           })),
         ),
-      })),
+        };
+      }),
     );
     return { stories: withPictures, total, page, pageSize: PAGE_SIZE, videoCount: Math.min(videoCount, ZIP_MAX_VIDEOS) };
   });
 
   /**
    * "Download all": one .zip with every video of the tab (newest first, up to ZIP_MAX_VIDEOS).
-   * Inside: a "Nepali" and an "English" folder, each video with its thumbnail and a .txt
-   * holding ONLY the title, a short description and the hashtags (no photo credits or sources).
+   * Inside: a "Nepali" and an "English" folder, each video with its thumbnail, its .srt and ONE .txt
+   * (top to bottom: Title, Description, Hashtags, Sources).
    * Files flow straight from R2 into the zip ("streaming"), one at a time, so even
    * a big zip needs very little memory on the free server.
    */
@@ -239,7 +289,7 @@ export async function readyRoutes(app: FastifyInstance) {
         thumbnails: { select: { storageKey: true, sizes: true }, orderBy: { createdAt: "desc" }, take: 1 },
         subtitles: { select: { storageKey: true }, orderBy: { createdAt: "desc" }, take: 1 },
         style: true,
-        story: { select: { createdAt: true, format: true, topic: { select: { title: true, category: true, series: true, episode: true } }, variants: { select: { language: true, title: true } } } },
+        story: { select: { createdAt: true, format: true, research: true, topic: { select: { title: true, category: true, series: true, episode: true, sources: true } }, variants: { select: { language: true, title: true } } } },
       },
       orderBy: [{ story: { createdAt: "desc" } }, { language: "desc" }],
       take: ZIP_MAX_VIDEOS,
@@ -280,10 +330,10 @@ export async function readyRoutes(app: FastifyInstance) {
             if (c.thumbKey) await addAndWait(zip, await readStream(c.thumbKey).catch(() => null), `${folder}/Shorts/${downloadName({ ...base, kind: "clipthumb", n: i + 1 })}`);
           }
           const comment = growthFor({ language: v.language as Language, format: v.story.format, createdAt: v.story.createdAt, topic: v.story.topic, style: v.style, slot: 0 }).pinnedComment;
-          if (contentRules() === "v3") {
-            for (const f of uploadFiles({ ...v, comment, language: v.language as Language, format: v.story.format })) zip.append(f.text, { name: `${folder}/${videoName.replace(/\.mp4$/, "")}${f.suffix}` });
-          } else {
-            zip.append(uploadText({ ...v, comment }), { name: `${folder}/${videoName.replace(/\.mp4$/, "")}-text.txt` });
+          // ONE text file per video (Title, Description, Hashtags, Sources); TEXT_FILES=split = the old 3-4 files.
+          const sources = factSourcesOf(v.story.topic.sources, v.story.research);
+          for (const f of zipTextFiles({ ...v, comment, language: v.language as Language, format: v.story.format }, sources)) {
+            zip.append(f.text, { name: `${folder}/${videoName.replace(/\.mp4$/, "")}${f.suffix}` });
           }
         }
         await zip.finalize();
@@ -313,14 +363,36 @@ export async function readyRoutes(app: FastifyInstance) {
         include: {
           thumbnails: { orderBy: { createdAt: "desc" }, take: 1 },
           subtitles: { orderBy: { createdAt: "desc" }, take: 1 },
-          story: { select: { createdAt: true, topic: { select: { title: true } }, variants: { select: { language: true, title: true } } } },
+          story: {
+            select: {
+              createdAt: true,
+              format: true,
+              research: kind === "text", // only the text file needs the research's sources
+              topic: { select: { title: true, category: true, series: true, episode: true, sources: kind === "text" } },
+              variants: { select: { language: true, title: true } },
+            },
+          },
         },
       });
       if (!variant) return reply.code(404).send({ error: "Video not found" });
+
+      // The ONE text file (Title, Description, Hashtags, Sources) is made here from the database,
+      // the same way as in the zip. It is not stored in R2.
+      if (kind === "text") {
+        const englishTitle = variant.story.variants.find((v) => v.language === "en")?.title || variant.story.topic.title;
+        const language = variant.language as Language;
+        const comment = growthFor({ language, format: variant.story.format, createdAt: variant.story.createdAt, topic: variant.story.topic, style: variant.style, slot: 0 }).pinnedComment;
+        const text = videoTextFile({ ...variant, comment }, { language, format: variant.story.format, sources: factSourcesOf(variant.story.topic.sources, variant.story.research) });
+        const fileName = downloadName({ createdAt: variant.story.createdAt, language: variant.language, englishTitle, kind });
+        return reply
+          .header("content-type", "text/plain; charset=utf-8")
+          .header("content-disposition", `${req.query.inline === "1" ? "inline" : "attachment"}; filename="${fileName}"`)
+          .send(text);
+      }
       // Full video: ?n=1|2|3 = which short.
       const n = kind === "clip" || kind === "clipthumb" ? Math.floor(Number(req.query.n) || 1) : undefined;
       const clip = n ? clipsOf(variant.clips)[n - 1] : undefined;
-      let key = { video: variant.outputKey, thumbnail: variant.thumbnails[0]?.storageKey, srt: variant.subtitles[0]?.storageKey, clip: clip?.key, clipthumb: clip?.thumbKey }[kind];
+      let key = { video: variant.outputKey, thumbnail: variant.thumbnails[0]?.storageKey, srt: variant.subtitles[0]?.storageKey, clip: clip?.key, clipthumb: clip?.thumbKey, text: null }[kind];
       // Another thumbnail size: only one that was really made for this video.
       const size = kind === "thumbnail" ? (req.query.size as ThumbnailSizeName | undefined) : undefined;
       if (size) {
@@ -400,15 +472,7 @@ function addAndWait(zip: archiver.Archiver, stream: NodeJS.ReadableStream | null
 /** Series name and up to 8 sources (news first, then the research's facts) of a politics video. */
 function politicsInfo(topic: { category: string | null; series: string | null }, sources: unknown, research: unknown) {
   if (topic.category !== POLITICS_CATEGORY) return null;
-  const list: { name: string; url: string }[] = [];
-  const add = (url: string | undefined | null, name?: string | null) => {
-    if (!url || list.some((l) => l.url === url) || list.length >= 8) return;
-    list.push({ url, name: name || sourceName(url) || url });
-  };
-  for (const n of (sources as { url: string; publisher?: string; title?: string }[] | null) ?? []) add(n.url, n.publisher ? `${n.publisher}: ${n.title ?? ""}` : n.title);
-  const r = (research ?? {}) as { facts?: { sourceUrl?: string }[]; sources?: { url: string; title: string }[] };
-  for (const f of r.facts ?? []) add(f.sourceUrl);
-  for (const x of r.sources ?? []) add(x.url, sourceName(x.url, x.title));
+  const list = factSourcesOf(sources, research);
   const series = politicsSeries(topic.series);
   return { series: series?.nameEn ?? "Nepal News & Politics", sources: list };
 }

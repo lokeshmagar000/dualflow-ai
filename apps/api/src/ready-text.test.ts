@@ -1,7 +1,7 @@
 /** CONTENT RULES V3: zip text files without "TITLE:" labels, and the language first in file names. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { downloadName, hookLinesOf, uploadFiles, uploadText } from "./routes/ready";
+import { downloadName, factSourcesOf, hookLinesOf, textFilesMode, uploadFiles, uploadText, zipTextFiles } from "./routes/ready";
 
 const video = {
   title: "Nepal had 100 rhinos left. Now 752.",
@@ -99,4 +99,56 @@ test("title and description get their own files (2026-12-10 owner ask): Title bo
   assert.ok((description.match(/#/g) ?? []).length <= 3);
   // The caption = the title + the description (nothing lost, nothing extra).
   assert.equal(captionOf(files).replace(/\s+/g, " "), `${ne.title}\n${description}`.replace(/\s+/g, " "));
+});
+
+test("ONE text file per video (2026-12-11 owner ask): Title, Description, Hashtags, Sources, top to bottom", () => {
+  const ne = {
+    title: "एक सयभन्दा बढी स्तनधारी जीवहरू नेपालको हिमालमा बस्छन्",
+    description:
+      "नेपालको सानो क्षेत्रफलमा २०८ प्रजातिका स्तनधारी जीवहरू पाइन्छन्।\nतपाईंलाई कुन हिमाली जीव मन पर्छ?\n\n📷 फोटो: Wikimedia Commons: Ninara31 (CC BY 2.0)\nस्रोत: DNPWC",
+    hashtags: ["wildlife", "नेपाल", "NamasteFacts", "shorts", "facts"],
+    comment: "",
+    language: "ne" as const,
+    format: "SHORT" as const,
+  };
+  const sources = factSourcesOf(null, { sources: [{ url: "https://dnpwc.gov.np/mammals", title: "DNPWC" }], facts: [{ sourceUrl: "https://dnpwc.gov.np/mammals" }, { sourceUrl: "not a url" }] });
+  const files = zipTextFiles(ne, sources, {});
+  assert.equal(files.length, 1, "exactly one text file");
+  assert.equal(files[0]!.suffix, ".txt");
+  const text = files[0]!.text;
+  // The four parts, in the owner's order.
+  const at = ["TITLE", "DESCRIPTION", "HASHTAGS", "SOURCES"].map((h) => text.indexOf(`${h}\n`));
+  assert.ok(at.every((i, n) => i >= 0 && (n === 0 || i > at[n - 1]!)), `order: ${at}`);
+  assert.ok(text.startsWith(`TITLE\n${ne.title}\n\nDESCRIPTION\n`));
+  // Description: fact + question + the one required credit, no hashtags, no "स्रोत".
+  const description = text.slice(at[1]!, at[2]!);
+  assert.match(description, /२०८ प्रजातिका/);
+  assert.match(description, /📷 फोटो\/भिडियो: Ninara31/);
+  assert.doesNotMatch(description, /#|स्रोत/);
+  // Hashtags: max 3 on a short.
+  const hashtags = text.slice(at[2]!, at[3]!);
+  assert.ok((hashtags.match(/#/g) ?? []).length <= 3 && (hashtags.match(/#/g) ?? []).length >= 1);
+  // Sources: the saved credit + source lines and the fact web page, once each.
+  const sourcesPart = text.slice(at[3]!);
+  assert.match(sourcesPart, /स्रोत: DNPWC/);
+  assert.match(sourcesPart, /📷 फोटो: Wikimedia Commons: Ninara31/);
+  assert.equal(sourcesPart.split("https://dnpwc.gov.np/mammals").length - 1, 1);
+  assert.doesNotMatch(sourcesPart, /not a url/);
+  assert.doesNotMatch(text, /PINNED COMMENT/);
+});
+
+test("the one text file: pinned comment at the end, '-' for an empty part", () => {
+  const text = zipTextFiles({ ...video, description: "Just a fact." }, [], {})[0]!.text;
+  assert.match(text, /SOURCES\n-\n\nPINNED COMMENT \(post it, then pin it\)\n💬 Did you know this\?\n$/);
+});
+
+test("TEXT_FILES=split brings back the PR #66 files; CONTENT_RULES=v2 the old -text.txt", () => {
+  assert.equal(textFilesMode({}), "one");
+  assert.deepEqual(zipTextFiles(video, [], { TEXT_FILES: "split" }).map((f) => f.suffix), ["-title.txt", "-description.txt", "-caption.txt", "-pinned-comment.txt"]);
+  assert.deepEqual(zipTextFiles(video, [], { CONTENT_RULES: "v2" }).map((f) => f.suffix), ["-text.txt"]);
+});
+
+test("the text file is named like its video", () => {
+  const name = downloadName({ createdAt: new Date("2026-12-11T01:00:00Z"), language: "en", englishTitle: "Nepal rhinos", kind: "text" });
+  assert.match(name, /-en-nepal-rhinos\.txt$/);
 });

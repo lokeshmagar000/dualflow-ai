@@ -1,5 +1,5 @@
 /**
- * /download/<variantId>/<video|thumbnail|srt|clip>   (add ?inline=1 to play or show it in the page;
+ * /download/<variantId>/<video|thumbnail|srt|text|clip>   (text = the ONE .txt; add ?inline=1 to play or show it in the page;
  *                                               thumbnails: ?size=shorts|youtube|feed for other sizes;
  *                                               clip: ?n=1|2|3 = a short cut from a full video;
  *                                               clipthumb: ?n=1|2|3 = that short's 9:16 thumbnail)
@@ -13,7 +13,7 @@
  */
 import { apiRaw, envPlace, hostName, oneServerMode, problemText, storageSetup } from "@/lib/api";
 
-const KINDS = new Set(["video", "thumbnail", "srt", "clip", "clipthumb"]);
+const KINDS = new Set(["video", "thumbnail", "srt", "clip", "clipthumb", "text"]);
 
 export async function GET(req: Request, { params }: { params: Promise<{ variantId: string; kind: string }> }) {
   const { variantId, kind } = await params;
