@@ -793,6 +793,7 @@ const render: Step = async (data) => {
     });
     console.log(`[render] ${language} thumbnail: ${mainSize} size, style ${thumbStyle}`);
     const thumbFile = path.join(job.dir, "thumbnail.jpg");
+    const thumbCompact = (process.env.THUMB_TEXT ?? "").trim().toLowerCase() !== "big";
     await renderThumbnail(
       {
         format,
@@ -807,6 +808,8 @@ const render: Step = async (data) => {
         // Growth series: the same coloured "NEPAL FACT #12" badge on every episode.
         ...(thumbSeries ? { series: thumbSeries } : {}),
         ...(subjectOn ? { safe: true } : {}),
+        // SMALL TEXT (2026-12-11): smaller words, plain number, clean Nepali font. THUMB_TEXT=big = old look.
+        ...(thumbCompact ? { compact: true } : {}),
       },
       thumbFile,
     );
@@ -865,6 +868,7 @@ const render: Step = async (data) => {
               accent,
               ...(thumbSeries ? { series: thumbSeries } : {}),
               ...(subjectOn ? { safe: true } : {}),
+              ...(thumbCompact ? { compact: true } : {}),
             },
             file,
           );

@@ -130,6 +130,12 @@ export type ThumbnailProps = {
    * top of the subject (a head, a peak) is never cut. Leave out = the layout before.
    */
   safe?: boolean;
+  /**
+   * SMALL TEXT (owner, 2026-12-11): smaller words so the photo stays clearly visible, the number
+   * without its red box, and a clean Devanagari font for Nepali. Leave out = the big text before
+   * (THUMB_TEXT=big in the worker).
+   */
+  compact?: boolean;
 };
 
 export const FPS = 30;
