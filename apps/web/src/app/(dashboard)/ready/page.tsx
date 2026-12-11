@@ -10,7 +10,8 @@ import { setUploaded, uploadAll, uploadVideo } from "./actions";
 import { TikTokUploadButton } from "@/components/TikTokUploadButton";
 import { MyPictures } from "@/components/MyPictures";
 import { ShortsPinnedComment } from "@/components/GrowthControls";
-import { captionText, descriptionText, LONG_LINK_PLACEHOLDER, pinnedComment, shortDescription } from "@dualflow/shared";
+import { descriptionText, LONG_LINK_PLACEHOLDER, pinnedComment } from "@dualflow/shared";
+import type { ReactNode } from "react";
 
 /**
  * Ready to upload: every finished video, Nepali and English side by side.
@@ -187,15 +188,10 @@ export default async function ReadyPage({ searchParams }: { searchParams: Promis
 }
 
 function VideoCard({ v, canUpload, tiktok, wide = false }: { v: ReadyVariant; canUpload: boolean; tiktok: boolean; wide?: boolean }) {
-  const tags = (v.hashtags ?? []).map((h) => `#${h.replace(/^#/, "")}`);
-  // Short description without photo credits / sources (they stay saved, but are not pasted).
-  const description = shortDescription(v.description);
-  // The whole Description box (YouTube, TikTok, Facebook): description + required credit + hashtags,
-  // never the title (the title has its own Copy button above). Same rules as the caption.
-  const fullText = descriptionText({ title: v.title, description: v.description, hashtags: v.hashtags ?? [] }, { language: v.language, format: wide ? "LONG" : "SHORT" });
-  // The whole caption for TikTok, Facebook and Instagram: title, description, hashtags. No labels.
-  // Fix list (2026-12-10): a short's caption = 2 lines + question + max 3 hashtags.
-  const caption = captionText({ title: v.title, description: v.description, hashtags: v.hashtags ?? [] }, { language: v.language, format: wide ? "LONG" : "SHORT" });
+  // SIMPLE COPY (owner ask 2026-12-11): only 3 boxes, one Copy button each, for every platform:
+  //   1. Title   2. Description + hashtags (one text, never the title)   3. Pinned comment
+  // Description = short text + question + the one required licence credit, then the hashtags.
+  const descriptionAndTags = descriptionText({ title: v.title, description: v.description, hashtags: v.hashtags ?? [] }, { language: v.language, format: wide ? "LONG" : "SHORT" });
   const hasVideo = Boolean(v.outputKey);
   const hasThumb = (v.thumbnails?.length ?? 0) > 0 && hasVideo;
   // Direct R2 address when there is one (fast); otherwise through the dashboard.
@@ -247,33 +243,13 @@ function VideoCard({ v, canUpload, tiktok, wide = false }: { v: ReadyVariant; ca
         </div>
 
         <div className="min-w-0 flex-1 space-y-3">
-          <Field label="Title" text={v.title ?? ""} lang={v.language} big />
-          <Field label="Description" text={description} lang={v.language} />
-          <Hashtags tags={tags} lang={v.language} />
-          {v.sources && <Sources lines={v.sources} lang={v.language} />}
-          {caption && (
-            <div className="flex items-center justify-between gap-2 rounded-md bg-brand-tint px-3 py-2">
-              <span className="text-xs text-brand-fg">Caption for TikTok, Facebook and Instagram ({langName} page)</span>
-              <CopyButton text={caption} label="Copy caption" />
-            </div>
+          <CopyBox label="Title" text={v.title ?? ""} lang={v.language} big />
+          <CopyBox label="Description + hashtags" text={descriptionAndTags} lang={v.language} />
+          {v.pinnedComment && (
+            <CopyBox label="Pinned comment (post it, then pin it)" text={v.pinnedComment} lang={v.language}
+              note={v.playlist ? <>Add it to the playlist <b lang={v.language}>{v.playlist}</b>.</> : undefined} />
           )}
           {v.facebook && <FacebookCheckBox check={v.facebook} />}
-          {fullText && (
-            <div className="flex items-center justify-between gap-2 rounded-md bg-subtle px-3 py-2">
-              <span className="text-xs text-fg3">Description box (YouTube, TikTok, Facebook): text + hashtags, no title</span>
-              <CopyButton text={fullText} label="Copy description" />
-            </div>
-          )}
-          {v.pinnedComment && (
-            <div className="rounded-md border border-stroke p-3">
-              <div className="mb-1 flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-fg3">Pinned comment (post it, then pin it)</span>
-                <CopyButton text={v.pinnedComment} />
-              </div>
-              <p lang={v.language} className="whitespace-pre-line break-words text-sm text-fg2">{v.pinnedComment}</p>
-              {v.playlist && <p className="mt-2 text-xs text-fg3">Add it to the playlist <b lang={v.language}>{v.playlist}</b>.</p>}
-            </div>
-          )}
           {v.durationSec != null && (
             <p className="text-xs text-fg3">
               {wide ? `${Math.floor(v.durationSec / 60)} min ${Math.round(v.durationSec % 60)} s, wide 16:9 (normal YouTube video)` : `${Math.round(v.durationSec)} seconds, vertical 9:16`}
@@ -386,65 +362,18 @@ function FacebookCheckBox({ check }: { check: NonNullable<ReadyVariant["facebook
   );
 }
 
-function Field({ label, text, lang, big }: { label: string; text: string; lang: string; big?: boolean }) {
+/** One copy box: a label, ONE Copy button, and the text exactly as it will be pasted. */
+function CopyBox({ label, text, lang, big, note }: { label: string; text: string; lang: string; big?: boolean; note?: ReactNode }) {
   return (
-    <div>
+    <div className="rounded-md border border-stroke p-3">
       <div className="mb-1 flex items-center justify-between gap-2">
         <span className="text-xs font-semibold text-fg3">{label}</span>
         {text && <CopyButton text={text} />}
       </div>
-      <p lang={lang} className={`whitespace-pre-line break-words ${big ? "font-semibold" : "max-h-32 overflow-y-auto text-fg2"}`}>
+      <p lang={lang} className={`whitespace-pre-line break-words ${big ? "font-semibold" : "max-h-40 overflow-y-auto text-sm text-fg2"}`}>
         {text || "Not written"}
       </p>
-    </div>
-  );
-}
-
-/**
- * SOURCES: where the facts and pictures came from (the last part of the one text file).
- * Only to check; it is not pasted with the post (the one licence credit is already in the description).
- */
-function Sources({ lines, lang }: { lines: string[]; lang: string }) {
-  return (
-    <details className="rounded-md border border-stroke px-3 py-2">
-      <summary className="cursor-pointer text-xs font-semibold text-fg3">Sources ({lines.length})</summary>
-      {lines.length === 0 ? (
-        <p className="mt-1 text-sm text-fg3">No sources saved for this video</p>
-      ) : (
-        <div className="mt-1">
-          <ul lang={lang} className="space-y-0.5 break-words text-sm text-fg2">
-            {lines.map((l) => <li key={l}>{l}</li>)}
-          </ul>
-          <div className="mt-1 flex justify-end"><CopyButton text={lines.join("\n")} label="Copy sources" /></div>
-        </div>
-      )}
-    </details>
-  );
-}
-
-/**
- * Trending hashtags for this video, as chips. The first 3 are marked "Top":
- * YouTube shows the first 3 hashtags above the video title.
- */
-function Hashtags({ tags, lang }: { tags: string[]; lang: string }) {
-  return (
-    <div>
-      <div className="mb-1 flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-fg3">Trending hashtags ({tags.length})</span>
-        {tags.length > 0 && <CopyButton text={tags.join(" ")} label="Copy hashtags" />}
-      </div>
-      {tags.length === 0 ? (
-        <p className="text-fg3">Not written</p>
-      ) : (
-        <ul lang={lang} className="flex flex-wrap gap-1.5">
-          {tags.map((t, i) => (
-            <li key={t} className={`rounded-full px-2.5 py-0.5 text-sm ${i < 3 ? "bg-brand text-white" : "bg-subtle text-fg2"}`}
-              title={i < 3 ? "Top hashtag: YouTube shows the first 3 above the title" : undefined}>
-              {t}
-            </li>
-          ))}
-        </ul>
-      )}
+      {note && <p className="mt-2 text-xs text-fg3">{note}</p>}
     </div>
   );
 }
