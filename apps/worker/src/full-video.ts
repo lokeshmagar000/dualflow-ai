@@ -21,8 +21,9 @@
 import { prisma, Prisma } from "@dualflow/db";
 import { enqueue } from "@dualflow/queue";
 import { JOB_NAMES, LANGUAGES, POLITICS_CATEGORY, type Language } from "@dualflow/shared";
-import { suggestTopic, topicNotes, type TopicSource } from "@dualflow/ai";
+import { AIQuotaError, isPermanentError, suggestTopic, topicNotes, type TopicSource } from "@dualflow/ai";
 import { applyDashboardAiChoice } from "./ai-choice";
+import { retryTemporary } from "./retry";
 
 /** Read "url | publisher | headline | date" lines (only the url is required). Bad lines are skipped. */
 export function parseSources(text: string): TopicSource[] {
@@ -113,11 +114,17 @@ async function weeklyTopic(workspaceId: string): Promise<{ title: string; notes:
     select: { title: true },
   });
   const brand = await prisma.brandProfile.findUnique({ where: { workspaceId } });
-  const { idea, costs } = await suggestTopic({
-    recentTitles: recent.map((t) => t.title),
-    niche: process.env.AUTO_TOPIC_NICHE || brand?.niche || undefined,
-    extra: WEEKLY_FULL_BRIEF,
-  });
+  // The topic pick runs here, not in the queue, so nothing else retries it: a short "busy" from
+  // the AI (Gemini HTTP 503 on 2026-12-10) used to lose the whole week's full video.
+  const { idea, costs } = await retryTemporary(
+    () =>
+      suggestTopic({
+        recentTitles: recent.map((t) => t.title),
+        niche: process.env.AUTO_TOPIC_NICHE || brand?.niche || undefined,
+        extra: WEEKLY_FULL_BRIEF,
+      }),
+    { label: "Weekly full video topic", isPermanent: (err) => isPermanentError(err) || err instanceof AIQuotaError },
+  );
   if (costs.length) await prisma.costEvent.createMany({ data: costs.map((c) => ({ workspaceId, ...c })) });
   return { title: idea.title, notes: topicNotes(idea) };
 }
