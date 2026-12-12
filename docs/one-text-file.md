@@ -4,46 +4,40 @@ Since 2026-12-11 every video in the zip (and the **Text file (.txt)** button on 
 **one** text file next to it, named like the video (`NEPALI-2026-12-11-ne-<name>.txt`).
 The subtitles stay in their own `.srt` file.
 
-Inside, from top to bottom:
+Inside, from top to bottom, with **no headings** (since 2026-12-12), just one blank line between parts:
 
 ```
-TITLE
 Nepal had 100 rhinos left. Now 752.
 
-DESCRIPTION
 In 1965 only 100 rhinos lived in Chitwan.
 
 Would you visit Chitwan?
 
 📷 Credit: Hari B (CC BY 4.0), Wikimedia Commons
 
-HASHTAGS
 #rhino #nepal #NamasteFacts
 
-SOURCES
 📷 Photos: Unsplash: Ram K · Wikimedia Commons: Hari B (CC BY 4.0)
 Source: DNPWC rhino count 2021
 wwfnepal.org: https://www.wwfnepal.org/rhino
 
-PINNED COMMENT (post it, then pin it)
 💬 Which animal next?
 ```
 
-- **Title**: paste in the Title box.
-- **Description**: paste in the Description box. The one credit line stays only when a picture's
-  licence needs it (Wikimedia Commons CC BY), as before.
-- **Hashtags**: shorts get at most 3, as before.
-- **Sources**: where the facts and pictures came from. For checking; you do not need to paste it.
-- **Pinned comment**: only when the video has one, at the very end.
-- An empty part shows `-`.
+1. **Title** (first line): paste in the Title box.
+2. **Description**: paste in the Description box. The one credit line stays only when a picture's
+   licence needs it (Wikimedia Commons CC BY), as before.
+3. **Hashtags** (the line starting with `#`): shorts get at most 3, as before.
+4. **Sources**: where the facts and pictures came from. For checking; you do not need to paste it.
+5. **Pinned comment**: only when the video has one, the last line.
 
-Copy one part at a time. On the Ready page the Copy buttons (title, description, hashtags,
-caption for Instagram, sources) give the same text without the headings.
+An empty part is simply left out. On the Ready page the Copy buttons give the same text.
 
 ## Old behaviour
 
 | Setting (Render / Vercel env) | Text files |
 | --- | --- |
-| nothing (default) | one `.txt` per video |
+| nothing (default) | one `.txt` per video, no headings |
+| `TEXT_HEADINGS=on` | one `.txt` with the 2026-12-11 headings (`TITLE`, `DESCRIPTION`, `HASHTAGS`, `SOURCES`, `PINNED COMMENT`) |
 | `TEXT_FILES=split` | the 2026-12-10 files: `-title.txt`, `-description.txt`, `-caption.txt`, `-pinned-comment.txt` |
 | `CONTENT_RULES=v2` | the very old `-text.txt` with `TITLE:` labels |

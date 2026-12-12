@@ -77,7 +77,7 @@ export function clipsOf(value: unknown): Clip[] {
 
 /**
  * Which text files go next to each video (2026-12-11 owner ask):
- *   "one"   (default)         ONE <video>.txt: Title, Description, Hashtags, Sources (videoTextFile)
+ *   "one"   (default)         ONE <video>.txt, no headings (videoTextFile; TEXT_HEADINGS=on = headings)
  *   "split" (TEXT_FILES=split) the PR #66 files: -title.txt, -description.txt, -caption.txt, -pinned-comment.txt
  * CONTENT_RULES=v2 still gives the very old "-text.txt" with TITLE:/DESCRIPTION: labels.
  */
@@ -330,7 +330,7 @@ export async function readyRoutes(app: FastifyInstance) {
             if (c.thumbKey) await addAndWait(zip, await readStream(c.thumbKey).catch(() => null), `${folder}/Shorts/${downloadName({ ...base, kind: "clipthumb", n: i + 1 })}`);
           }
           const comment = growthFor({ language: v.language as Language, format: v.story.format, createdAt: v.story.createdAt, topic: v.story.topic, style: v.style, slot: 0 }).pinnedComment;
-          // ONE text file per video (Title, Description, Hashtags, Sources); TEXT_FILES=split = the old 3-4 files.
+          // ONE text file per video (no headings); TEXT_FILES=split = the old 3-4 files.
           const sources = factSourcesOf(v.story.topic.sources, v.story.research);
           for (const f of zipTextFiles({ ...v, comment, language: v.language as Language, format: v.story.format }, sources)) {
             zip.append(f.text, { name: `${folder}/${videoName.replace(/\.mp4$/, "")}${f.suffix}` });
@@ -376,7 +376,7 @@ export async function readyRoutes(app: FastifyInstance) {
       });
       if (!variant) return reply.code(404).send({ error: "Video not found" });
 
-      // The ONE text file (Title, Description, Hashtags, Sources) is made here from the database,
+      // The ONE text file (title, description, hashtags, sources; no headings) is made here from the database,
       // the same way as in the zip. It is not stored in R2.
       if (kind === "text") {
         const englishTitle = variant.story.variants.find((v) => v.language === "en")?.title || variant.story.topic.title;
