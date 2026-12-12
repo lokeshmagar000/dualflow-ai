@@ -101,7 +101,39 @@ test("title and description get their own files (2026-12-10 owner ask): Title bo
   assert.equal(captionOf(files).replace(/\s+/g, " "), `${ne.title}\n${description}`.replace(/\s+/g, " "));
 });
 
-test("ONE text file per video (2026-12-11 owner ask): Title, Description, Hashtags, Sources, top to bottom", () => {
+test("ONE text file, NO headings (2026-12-12 owner ask): title, description, hashtags, sources", () => {
+  const ne = {
+    title: "एक सयभन्दा बढी स्तनधारी जीवहरू नेपालको हिमालमा बस्छन्",
+    description:
+      "नेपालको सानो क्षेत्रफलमा २०८ प्रजातिका स्तनधारी जीवहरू पाइन्छन्।\nतपाईंलाई कुन हिमाली जीव मन पर्छ?\n\n📷 फोटो: Wikimedia Commons: Ninara31 (CC BY 2.0)\nस्रोत: DNPWC",
+    hashtags: ["wildlife", "नेपाल", "NamasteFacts", "shorts", "facts"],
+    comment: "",
+    language: "ne" as const,
+    format: "SHORT" as const,
+  };
+  const sources = factSourcesOf(null, { sources: [{ url: "https://dnpwc.gov.np/mammals", title: "DNPWC" }] });
+  const files = zipTextFiles(ne, sources, {});
+  assert.equal(files.length, 1);
+  const text = files[0]!.text;
+  // No heading lines at all.
+  assert.doesNotMatch(text, /^(TITLE|DESCRIPTION|HASHTAGS|SOURCES|PINNED COMMENT)/m);
+  assert.doesNotMatch(text, /^-$/m);
+  // Title first, then a blank line, then the description.
+  assert.ok(text.startsWith(`${ne.title}\n\nनेपालको सानो`), text);
+  const parts = text.trimEnd().split("\n\n");
+  const tagsAt = parts.findIndex((p) => p.startsWith("#"));
+  assert.ok(tagsAt > 1, "hashtags come after the description");
+  assert.match(parts.slice(1, tagsAt).join("\n\n"), /📷 फोटो\/भिडियो: Ninara31/); // required credit stays
+  assert.match(parts.slice(tagsAt + 1).join("\n"), /https:\/\/dnpwc\.gov\.np\/mammals/); // sources at the bottom
+});
+
+test("no headings: pinned comment is the last part, empty parts are left out", () => {
+  const text = zipTextFiles({ ...video, description: "Just a fact." }, [], {})[0]!.text;
+  assert.match(text, /\n\n💬 Did you know this\?\n$/);
+  assert.doesNotMatch(text, /\n\n\n|^-$/m);
+});
+
+test("TEXT_HEADINGS=on: the 2026-12-11 file with TITLE / DESCRIPTION / HASHTAGS / SOURCES headings", () => {
   const ne = {
     title: "एक सयभन्दा बढी स्तनधारी जीवहरू नेपालको हिमालमा बस्छन्",
     description:
@@ -112,7 +144,7 @@ test("ONE text file per video (2026-12-11 owner ask): Title, Description, Hashta
     format: "SHORT" as const,
   };
   const sources = factSourcesOf(null, { sources: [{ url: "https://dnpwc.gov.np/mammals", title: "DNPWC" }], facts: [{ sourceUrl: "https://dnpwc.gov.np/mammals" }, { sourceUrl: "not a url" }] });
-  const files = zipTextFiles(ne, sources, {});
+  const files = zipTextFiles(ne, sources, { TEXT_HEADINGS: "on" });
   assert.equal(files.length, 1, "exactly one text file");
   assert.equal(files[0]!.suffix, ".txt");
   const text = files[0]!.text;
@@ -137,8 +169,8 @@ test("ONE text file per video (2026-12-11 owner ask): Title, Description, Hashta
   assert.doesNotMatch(text, /PINNED COMMENT/);
 });
 
-test("the one text file: pinned comment at the end, '-' for an empty part", () => {
-  const text = zipTextFiles({ ...video, description: "Just a fact." }, [], {})[0]!.text;
+test("TEXT_HEADINGS=on: pinned comment at the end, '-' for an empty part", () => {
+  const text = zipTextFiles({ ...video, description: "Just a fact." }, [], { TEXT_HEADINGS: "on" })[0]!.text;
   assert.match(text, /SOURCES\n-\n\nPINNED COMMENT \(post it, then pin it\)\n💬 Did you know this\?\n$/);
 });
 

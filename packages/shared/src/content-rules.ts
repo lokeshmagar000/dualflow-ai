@@ -768,8 +768,8 @@ export function hashtagsLine(
 /*
  * Owner ask 2026-12-11: the zip had 4-5 text files per video (-title, -description, -caption,
  * -pinned-comment). Now each video gets ONE .txt, top to bottom: Title, Description, Hashtags, Sources.
- * The .srt subtitles stay a separate file. Each section has a small heading, so you copy one
- * section at a time (the Ready page Copy buttons give the same text without headings).
+ * The .srt subtitles stay a separate file.
+ * Owner ask 2026-12-12: no headings inside the file any more, only the content (TEXT_HEADINGS=on = old).
  */
 
 /** A web page a fact came from, e.g. { name: "Kathmandu Post", url: "https://..." }. */
@@ -800,21 +800,17 @@ export function sourceLines(description: string | null | undefined, factSources:
 export const TEXT_FILE_HEADINGS = { title: "TITLE", description: "DESCRIPTION", hashtags: "HASHTAGS", sources: "SOURCES", comment: "PINNED COMMENT (post it, then pin it)" } as const;
 
 /**
- * The ONE text file of a video:
+ * The ONE text file of a video (no headings, a blank line between parts, empty parts left out):
  *
- *   TITLE
  *   <the title>
  *
- *   DESCRIPTION
  *   <short text + question, and the one required credit line>
  *
- *   HASHTAGS
  *   #a #b #c
  *
- *   SOURCES
- *   <one source per line>
+ *   <sources, one per line>
  *
- * (and, only when there is one, the pinned comment at the very end).
+ *   <the pinned comment, only when there is one>
  */
 export function videoTextFile(
   v: { title: string | null; description: string | null; hashtags: string[]; comment?: string | null },
@@ -828,5 +824,14 @@ export function videoTextFile(
     [TEXT_FILE_HEADINGS.sources, sources.join("\n")],
   ];
   if (v.comment?.trim()) sections.push([TEXT_FILE_HEADINGS.comment, v.comment.trim()]);
-  return sections.map(([h, text]) => `${h}\n${text || "-"}`).join("\n\n") + "\n";
+  // TEXT_HEADINGS=on brings back the 2026-12-11 file with a heading over each part ("-" for an empty part).
+  if (textHeadings(opts.env ?? envOf())) return sections.map(([h, text]) => `${h}\n${text || "-"}`).join("\n\n") + "\n";
+  // Default (owner ask 2026-12-12): NO headings, only the content, one blank line between parts.
+  // Empty parts are left out, so there are no stray "-" lines.
+  return sections.map(([, text]) => text.trim()).filter(Boolean).join("\n\n") + "\n";
+}
+
+/** TEXT_HEADINGS=on (env): put the old TITLE / DESCRIPTION / HASHTAGS / SOURCES headings back in the .txt. */
+export function textHeadings(env: Record<string, string | undefined> = envOf()): boolean {
+  return ["on", "1", "true", "yes"].includes((env.TEXT_HEADINGS ?? "").trim().toLowerCase());
 }
