@@ -16,7 +16,7 @@ import type { FastifyInstance } from "fastify";
 import archiver from "archiver";
 import { prisma, type Prisma } from "@dualflow/db";
 import { contentTypeFor, downloadUrlFor, fileExists, fileSize, readFile, readStream, storageDriver, storageLabel, storageProblem } from "@dualflow/storage";
-import { captionText, contentRules, descriptionText, titleText, requiredCredits, sourceLines, videoTextFile, type FactSource, shortDescription, facebookCheck, GROWTH_CATEGORY, growthSeries, pinnedComment, postAtFor, seriesLabel, seriesPlaylist, slotOfDay, type Language } from "@dualflow/shared";
+import { captionText, contentRules, descriptionText, titleText, requiredCredits, sourceLines, sourceLinks, sourcesLine, sourceNames, videoTextFile, type FactSource, shortDescription, facebookCheck, GROWTH_CATEGORY, growthSeries, pinnedComment, postAtFor, seriesLabel, seriesPlaylist, slotOfDay, type Language } from "@dualflow/shared";
 import { POLITICS_CATEGORY, politicsSeries, sourceName, THUMBNAIL_SIZE_NAMES, thumbnailKeyFor, type ThumbnailSizeName } from "@dualflow/shared";
 import { getDefaultWorkspace } from "../workspace";
 
@@ -251,8 +251,11 @@ export async function readyRoutes(app: FastifyInstance) {
             facebook: s.format === "LONG" ? null : facebookCheck({ language: v.language as Language, hookLines: hookLinesOf(style), title: v.title, description: v.description, hashtags: v.hashtags }),
             thumbnails: thumbnails.map(() => ({ id: "latest" })),
             thumbnailUrl: thumbnails[0] && v.outputKey ? await downloadUrlFor(thumbnails[0].storageKey, { inline: true }) : null,
-            // SOURCES part of the one text file: credit/source lines + the fact pages.
-            sources: sourceLines(v.description, facts),
+            // SOURCES part of the one text file: names only (default) or credit/source lines + links (SOURCE_LINKS=on).
+            sources: sourceLinks() ? sourceLines(v.description, facts) : sourceNames(v.description, facts),
+            // The ONE "Sources: A, B" line (names only, no links) that replaces the credit line in the Copy box.
+            // Left out with SOURCE_LINKS=on, so the Ready page keeps the old "📷 Credit: ..." line.
+            sourcesLine: sourceLinks() ? undefined : sourcesLine(v.description, facts, v.language as Language),
           })),
         ),
         };

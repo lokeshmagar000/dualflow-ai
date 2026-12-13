@@ -12,6 +12,7 @@
  */
 import type { Language } from "./index";
 import { brandFor } from "./brand";
+import { sourceName } from "./politics";
 
 /* ---------------------------------------------------------------- the switch */
 
@@ -724,10 +725,17 @@ export function titleText(v: { title: string | null }): string {
  */
 export function descriptionText(
   v: { title: string | null; description: string | null; hashtags: string[] },
-  opts: { language?: Language; format?: "SHORT" | "LONG"; env?: Record<string, string | undefined> } = {},
+  opts: DescriptionOpts = {},
 ): string {
   return [descriptionBody(v, opts), hashtagsLine(v, opts)].filter(Boolean).join("\n\n");
 }
+
+/**
+ * Options of descriptionText / descriptionBody.
+ * `sourcesLine` (2026-12-13): when given (even ""), it REPLACES the "📷 Credit: ..." line, so all credits
+ * and sources are in ONE place ("Sources: A, B, C", names only, no links). Left out = the old credit line.
+ */
+export type DescriptionOpts = { language?: Language; format?: "SHORT" | "LONG"; env?: Record<string, string | undefined>; sourcesLine?: string };
 
 /**
  * The description WITHOUT the hashtags: the short description (on a short: one key fact + the
@@ -735,9 +743,9 @@ export function descriptionText(
  */
 export function descriptionBody(
   v: { title: string | null; description: string | null },
-  opts: { language?: Language; format?: "SHORT" | "LONG"; env?: Record<string, string | undefined> } = {},
+  opts: DescriptionOpts = {},
 ): string {
-  const credit = requiredCredits(v.description);
+  const credit = opts.sourcesLine !== undefined ? opts.sourcesLine.trim() : requiredCredits(v.description);
   if (opts.language && opts.format === "SHORT" && retentionRulesOn(opts.env)) {
     // Same pick as captionTextShort: one fact line that is not the title again, then the question.
     const title = titleText(v);
@@ -816,16 +824,21 @@ export function videoTextFile(
   v: { title: string | null; description: string | null; hashtags: string[]; comment?: string | null },
   opts: { language?: Language; format?: "SHORT" | "LONG"; env?: Record<string, string | undefined>; sources?: FactSource[] } = {},
 ): string {
-  const sources = sourceLines(v.description, opts.sources);
+  const env = opts.env ?? envOf();
+  // Default (owner ask 2026-12-13): ONE "Sources: A, B" line, names only, no links (Facebook's free plan
+  // refuses text with URLs), and the credit line leaves the description so credits are in ONE place.
+  // SOURCE_LINKS=on = the old way: credit line in the description + every source line with its URL.
+  const links = sourceLinks(env);
+  const sources = links ? sourceLines(v.description, opts.sources) : [sourcesLine(v.description, opts.sources, opts.language)].filter(Boolean);
   const sections: [string, string][] = [
     [TEXT_FILE_HEADINGS.title, titleText(v)],
-    [TEXT_FILE_HEADINGS.description, descriptionBody(v, opts)],
+    [TEXT_FILE_HEADINGS.description, descriptionBody(v, links ? opts : { ...opts, sourcesLine: "" })],
     [TEXT_FILE_HEADINGS.hashtags, hashtagsLine(v, opts)],
     [TEXT_FILE_HEADINGS.sources, sources.join("\n")],
   ];
   if (v.comment?.trim()) sections.push([TEXT_FILE_HEADINGS.comment, v.comment.trim()]);
   // TEXT_HEADINGS=on brings back the 2026-12-11 file with a heading over each part ("-" for an empty part).
-  if (textHeadings(opts.env ?? envOf())) return sections.map(([h, text]) => `${h}\n${text || "-"}`).join("\n\n") + "\n";
+  if (textHeadings(env)) return sections.map(([h, text]) => `${h}\n${text || "-"}`).join("\n\n") + "\n";
   // Default (owner ask 2026-12-12): NO headings, only the content, one blank line between parts.
   // Empty parts are left out, so there are no stray "-" lines.
   return sections.map(([, text]) => text.trim()).filter(Boolean).join("\n\n") + "\n";
@@ -834,4 +847,100 @@ export function videoTextFile(
 /** TEXT_HEADINGS=on (env): put the old TITLE / DESCRIPTION / HASHTAGS / SOURCES headings back in the .txt. */
 export function textHeadings(env: Record<string, string | undefined> = envOf()): boolean {
   return ["on", "1", "true", "yes"].includes((env.TEXT_HEADINGS ?? "").trim().toLowerCase());
+}
+
+/* ---------------------------------------------------------------- 10. sources as NAMES only (2026-12-13) */
+/*
+ * Owner ask 2026-12-13: Facebook's free plan does not let them post text that has a URL in it.
+ * So the sources are written as names only, comma-separated, on ONE line, with every credit in that
+ * same place:   Sources: DNPWC, The Kathmandu Post, Hari B (CC BY 4.0, Wikimedia Commons)
+ * SOURCE_LINKS=on (env) brings back the old lines with links.
+ */
+
+/** SOURCE_LINKS=on (env): the old source lines WITH their URLs, and the credit line inside the description. */
+export function sourceLinks(env: Record<string, string | undefined> = envOf()): boolean {
+  return ["on", "1", "true", "yes"].includes((env.SOURCE_LINKS ?? "").trim().toLowerCase());
+}
+
+const URL_IN_TEXT = /\b(?:https?:\/\/|www\.)\S+/giu;
+const DOMAIN_ONLY = /^(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/\S*)?$/i;
+
+/**
+ * A name that can never become a link: URLs are removed, and a bare domain ("wwfnepal.org"), which
+ * Facebook also turns into a link, becomes a known name ("Election Commission Nepal") or its main word ("wwfnepal").
+ */
+export function plainSourceName(raw: string): string {
+  const name = raw
+    .replace(URL_IN_TEXT, (url) => domainName(url.replace(/^https?:\/\//i, "")))
+    .replace(/\s+/g, " ")
+    .replace(/^[\s:·|,–—-]+|[\s:·|,–—-]+$/gu, "")
+    .trim();
+  return DOMAIN_ONLY.test(name) ? domainName(name) : name;
+}
+
+/** "election.gov.np/x" -> "Election Commission Nepal" (known), "www.wwfnepal.org/x" -> "wwfnepal", "nepalnews.com.np" -> "nepalnews". */
+function domainName(urlWithoutScheme: string): string {
+  const host = urlWithoutScheme.split(/[/?#]/)[0]!.toLowerCase().replace(/^www\./, "");
+  const known = sourceName(host);
+  if (known && !DOMAIN_ONLY.test(known)) return known;
+  const labels = host.split(".");
+  if (labels.length < 2) return host;
+  const i = labels.length > 2 && /^(com|org|gov|edu|net|co|ac)$/.test(labels[labels.length - 2]!) ? labels.length - 3 : labels.length - 2;
+  return labels[i] ?? "";
+}
+
+/** Splits "A · B, C | D" into names. */
+function splitNames(text: string): string[] {
+  return text.split(/\s*[·|]\s*|,\s+(?![^()]*\))/u).map((n) => n.trim()).filter(Boolean);
+}
+
+/** The names in ONE credit / source line the pipeline saved ("📷 Photos: Unsplash: Ram K · Wikimedia Commons: Hari B (CC BY 4.0)"). */
+function namesInCreditLine(line: string): string[] {
+  let l = line.trim().replace(/^[📷🎵🎶🎬🎞🎥🔗]\uFE0F?\s*/u, "");
+  // "Photo by Sita M on Unsplash" -> "Sita M (Unsplash)"
+  const by = l.match(/^(?:photos?|videos?|music|audio|footage|clips?|images?|pictures?)\s+by\s+(.+?)(?:\s+(?:on|from|via)\s+(.+))?$/iu);
+  if (by) return [by[2] ? `${by[1]!.trim()} (${by[2]!.trim()})` : by[1]!.trim()];
+  // Drop the label: "Photos:", "Source:", "स्रोत:", "फोटो:", "Credit:" ...
+  l = l.replace(/^(?:photos?|videos?|music|audio|footage|clips?|credits?|sources?|images?|pictures?|स्रोत|फोटो(?:\/भिडियो)?|भिडियो|संगीत)\s*:\s*/iu, "");
+  const names: string[] = [];
+  for (const group of l.split(/\s+·\s+/u)) {
+    // "Wikimedia Commons: Hari B (CC BY 4.0), Gita T (CC0)" / "Unsplash: Ram K, Sita M"
+    const m = group.match(/^([^:()]{2,40}?):\s+(.+)$/u);
+    if (m && !/^https?$/i.test(m[1]!.trim())) {
+      const provider = m[1]!.trim();
+      for (const who of splitNames(m[2]!)) {
+        const lic = who.match(/^(.+?)\s*\(([^()]+)\)$/u);
+        if (lic && /^cc[ -]?by\b/i.test(lic[2]!.trim())) names.push(`${lic[1]!.trim()} (${lic[2]!.trim()}, ${provider})`);
+        else names.push(`${(lic ? lic[1]! : who).trim()} (${provider})`);
+      }
+    } else names.push(...splitNames(group));
+  }
+  return names;
+}
+
+/**
+ * Every source and credit of a video as NAMES only, no repeats, no links:
+ *   1. the credit / source lines the pipeline saved in the description,
+ *   2. the web pages the research used (their name, never the URL).
+ */
+export function sourceNames(description: string | null | undefined, factSources: FactSource[] = []): string[] {
+  const names: string[] = [];
+  const add = (raw: string) => {
+    const n = plainSourceName(raw);
+    if (n && !names.some((x) => x.toLowerCase() === n.toLowerCase())) names.push(n);
+  };
+  for (const l of stripLabels(description ?? "").split("\n")) if (CREDIT_LINE.test(l)) namesInCreditLine(l).forEach(add);
+  for (const s of factSources) {
+    // News pages are saved as "Publisher: Headline": keep the publisher only.
+    const name = (s.name ?? "").split(/:\s/u)[0]!.trim();
+    add(name || s.url);
+  }
+  return names;
+}
+
+/** The ONE sources line: "Sources: A, B, C" ("स्रोत: ..." in Nepali), or "" when there is nothing. */
+export function sourcesLine(description: string | null | undefined, factSources: FactSource[] = [], language?: Language): string {
+  const names = sourceNames(description, factSources);
+  if (!names.length) return "";
+  return `${language === "ne" ? "स्रोत" : "Sources"}: ${names.join(", ")}`;
 }

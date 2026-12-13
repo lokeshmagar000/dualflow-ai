@@ -190,8 +190,9 @@ export default async function ReadyPage({ searchParams }: { searchParams: Promis
 function VideoCard({ v, canUpload, tiktok, wide = false }: { v: ReadyVariant; canUpload: boolean; tiktok: boolean; wide?: boolean }) {
   // SIMPLE COPY (owner ask 2026-12-11): only 3 boxes, one Copy button each, for every platform:
   //   1. Title   2. Description + hashtags (one text, never the title)   3. Pinned comment
-  // Description = short text + question + the one required licence credit, then the hashtags.
-  const descriptionAndTags = descriptionText({ title: v.title, description: v.description, hashtags: v.hashtags ?? [] }, { language: v.language, format: wide ? "LONG" : "SHORT" });
+  // Description = short text + question, then ONE "Sources: A, B" line (names only, no links: Facebook's free
+  // plan refuses URLs; 2026-12-13), then the hashtags. Older API / SOURCE_LINKS=on: the old licence credit line.
+  const descriptionAndTags = descriptionText({ title: v.title, description: v.description, hashtags: v.hashtags ?? [] }, { language: v.language, format: wide ? "LONG" : "SHORT", sourcesLine: v.sourcesLine });
   const hasVideo = Boolean(v.outputKey);
   const hasThumb = (v.thumbnails?.length ?? 0) > 0 && hasVideo;
   // Direct R2 address when there is one (fast); otherwise through the dashboard.

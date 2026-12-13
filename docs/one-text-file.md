@@ -13,31 +13,31 @@ In 1965 only 100 rhinos lived in Chitwan.
 
 Would you visit Chitwan?
 
-📷 Credit: Hari B (CC BY 4.0), Wikimedia Commons
-
 #rhino #nepal #NamasteFacts
 
-📷 Photos: Unsplash: Ram K · Wikimedia Commons: Hari B (CC BY 4.0)
-Source: DNPWC rhino count 2021
-wwfnepal.org: https://www.wwfnepal.org/rhino
+Sources: Ram K (Unsplash), Hari B (CC BY 4.0, Wikimedia Commons), DNPWC rhino count 2021, wwfnepal
 
 💬 Which animal next?
 ```
 
 1. **Title** (first line): paste in the Title box.
-2. **Description**: paste in the Description box. The one credit line stays only when a picture's
-   licence needs it (Wikimedia Commons CC BY), as before.
+2. **Description**: paste in the Description box.
 3. **Hashtags** (the line starting with `#`): shorts get at most 3, as before.
-4. **Sources**: where the facts and pictures came from. For checking; you do not need to paste it.
+4. **Sources** (since 2026-12-13): ONE line, names only, separated by commas, with every credit in this
+   one place (`स्रोत: ...` in Nepali). **No links**, because Facebook's free plan refuses text with a URL.
+   A web address becomes its name (`wwfnepal.org` -> `wwfnepal`). Wikimedia Commons CC BY photos keep
+   the author + licence the licence asks for: `Hari B (CC BY 4.0, Wikimedia Commons)`.
 5. **Pinned comment**: only when the video has one, the last line.
 
-An empty part is simply left out. On the Ready page the Copy buttons give the same text.
+An empty part is simply left out. On the Ready page the **Description + hashtags** Copy box has the
+same sources line (between the description and the hashtags) instead of the old `📷 Credit:` line.
 
 ## Old behaviour
 
 | Setting (Render / Vercel env) | Text files |
 | --- | --- |
 | nothing (default) | one `.txt` per video, no headings |
+| `SOURCE_LINKS=on` | the old sources: the `📷 Credit:` line inside the description, and every source line with its link (Ready Copy box too) |
 | `TEXT_HEADINGS=on` | one `.txt` with the 2026-12-11 headings (`TITLE`, `DESCRIPTION`, `HASHTAGS`, `SOURCES`, `PINNED COMMENT`) |
 | `TEXT_FILES=split` | the 2026-12-10 files: `-title.txt`, `-description.txt`, `-caption.txt`, `-pinned-comment.txt` |
 | `CONTENT_RULES=v2` | the very old `-text.txt` with `TITLE:` labels |

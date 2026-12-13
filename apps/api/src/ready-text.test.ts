@@ -1,6 +1,7 @@
 /** CONTENT RULES V3: zip text files without "TITLE:" labels, and the language first in file names. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { descriptionText } from "@dualflow/shared";
 import { downloadName, factSourcesOf, hookLinesOf, textFilesMode, uploadFiles, uploadText, zipTextFiles } from "./routes/ready";
 
 const video = {
@@ -123,8 +124,45 @@ test("ONE text file, NO headings (2026-12-12 owner ask): title, description, has
   const parts = text.trimEnd().split("\n\n");
   const tagsAt = parts.findIndex((p) => p.startsWith("#"));
   assert.ok(tagsAt > 1, "hashtags come after the description");
-  assert.match(parts.slice(1, tagsAt).join("\n\n"), /📷 फोटो\/भिडियो: Ninara31/); // required credit stays
-  assert.match(parts.slice(tagsAt + 1).join("\n"), /https:\/\/dnpwc\.gov\.np\/mammals/); // sources at the bottom
+  // 2026-12-13: credits leave the description; ONE names-only sources line at the bottom, no links.
+  assert.doesNotMatch(parts.slice(1, tagsAt).join("\n\n"), /📷|Ninara31/);
+  assert.equal(parts[tagsAt + 1], "स्रोत: Ninara31 (CC BY 2.0, Wikimedia Commons), DNPWC");
+  assert.doesNotMatch(text, /https?:|www\.|\.gov\.np/);
+});
+
+test("sources as NAMES only (2026-12-13): one comma line, all credits together, never a URL", () => {
+  const desc =
+    "Snow leopards in Nepal.\nWould you see one?\n\n📷 Photos: Unsplash: Ram K, Sita M · Wikimedia Commons: Hari B (CC BY 4.0), Gita T (CC0)\nSource: Kathmandu Post · https://wwfnepal.org/x\nPhoto by Om P on Pexels";
+  const facts = [
+    { name: "The Kathmandu Post: Snow leopards counted", url: "https://kathmandupost.com/a" },
+    { name: "wwfnepal.org", url: "https://www.wwfnepal.org/rhino" },
+    { url: "https://en.wikipedia.org/wiki/Snow_leopard" },
+    { name: "Kathmandu Post", url: "https://kathmandupost.com/b" },
+  ];
+  const text = zipTextFiles({ ...video, description: desc, language: "en", format: "LONG" }, facts, {})[0]!.text;
+  assert.equal(
+    text,
+    "Nepal had 100 rhinos left. Now 752.\n\nSnow leopards in Nepal.\nWould you see one?\n\n#rhino #nepal #shorts #NamasteFacts\n\n" +
+      "Sources: Ram K (Unsplash), Sita M (Unsplash), Hari B (CC BY 4.0, Wikimedia Commons), Gita T (Wikimedia Commons), Kathmandu Post, wwfnepal, Om P (Pexels), The Kathmandu Post, Wikipedia\n\n" +
+      "💬 Did you know this?\n",
+  );
+  assert.doesNotMatch(text, /https?:|www\.|\.org|\.com/);
+  // Nothing to credit: no sources line at all.
+  assert.doesNotMatch(zipTextFiles({ ...video, description: "Just a fact." }, [], {})[0]!.text, /Sources/);
+});
+
+test("SOURCE_LINKS=on brings back the credit line in the description and the source lines with links", () => {
+  const desc = "Facts.\n\n📷 Photos: Wikimedia Commons: Hari B (CC BY 4.0)\nSource: DNPWC";
+  const text = zipTextFiles({ ...video, description: desc }, [{ name: "wwfnepal.org", url: "https://www.wwfnepal.org/rhino" }], { SOURCE_LINKS: "on" })[0]!.text;
+  assert.match(text, /Facts\.\n\n📷 Credit: Hari B \(CC BY 4\.0\), Wikimedia Commons\n\n#rhino/);
+  assert.match(text, /📷 Photos: Wikimedia Commons: Hari B \(CC BY 4\.0\)\nSource: DNPWC\nwwfnepal\.org: https:\/\/www\.wwfnepal\.org\/rhino/);
+});
+
+test("Ready Copy box: the sources line replaces the credit line; older API keeps the credit line", () => {
+  const v = { title: "T", description: "Facts.\n\n📷 Photos: Wikimedia Commons: Hari B (CC BY 4.0)", hashtags: ["nepal"] };
+  assert.equal(descriptionText(v, { sourcesLine: "Sources: Hari B (CC BY 4.0, Wikimedia Commons), DNPWC" }), "Facts.\n\nSources: Hari B (CC BY 4.0, Wikimedia Commons), DNPWC\n\n#nepal");
+  assert.equal(descriptionText(v, { sourcesLine: "" }), "Facts.\n\n#nepal");
+  assert.equal(descriptionText(v), "Facts.\n\n📷 Credit: Hari B (CC BY 4.0), Wikimedia Commons\n\n#nepal");
 });
 
 test("no headings: pinned comment is the last part, empty parts are left out", () => {
@@ -144,7 +182,7 @@ test("TEXT_HEADINGS=on: the 2026-12-11 file with TITLE / DESCRIPTION / HASHTAGS 
     format: "SHORT" as const,
   };
   const sources = factSourcesOf(null, { sources: [{ url: "https://dnpwc.gov.np/mammals", title: "DNPWC" }], facts: [{ sourceUrl: "https://dnpwc.gov.np/mammals" }, { sourceUrl: "not a url" }] });
-  const files = zipTextFiles(ne, sources, { TEXT_HEADINGS: "on" });
+  const files = zipTextFiles(ne, sources, { TEXT_HEADINGS: "on", SOURCE_LINKS: "on" });
   assert.equal(files.length, 1, "exactly one text file");
   assert.equal(files[0]!.suffix, ".txt");
   const text = files[0]!.text;
@@ -167,6 +205,12 @@ test("TEXT_HEADINGS=on: the 2026-12-11 file with TITLE / DESCRIPTION / HASHTAGS 
   assert.equal(sourcesPart.split("https://dnpwc.gov.np/mammals").length - 1, 1);
   assert.doesNotMatch(sourcesPart, /not a url/);
   assert.doesNotMatch(text, /PINNED COMMENT/);
+});
+
+test("TEXT_HEADINGS=on without SOURCE_LINKS: headings, and the sources as one names-only line", () => {
+  const text = zipTextFiles({ ...video, description: "Fact.\nSource: DNPWC" }, [{ name: "wwfnepal.org", url: "https://wwfnepal.org/a" }], { TEXT_HEADINGS: "on" })[0]!.text;
+  assert.match(text, /SOURCES\nSources: DNPWC, wwfnepal\n/);
+  assert.doesNotMatch(text, /https?:/);
 });
 
 test("TEXT_HEADINGS=on: pinned comment at the end, '-' for an empty part", () => {
