@@ -315,6 +315,8 @@ export interface ReadyVariant {
   thumbnailUrl: string | null; // direct address of the preview picture (fast), or null
   /** The SOURCES part of the video's one text file (credit/source lines + fact web pages). Older API: missing. */
   sources?: string[];
+  /** "Sources: A, B" (names only, no links) for the Copy box; replaces the credit line. Missing = old credit line (SOURCE_LINKS=on or older API). */
+  sourcesLine?: string;
   subtitles: { id: string }[];
   /** Full video: the shorts cut from it (download: /download/<id>/clip?n=<n>). */
   clips?: { n: number; title: string; durationSec: number; hasThumb?: boolean }[]; // hasThumb: the short has its own 9:16 thumbnail
