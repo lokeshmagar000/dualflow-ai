@@ -33,8 +33,7 @@ Google ले `https://dualflow-ai.vercel.app/privacy` र `/terms` हेर्
   (`https://security.google.com/settings/security/permissions`)।
 - Terms पेजमा: **YouTube Terms of Service** को लिङ्क (`https://www.youtube.com/t/terms`)।
 
-👉 अहिलेका हाम्रा पेजमा यी लिङ्क **छैनन्**। फारम पठाउनुअघि Claude लाई भन्नुहोस्:
-"privacy र terms पेजमा YouTube लिङ्कहरू थप्नुहोस्"। यो सानो काम हो।
+👉 यी लिङ्कहरू अब हाम्रा पेजमा थपिसकिएका छन् (PR #73 merge र deploy भएपछि देखिन्छन्)।
 
 ### २ग. डेमो भिडियो (स्क्रिन रेकर्डिङ, २-३ मिनेट, आवाज नभए पनि हुन्छ)
 Mac मा **Cmd + Shift + 5** थिचेर स्क्रिन रेकर्ड गर्नुहोस्। क्रम यस्तो राख्नुहोस्:
@@ -97,7 +96,7 @@ project is not yet audited, so we request an audit to allow public uploads of ou
 
 ## ४. पर्खिने बेलामा के गर्ने
 
-- ड्यासबोर्डको **Upload** बटन **नथिच्नुहोस्**। यसले त्यो भाषाका सबै जोडिएका च्यानलमा पठाउँछ, र YouTube मा Private मा लक हुन्छ।
+- ड्यासबोर्डको **Upload** थिच्दा **Send to:** मा **YouTube** को टिक हटाउनुहोस्, नत्र YouTube मा Private मा लक हुन्छ।
 - **Ready to upload** बाट भिडियो डाउनलोड गरेर YouTube Studio मा हातले अपलोड गर्नुहोस्। यो Public जान्छ।
 - Auto upload **Off** नै राख्नुहोस्।
 

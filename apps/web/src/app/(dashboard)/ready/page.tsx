@@ -6,8 +6,8 @@ import { nepalTime } from "@/components/UploadStatus";
 import { DeleteStoryButton } from "@/components/DeleteStoryButton";
 import { ActionButton } from "@/components/ActionButton";
 import { IconCheck, IconChevronLeft, IconChevronRight, IconDownload, IconUpload } from "@/components/icons";
-import { setUploaded, uploadAll, uploadVideo } from "./actions";
-import { TikTokUploadButton } from "@/components/TikTokUploadButton";
+import { setUploaded, uploadAll } from "./actions";
+import { UploadButtons } from "@/components/UploadButtons";
 import { MyPictures } from "@/components/MyPictures";
 import { ShortsPinnedComment } from "@/components/GrowthControls";
 import { descriptionText, LONG_LINK_PLACEHOLDER, pinnedComment } from "@dualflow/shared";
@@ -30,7 +30,7 @@ export default async function ReadyPage({ searchParams }: { searchParams: Promis
   const page = Math.max(1, Number(rawPage) || 1);
   let data: ReadyData;
   let canUpload = false; // true when at least one channel is connected (Channels page)
-  let tiktokLangs: string[] = []; // languages with a connected TikTok account (they get the TikTok upload window)
+  let platformsByLang: Record<string, string[]> = {}; // connected platforms per language (for "Choose platforms")
   try {
     // Only 10 stories at a time (one "page"), so the page loads fast.
     const [ready, connect] = await Promise.all([
@@ -39,7 +39,10 @@ export default async function ReadyPage({ searchParams }: { searchParams: Promis
     ]);
     data = ready;
     canUpload = Boolean(connect?.channels?.some((c) => c.connected));
-    tiktokLangs = (connect?.channels ?? []).filter((c) => c.connected && c.platform === "TIKTOK" && c.language).map((c) => c.language!);
+    for (const c of connect?.channels ?? []) {
+      if (!c.connected || !c.platform || !c.language) continue;
+      (platformsByLang[c.language] ??= []).push(c.platform);
+    }
   } catch (e) {
     return (<><PageHeader title="Ready to upload" /><ApiError error={e} /></>);
   }
@@ -162,7 +165,7 @@ export default async function ReadyPage({ searchParams }: { searchParams: Promis
             {/* Nepali first, then English. */}
             <div className="grid gap-px bg-stroke xl:grid-cols-2">
               {[...(s.variants ?? [])].sort((a, b) => (a.language === "ne" ? -1 : b.language === "ne" ? 1 : 0)).map((v) => (
-                <VideoCard key={v.id} v={v} canUpload={canUpload} tiktok={tiktokLangs.includes(v.language)} wide={s.format === "LONG"} />
+                <VideoCard key={v.id} v={v} canUpload={canUpload} platforms={platformsByLang[v.language] ?? []} wide={s.format === "LONG"} />
               ))}
             </div>
             <MyPictures id={s.id} pictures={s.myPictures ?? []} />
@@ -187,7 +190,7 @@ export default async function ReadyPage({ searchParams }: { searchParams: Promis
   );
 }
 
-function VideoCard({ v, canUpload, tiktok, wide = false }: { v: ReadyVariant; canUpload: boolean; tiktok: boolean; wide?: boolean }) {
+function VideoCard({ v, canUpload, platforms, wide = false }: { v: ReadyVariant; canUpload: boolean; platforms: string[]; wide?: boolean }) {
   // SIMPLE COPY (owner ask 2026-12-11): only 3 boxes, one Copy button each, for every platform:
   //   1. Title   2. Description + hashtags (one text, never the title)   3. Pinned comment
   // Description = short text + question, then ONE "Sources: A, B" line (names only, no links: Facebook's free
@@ -264,14 +267,9 @@ function VideoCard({ v, canUpload, tiktok, wide = false }: { v: ReadyVariant; ca
       {(v.publications?.length ?? 0) > 0 && <SentTo pubs={v.publications!} />}
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        {hasVideo && canUpload && tiktok && (
-          // TikTok needs its own upload window first (account, privacy, caption, comments/duet/stitch).
-          <TikTokUploadButton variantId={v.id} label={<><IconUpload className="h-4 w-4" /> Upload to my {langName} channels</>} />
-        )}
-        {hasVideo && canUpload && !tiktok && (
-          <ActionButton action={uploadVideo} fields={{ variantId: v.id }} showOk
-            label={<><IconUpload className="h-4 w-4" /> Upload to my {langName} channels</>}
-            pendingLabel="Adding…" className="btn btn-primary" />
+        {hasVideo && canUpload && (
+          // "Choose platforms" + the Upload button (TikTok ticked = its upload window first).
+          <UploadButtons variantId={v.id} langName={langName} platforms={platforms} />
         )}
         {hasVideo && (
           <a href={`/download/${v.id}/video`} className={`btn ${canUpload ? "" : "btn-primary"}`}>

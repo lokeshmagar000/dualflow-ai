@@ -30,9 +30,14 @@ const PRIVACY_LABELS: Record<string, string> = {
 const MUSIC_URL = "https://www.tiktok.com/legal/page/global/music-usage-confirmation/en";
 const BRANDED_URL = "https://www.tiktok.com/legal/page/global/bc-policy/en";
 
-type Props = { variantId: string; label: React.ReactNode };
+type Props = {
+  variantId: string;
+  label: React.ReactNode;
+  /** "Choose platforms": the ticked platforms (comma list). Missing = every connected channel. */
+  platforms?: string;
+};
 
-export function TikTokUploadButton({ variantId, label }: Props) {
+export function TikTokUploadButton({ variantId, label, platforms }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [choices, setChoices] = useState<TikTokChoices | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -84,6 +89,7 @@ export function TikTokUploadButton({ variantId, label }: Props) {
   function post() {
     const form = new FormData();
     form.set("variantId", variantId);
+    if (platforms) form.set("platforms", platforms);
     form.set("tiktok", JSON.stringify({
       privacyLevel: privacy,
       caption,
