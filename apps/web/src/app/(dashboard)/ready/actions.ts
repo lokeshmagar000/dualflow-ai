@@ -21,14 +21,18 @@ export async function uploadVideo(_prev: ActionResult, formData: FormData): Prom
   const variantId = String(formData.get("variantId"));
   // From the TikTok upload window: the owner's choices as JSON (see TikTokUploadButton).
   const tiktokJson = formData.get("tiktok");
-  let body = "{}";
+  const payload: { tiktok?: unknown; platforms?: string[] } = {};
   if (typeof tiktokJson === "string" && tiktokJson) {
     try {
-      body = JSON.stringify({ tiktok: JSON.parse(tiktokJson) });
+      payload.tiktok = JSON.parse(tiktokJson);
     } catch {
       return { message: "The TikTok choices could not be read. Please try again." };
     }
   }
+  // "Choose platforms": a comma list like "YOUTUBE,FACEBOOK". Missing = every connected channel (as before).
+  const platforms = formData.get("platforms");
+  if (typeof platforms === "string" && platforms.trim()) payload.platforms = platforms.split(",").map((p) => p.trim()).filter(Boolean);
+  const body = JSON.stringify(payload);
   try {
     const r = await api<{ message: string }>(`/variants/${variantId}/upload-now`, { method: "POST", body });
     revalidatePath("/ready");

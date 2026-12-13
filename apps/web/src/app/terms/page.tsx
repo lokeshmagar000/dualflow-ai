@@ -24,13 +24,21 @@ export default function TermsPage() {
         When DualFlow posts to YouTube, Facebook, Instagram or TikTok, the terms of that platform also apply. DualFlow is
         not made by, and is not endorsed by, those companies.
       </p>
+      <h2 className="mb-2 mt-5 text-lg font-semibold">YouTube API Services</h2>
+      <p className="mb-3">
+        DualFlow uses the YouTube API Services to upload videos to the owner&apos;s own YouTube channels. By using DualFlow
+        you agree to be bound by the{" "}
+        <a className="underline" href="https://www.youtube.com/t/terms" target="_blank" rel="noreferrer">YouTube Terms of Service</a>.
+        See also the{" "}
+        <a className="underline" href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">Google Privacy Policy</a>.
+      </p>
       <h2 className="mb-2 mt-5 text-lg font-semibold">No warranty</h2>
       <p className="mb-3">DualFlow is provided as it is, without any warranty. The owner may change or stop it at any time.</p>
       <p className="mb-3">
         See also the <a className="underline" href="/privacy">privacy policy</a>.
         {contact ? <> Questions: <a className="underline" href={`mailto:${contact}`}>{contact}</a>.</> : null}
       </p>
-      <p className="text-sm text-fg3">Last updated: 24 November 2026</p>
+      <p className="text-sm text-fg3">Last updated: 13 December 2026</p>
     </main>
   );
 }

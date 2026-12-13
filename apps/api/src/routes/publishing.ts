@@ -12,6 +12,7 @@ import { connectionsToEnv, readSwitch, SETTING, tiktokCreator, tiktokDefaultCapt
 import { startUploadRun } from "../github";
 import { getDefaultWorkspace } from "../workspace";
 import { loadUploadPost, uploadPostKeys } from "./uploadpost";
+import { pickChannels, UPLOAD_PLATFORMS } from "../upload-pick";
 
 export async function publishingRoutes(app: FastifyInstance) {
   /** The channels the worker found settings for (one per platform + language). */
@@ -110,17 +111,24 @@ export async function publishingRoutes(app: FastifyInstance) {
   });
 
   /** The "Upload to my channels" button of ONE video (one language) on Ready to upload. */
-  app.post<{ Params: { id: string }; Body: { tiktok?: unknown } }>("/variants/:id/upload-now", async (req, reply) => {
+  app.post<{ Params: { id: string }; Body: { tiktok?: unknown; platforms?: unknown } }>("/variants/:id/upload-now", async (req, reply) => {
     const ws = await getDefaultWorkspace();
     const v = await prisma.variant.findFirst({ where: { id: req.params.id, story: { workspaceId: ws.id } } });
     if (!v) return reply.code(404).send({ error: "Video not found" });
+    // "Choose platforms": leave it out to send to every connected channel (the old behaviour).
+    let platforms: string[] | undefined;
+    if (req.body?.platforms != null) {
+      const parsed = platformChoice.safeParse(req.body.platforms);
+      if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? "Check the chosen platforms." });
+      platforms = parsed.data;
+    }
     let tiktok: TikTokPostOptions | undefined;
-    if (req.body?.tiktok != null) {
+    if (req.body?.tiktok != null && (!platforms || platforms.includes("TIKTOK"))) {
       const parsed = tiktokOptions.safeParse(req.body.tiktok);
       if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? "Check the TikTok choices." });
       tiktok = parsed.data;
     }
-    return sendUploads(ws.id, [v], req.log, reply, tiktok);
+    return sendUploads(ws.id, [v], req.log, reply, tiktok, platforms);
   });
 
   /** "Upload all": every video still waiting on Ready to upload. */
@@ -150,6 +158,9 @@ export async function publishingRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 }
+
+/** The platforms ticked under "Choose platforms" (at least one). */
+const platformChoice = z.array(z.enum(UPLOAD_PLATFORMS)).min(1, "Tick at least one platform.").max(UPLOAD_PLATFORMS.length);
 
 /** The TikTok upload window's choices (TikTok's Direct Post rules). */
 const tiktokOptions = z
@@ -184,9 +195,11 @@ type Reply = { code: (n: number) => { send: (b: unknown) => unknown } };
  * Put these videos in the upload queue for "now", each only on the channels of ITS language
  * (Nepali video -> Nepali channels), then start the small "Upload now" run.
  */
-async function sendUploads(workspaceId: string, variants: Variant[], log: Log, reply: Reply, tiktok?: TikTokPostOptions) {
-  const channels = await uploadTargets(workspaceId);
-  if (channels.length === 0) return reply.code(409).send({ error: "No channels yet. Open Channels and press Connect first." });
+async function sendUploads(workspaceId: string, variants: Variant[], log: Log, reply: Reply, tiktok?: TikTokPostOptions, platforms?: string[]) {
+  const all = await uploadTargets(workspaceId);
+  if (all.length === 0) return reply.code(409).send({ error: "No channels yet. Open Channels and press Connect first." });
+  const channels = pickChannels(all, platforms);
+  if (channels.length === 0) return reply.code(409).send({ error: "None of the chosen platforms is connected. Tick another one, or connect it on Channels." });
 
   // The buttons need publishing to be on. Never used the switch? Set it to "Off" = nothing
   // uploads by itself, but buttons work. (The GitHub variables were off by default.)
