@@ -69,3 +69,125 @@ export function withoutPerson(query: string, person: string): string {
   for (const p of phrases) out = out.replace(new RegExp(`(^|\\s)${p}(?=\\s|$)`, "giu"), " ");
   return out.replace(/\s+/g, " ").trim();
 }
+
+/* ------------------------------------------------------------------------------------------------
+ * FULL VIDEO V2, steps 3 + 4 (owner, 2026-12-14: "start this too").
+ *   FULL_CARDS=off    -> full videos about facts/people get no headline / timeline / compare / quote / route cards
+ *   CHAPTER_PLAN=off  -> no chapter picture-mix rules, no cap on a repeated named place, no number rewrite
+ * ---------------------------------------------------------------------------------------------- */
+
+export function fullCardsOn(env: Env = envOf()): boolean {
+  return !off(env.FULL_CARDS);
+}
+
+export function chapterPlanOn(env: Env = envOf()): boolean {
+  return !off(env.CHAPTER_PLAN);
+}
+
+/**
+ * News sites whose page titles are real headlines (a web-search hit on one of them can become a
+ * newspaper-clipping card). Wikipedia, blogs and shops are never headlines.
+ */
+const NEWS_SITES: Record<string, string> = {
+  "kathmandupost.com": "The Kathmandu Post",
+  "ekantipur.com": "Kantipur",
+  "myrepublica.nagariknetwork.com": "Republica",
+  "nagariknews.nagariknetwork.com": "Nagarik",
+  "thehimalayantimes.com": "The Himalayan Times",
+  "nepalitimes.com": "Nepali Times",
+  "risingnepaldaily.com": "The Rising Nepal",
+  "english.onlinekhabar.com": "Onlinekhabar",
+  "onlinekhabar.com": "Onlinekhabar",
+  "setopati.com": "Setopati",
+  "annapurnaexpress.com": "The Annapurna Express",
+  "bbc.com": "BBC",
+  "bbc.co.uk": "BBC",
+  "reuters.com": "Reuters",
+  "apnews.com": "AP News",
+  "aljazeera.com": "Al Jazeera",
+  "theguardian.com": "The Guardian",
+  "nytimes.com": "The New York Times",
+  "washingtonpost.com": "The Washington Post",
+  "cnn.com": "CNN",
+  "edition.cnn.com": "CNN",
+  "npr.org": "NPR",
+  "thehindu.com": "The Hindu",
+  "hindustantimes.com": "Hindustan Times",
+  "indianexpress.com": "The Indian Express",
+  "timesofindia.indiatimes.com": "The Times of India",
+  "nationalgeographic.com": "National Geographic",
+  "outsideonline.com": "Outside",
+  "explorersweb.com": "ExplorersWeb",
+  "guinnessworldrecords.com": "Guinness World Records",
+  "independent.co.uk": "The Independent",
+  "france24.com": "France 24",
+  "dw.com": "DW",
+  "scmp.com": "South China Morning Post",
+};
+
+/** The paper's name for a news URL, or "" when it is not a known news site. */
+export function newsPublisherOf(url: string): string {
+  let host = "";
+  try {
+    host = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+  const exact = NEWS_SITES[host];
+  if (exact) return exact;
+  // A sub-domain of a known site ("english.ekantipur.com").
+  const parent = Object.keys(NEWS_SITES).find((site) => host.endsWith(`.${site}`));
+  return parent ? (NEWS_SITES[parent] ?? "") : "";
+}
+
+/**
+ * REAL headlines for a full video: the titles of the news pages the research's web search found.
+ * Nothing is written by the AI, so a headline card can never show an invented headline.
+ * " - The Kathmandu Post" / " | BBC News" endings are removed; very short or very long titles are skipped.
+ */
+export function headlinesFromSources(sources: { url: string; title: string }[], max = 6): { title: string; publisher: string }[] {
+  const out: { title: string; publisher: string }[] = [];
+  const seen = new Set<string>();
+  for (const s of sources) {
+    const publisher = newsPublisherOf(s.url);
+    if (!publisher) continue;
+    const title = ((s.title ?? "").split(/\s+[|–—]\s+|\s+-\s+(?=[^-]*$)/)[0] ?? "")
+      .replace(/\s+/g, " ")
+      .trim();
+    const words = title.split(" ").length;
+    if (words < 4 || words > 22) continue;
+    const key = title.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ title, publisher });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/**
+ * The digit numbers a "compare" card shows ("32", "8,849 m" -> "8849"). Used to check that every
+ * bar of a record comparison is a number from the researched facts.
+ */
+export function compareValue(text: string): number | null {
+  const m = text.replace(/[०-९]/g, (d) => String("०१२३४५६७८९".indexOf(d))).match(/\d[\d,]*(?:\.\d+)?/);
+  if (!m) return null;
+  const n = Number(m[0].replace(/,/g, ""));
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * CHAPTER PLAN: a named place / thing ("Mount Everest") may be the exact shot of at most `max`
+ * scenes of a full video. On 2026-12-11 "Mount Everest" was the same named shot 6 times; the rest
+ * now fall back to their own visualQuery (a different view of the story). Returns a new plan.
+ */
+export function capNamedRepeats<T extends { named?: string }>(plan: T[], max = 2): T[] {
+  const used = new Map<string, number>();
+  return plan.map((scene) => {
+    const key = (scene.named ?? "").trim().toLowerCase();
+    if (!key) return scene;
+    const n = (used.get(key) ?? 0) + 1;
+    used.set(key, n);
+    return n > max ? { ...scene, named: "" } : scene;
+  });
+}

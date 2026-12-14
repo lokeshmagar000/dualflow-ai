@@ -485,7 +485,7 @@ function SourceRow({ props }: { props: V2Props }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const layout = useLayout();
-  const label = props.news?.label || props.series;
+  const label = (props.news?.plain ? "" : props.news?.label) || props.series;
   if (!props.source && !label) return null;
   const appear = interpolate(frame, [fps * HOOK_HOLD + 10, fps * HOOK_HOLD + 22], [0, 1], clamp);
   const font = props.language === "ne" ? WORD_POP_FONT.ne : "Inter, Arial, sans-serif";
@@ -511,11 +511,11 @@ function SourceRow({ props }: { props: V2Props }) {
       {label ? (
         // News look: a red label (with a blinking "live" dot) and the date, like a TV news bar.
         <span style={{ ...pill, background: LOGO.crimson, color: "white", fontWeight: 800, letterSpacing: 0.5, display: "inline-flex", alignItems: "center", gap: 10 }}>
-          {props.news ? <span style={{ width: 12, height: 12, borderRadius: 6, background: "white", opacity: 0.55 + 0.45 * Math.sin(frame / 5) }} /> : null}
+          {props.news && !props.news.plain ? <span style={{ width: 12, height: 12, borderRadius: 6, background: "white", opacity: 0.55 + 0.45 * Math.sin(frame / 5) }} /> : null}
           {label}
         </span>
       ) : null}
-      {props.news?.date ? <span style={{ ...pill, background: "white", color: "#13203F", fontWeight: 800 }}>{props.news.date}</span> : null}
+      {props.news?.date && !props.news.plain ? <span style={{ ...pill, background: "white", color: "#13203F", fontWeight: 800 }}>{props.news.date}</span> : null}
       {props.source ? (
         <span style={{ color: "rgba(255,255,255,0.92)", background: "rgba(0,0,0,0.5)", padding: "5px 14px 3px", borderRadius: 8, fontWeight: 600, textAlign: "center", maxWidth: 820 }}>
           {props.source}

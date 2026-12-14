@@ -69,7 +69,7 @@ export type V2Card = { startMs: number; endMs: number; big: string; small: strin
 export type V2NewsCard = {
   startMs: number;
   endMs: number;
-  kind: "headline" | "quote" | "timeline" | "trip" | "flags" | "photo";
+  kind: "headline" | "quote" | "timeline" | "trip" | "flags" | "photo" | "compare";
   title: string;
   by: string;
   date: string;
@@ -82,7 +82,16 @@ export type V2NewsCard = {
 };
 
 /** News look: the red bar at the top ("NEWS EXPLAINED · 23 Nov 2026") and the graphics. */
-export type V2News = { label: string; date: string; cards: V2NewsCard[] };
+export type V2News = {
+  label: string;
+  date: string;
+  cards: V2NewsCard[];
+  /**
+   * FULL VIDEO V2 (FULL_CARDS): a facts / person full video uses the graphics WITHOUT the news look
+   * (no red news bar, no news music). Politics videos leave it out.
+   */
+  plain?: boolean;
+};
 
 /** FULL VIDEO: a chapter title that slides in when that part of the video starts ("2 · What was signed"). */
 export type V2Chapter = { startMs: number; n: number; title: string };

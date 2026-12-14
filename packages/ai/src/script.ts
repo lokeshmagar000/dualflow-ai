@@ -6,7 +6,9 @@
 import { z } from "zod/v4";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import {
+  compareValue,
   contentRules,
+  fullCardsOn,
   hasNumber,
   hookIsStrong,
   judgementWordsIn,
@@ -114,9 +116,9 @@ export const ScriptSchema = z.object({
       z.object({
         order: z.number().int().describe("Scene number where the card shows"),
         kind: z
-          .enum(["headline", "quote", "timeline", "trip", "flags", "photo"])
+          .enum(["headline", "quote", "timeline", "trip", "flags", "photo", "compare"])
           .describe(
-            "headline = a real news headline as a newspaper clipping; quote = words a named person really said (from the facts); timeline = 2-4 dates in order; trip = travel from one city to another; flags = the countries involved; photo = a photo of a named public person",
+            "headline = a real news headline as a newspaper clipping; quote = words a named person really said (from the facts); timeline = 2-4 dates in order; trip = travel from one place to another (a route); flags = the countries involved; photo = a photo of a named public person; compare = 2-3 bars comparing one record with others (full videos)",
           ),
         title: z
           .string()
@@ -131,11 +133,11 @@ export const ScriptSchema = z.object({
         points: z
           .array(z.object({ when: z.string().describe("A year or short date, e.g. '2015'"), label: z.string().describe("2-5 words, target language") }))
           .default([])
-          .describe("timeline only: 2-4 points, oldest first"),
+          .describe("timeline: 2-4 points, oldest first. compare: 2-3 bars, 'when' = the number as digits (e.g. '32'), 'label' = who or what (2-4 words), the main record first"),
       }),
     )
     .default([])
-    .describe("NEWS / POLITICS videos only (otherwise empty): 2-5 news graphics, at most one per scene"),
+    .describe("NEWS / POLITICS videos and FULL videos only (otherwise empty): news graphics, at most one per scene"),
   people: z
     .array(
       z.object({
@@ -379,7 +381,7 @@ On-screen text (target language):
 ${subjectRulesOn() ? `- title: name the subject (${subject}) in its first words, in the target language, and keep the big number when the story has one.\n` : ""}- followText: ${long ? 'a short "Subscribe for more" message.' : 'a short "Follow for Part 2" message.'}
 - commentQuestion: one easy question about this topic for the pinned comment (answerable in 1-3 words).
 ${fix ? "- popText: 1-3 words that pop big on screen at second 4 (the key word of the 'why' scene, target language).\n" : ""}
-${input.politics ? NEWS_CARD_RULES(input) : "- newsCards and people: leave empty."}
+${input.politics ? NEWS_CARD_RULES(input) : fullCardsFor(input) ? FULL_CARD_RULES(input) : "- newsCards and people: leave empty."}
 
 Summary:
 ${research.summary}
@@ -426,6 +428,35 @@ ${heads || "  (no headline: do not use this kind)"}
 - people: list EVERY scene where the narration names a real public person (leader, minister, official, celebrity, player).
   One entry per person per scene. "person" = full English name as on Wikipedia; "name" = the exact words the narration uses for them.
   Their real photo appears on screen at the moment the name is spoken.`;
+}
+
+/**
+ * FULL VIDEO V2 step 3 (FULL_CARDS=off = none): a full video about facts or a person gets the same
+ * graphics a documentary channel uses: the real headline, a timeline of the records, a record
+ * comparison, a route on the map and real quotes. Everything on them comes from the facts.
+ */
+export function fullCardsFor(input: Pick<ScriptInput, "format" | "politics">): boolean {
+  return input.format === "LONG" && !input.politics && fullCardsOn();
+}
+
+function FULL_CARD_RULES(input: ScriptInput) {
+  const heads = (input.headlines ?? []).map((h) => `- "${h.title}" (${h.publisher})`).join("\n");
+  return `- newsCards: 4-8 graphics, spread over the chapters (at most one per scene, never on scene 1). Kinds:
+  headline: on the scene that tells the big news moment, copy one of these REAL headlines EXACTLY (original language):
+${heads || "  (no headline found: do not use this kind)"}
+  timeline: 3-4 milestones of the story (years or dates from the facts), oldest first, e.g. 1994 first climb -> 2026 32nd climb.
+  compare: the main record next to 1-2 others from the facts (points: when = the number as digits, label = who/what).
+    Only numbers that are in the facts. Use it where the narration compares.
+  trip: a route the story follows, e.g. from "Lukla" to "Everest Base Camp" (from, to; countries only if they differ).
+  quote: ONLY words a person really said that appear in quotation marks in the facts below. Never make up a quote.
+  Do NOT use "photo" or "flags". Labels in the target language; all numbers and dates come from the facts.
+- people: leave empty (the person's real photos are added by our code).`;
+}
+
+/** Every number written in the facts and summary, as plain digits ("8,849" -> "8849"). */
+export function factNumbers(research: Pick<Research, "facts" | "summary">): Set<string> {
+  const text = [research.summary, ...research.facts.map((f) => f.claim)].join(" ");
+  return new Set((text.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((n) => String(Number(n.replace(/,/g, "")))));
 }
 
 /** Share of letters in Devanagari (0-1). Latin brand names inside a Nepali line are fine. */
@@ -550,6 +581,8 @@ export function trustedNewsCards(
   research: Pick<Research, "facts" | "summary">,
   headlines: { title: string; publisher: string }[] = [],
   max = 5,
+  /** Full videos: a headline the AI did not copy exactly is dropped (politics: the topic's own headline is used). */
+  exactHeadline = false,
 ): Script["newsCards"] {
   const quoted = research.facts.some((f) => /["“”]/.test(f.claim)) || /["“”]/.test(research.summary);
   const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -561,7 +594,7 @@ export function trustedNewsCards(
     let card = c;
     if (c.kind === "quote" && (!quoted || !c.title || !c.by)) continue;
     if (c.kind === "headline") {
-      const match = real.get(norm(c.title)) ?? headlines[0];
+      const match = real.get(norm(c.title)) ?? (exactHeadline ? undefined : headlines[0]);
       if (!match) continue;
       card = { ...c, title: match.title, by: match.publisher || c.by };
     }
@@ -569,6 +602,16 @@ export function trustedNewsCards(
     if (c.kind === "trip" && (!c.from || !c.to)) continue;
     if (c.kind === "flags" && c.countries.length === 0) continue;
     if (c.kind === "photo" && !c.person) continue;
+    if (c.kind === "compare") {
+      // A record comparison: 2-3 bars, every bar a number that is really in the facts.
+      const known = factNumbers(research);
+      const bars = c.points.filter((p) => {
+        const v = compareValue(p.when);
+        return v !== null && v > 0 && known.has(String(v)) && p.label.trim();
+      });
+      if (bars.length < 2) continue;
+      card = { ...card, points: bars.slice(0, 3) };
+    }
     used.add(c.order);
     out.push(card);
   }
@@ -734,7 +777,12 @@ export async function writeScript(input: ScriptInput): Promise<{ script: Script;
     result.script = polished.script;
   }
   // News graphics only for news / politics videos, and only the ones we can trust.
-  result.script.newsCards = input.politics && !isMockAI() ? trustedNewsCards(result.script.newsCards, input.research, input.headlines, limitsFor(input.format).newsCards) : input.politics ? result.script.newsCards : [];
+  result.script.newsCards =
+    (input.politics || fullCardsFor(input)) && !isMockAI()
+      ? trustedNewsCards(result.script.newsCards, input.research, input.headlines, limitsFor(input.format).newsCards, !input.politics)
+      : input.politics || fullCardsFor(input)
+        ? result.script.newsCards
+        : [];
   if (input.format !== "LONG") result.script.chapterTitles = [];
   else {
     result.script.popText = "";

@@ -58,11 +58,12 @@ import { planStory } from "../publishing";
 import { planShots, type ScenePart } from "./shots";
 import { cinemaOn, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, planCamera, qcSummary, qualityCheck, shotTypeOf } from "@dualflow/video";
 import { devanagariShare } from "@dualflow/ai";
+import { fixScriptNumbers } from "./numbers";
 import { fetchFlag, findCommonsPhoto, type CommonsPhoto, type NewsCardInput, type V2NewsCard, type V2Props } from "@dualflow/video";
 import { fullVideoExtras, makeShorts, personPhotosFor, sharedPictures, type SavedClip } from "./full";
 import { licenceOf, recentPictureIds, withPhotoCredits } from "./recent-pictures";
 import { findNewsPhoto, newsPhotoCheck, isNepalTopic, findPersonPhotos, personNameMatches } from "@dualflow/video";
-import { personCheckNote, personGate, personRulesOn, personShareAlikeOn, withoutPerson, type PersonCheck } from "@dualflow/shared";
+import { capNamedRepeats, chapterPlanOn, fullCardsOn, headlinesFromSources, personCheckNote, personGate, personRulesOn, personShareAlikeOn, withoutPerson, type PersonCheck } from "@dualflow/shared";
 import { StopError } from "../errors";
 import { pictureSpots, type MyPicture } from "./mypictures";
 
@@ -118,7 +119,9 @@ const research: Step = async ({ storyId, run = 1 }) => {
     prisma.story.update({
       where: { id: story.id },
       data: {
-        visualPlan: research.visualPlan as unknown as Prisma.InputJsonValue,
+        // FULL VIDEO V2 step 4 (CHAPTER_PLAN=off = as written): one named place is the exact shot of at most
+        // 2 scenes ("Mount Everest" was the same shot 6 times on 2026-12-11); the others keep their own pictures.
+        visualPlan: (story.format === "LONG" && chapterPlanOn() ? capNamedRepeats(research.visualPlan) : research.visualPlan) as unknown as Prisma.InputJsonValue,
         research: {
           summary: research.summary,
           facts: research.facts,
@@ -207,9 +210,20 @@ const script: Step = async (data) => {
       visualPlan,
     },
     politics: story.topic.category === POLITICS_CATEGORY,
-    headlines: ((story.topic.sources as TopicSource[] | null) ?? []).map((h) => ({ title: h.title, publisher: h.publisher })),
+    // Real headlines: politics = the news the topic came from; a full video = the news pages its web search found.
+    headlines:
+      story.topic.category === POLITICS_CATEGORY || story.format !== "LONG"
+        ? ((story.topic.sources as TopicSource[] | null) ?? []).map((h) => ({ title: h.title, publisher: h.publisher }))
+        : headlinesFromSources((saved as { sources?: { url: string; title: string }[] }).sources ?? []),
   });
   await recordCosts(story.workspaceId, story.id, costs);
+
+  // FULL VIDEO V2 step 4 (CHAPTER_PLAN=off = only reported by the QC): a number the facts do not have is
+  // rewritten now, before the voice is paid for. The Kami Rita video had 10 such numbers in Nepali.
+  if (story.format === "LONG" && chapterPlanOn()) {
+    const fixCosts = await fixScriptNumbers(script, variant.language as Language, saved.facts.map((f) => f.claim));
+    if (fixCosts.length) await recordCosts(story.workspaceId, story.id, fixCosts);
+  }
 
   // Trending hashtags for this language (Google search through Gemini, 1 more free request).
   // If today's free limit is nearly used up, skip the search: the script's own hashtags are used.
@@ -730,7 +744,7 @@ const render: Step = async (data) => {
         brand,
         brandTag: brandInfo.tag,
         ...politicsOnScreen(story, language),
-        news: await prepareNews(story, language, variant.style as Partial<V2Text> | null, job.dir, job.url),
+        news: await prepareNews(story, language, variant.style as Partial<V2Text> | null, job.dir, job.url, long),
         ...(long ? fullVideoExtras(story.research, variant.style as Partial<V2Text> | null, variant.scenes, language, durationMs) : {}),
         cinema: cine ? { grade: gradeFor((story.research as { grade?: string } | null)?.grade, `${baseFocus} ${story.topic.title}`) } : null,
         // FIX LIST (2026-12-10): zoom + text pop at 4 s on V3 shorts (RETENTION_RULES=off = no beat).
@@ -1074,6 +1088,8 @@ export function newsDate(date: Date, language: Language): string {
  * News / politics videos: the news bar (series name + date of the news) and the news graphics,
  * with their flags (flagcdn.com) and Wikimedia Commons photos downloaded into the job folder.
  * A card whose picture cannot be found is left out. Normal videos: null.
+ * FULL VIDEO V2 step 3 (FULL_CARDS=off = null): a facts / person full video gets its graphics
+ * (headline, timeline, compare, route, quote) WITHOUT the news look (`plain`: no news bar, no news music).
  */
 async function prepareNews(
   story: { createdAt: Date; topic: { category: string | null; series: string | null; sources: Prisma.JsonValue } },
@@ -1081,8 +1097,17 @@ async function prepareNews(
   text: Partial<V2Text> | null,
   dir: string,
   url: (name: string) => string,
+  long = false,
 ) {
-  if (story.topic.category !== POLITICS_CATEGORY) return null;
+  if (story.topic.category !== POLITICS_CATEGORY) {
+    if (!long || !fullCardsOn()) return null;
+    const cards: NewsCardInput[] = (text?.newsCards ?? [])
+      // Flags and people photos are politics graphics (the person's photos come from the person pack).
+      .filter((c) => c.kind !== "photo" && c.kind !== "flags")
+      .map((c) => ({ order: c.order, kind: c.kind, title: c.title, by: c.by, date: c.date, from: c.from, to: c.to, flags: [], points: c.points, photo: null }));
+    if (cards.length) console.log(`[cards] ${language}: ${cards.map((c) => c.kind).join(", ")}`);
+    return cards.length ? { label: "", date: "", cards, plain: true } : null;
+  }
   const series = politicsSeries(story.topic.series);
   const news = (story.topic.sources as TopicSource[] | null) ?? [];
   const when = news[0]?.publishedAt ? new Date(news[0].publishedAt) : story.createdAt;

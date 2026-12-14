@@ -134,7 +134,7 @@ export type V2Input = {
   /** Politics videos: small "Source: ..." line shown under the topic chip. */
   source?: string;
   /** News / politics videos: the bar label, the date and the graphics (media already downloaded). */
-  news?: { label: string; date: string; cards: NewsCardInput[] } | null;
+  news?: { label: string; date: string; cards: NewsCardInput[]; plain?: boolean } | null;
   /** Politics videos: the series name shown as a small label above the topic chip, e.g. "PM Files". */
   seriesChip?: string;
   /** FULL VIDEO: wide 16:9 (1920x1080) instead of a tall short. */
@@ -186,7 +186,8 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
 
   const fx = { whoosh: whoosh(), pop: pop(), hit: hit(), riser: riser(), ding: ding() };
   for (const [name, s] of Object.entries(fx)) await writeFile(path.join(job.dir, `${name}.wav`), toWav(s));
-  const isNews = Boolean(input.news);
+  // A plain set of graphics (full facts / person video) is not a news video: normal music, no sting.
+  const isNews = Boolean(input.news) && !input.news?.plain;
   await writeFile(path.join(job.dir, "music.wav"), toWav((isNews ? newsBed : musicBed)(input.durationMs / 1000 + 1)));
   if (isNews) await writeFile(path.join(job.dir, "sting.wav"), toWav(newsSting()));
 
@@ -294,7 +295,7 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
     musicVolume: Number(process.env.MUSIC_VOLUME ?? (cine ? 0.22 : 0.28)),
     brand: input.brand,
     brandTag: input.brandTag,
-    news: input.news ? { label: input.news.label, date: input.news.date, cards: newsCards } : null,
+    news: input.news ? { label: input.news.label, date: input.news.date, cards: newsCards, ...(input.news.plain ? { plain: true } : {}) } : null,
     source: input.source ?? "",
     series: input.seriesChip ?? "",
     // News videos have no "Part 2" promise (they end with a question for the comments).
