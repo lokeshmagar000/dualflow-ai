@@ -17,7 +17,7 @@ import archiver from "archiver";
 import { prisma, type Prisma } from "@dualflow/db";
 import { contentTypeFor, downloadUrlFor, fileExists, fileSize, readFile, readStream, storageDriver, storageLabel, storageProblem } from "@dualflow/storage";
 import { captionText, contentRules, descriptionText, titleText, requiredCredits, sourceLines, sourceLinks, sourcesLine, sourceNames, videoTextFile, type FactSource, shortDescription, facebookCheck, GROWTH_CATEGORY, growthSeries, pinnedComment, postAtFor, seriesLabel, seriesPlaylist, slotOfDay, type Language } from "@dualflow/shared";
-import { POLITICS_CATEGORY, politicsSeries, sourceName, THUMBNAIL_SIZE_NAMES, thumbnailKeyFor, type ThumbnailSizeName } from "@dualflow/shared";
+import { personCheckNote, type PersonCheck, POLITICS_CATEGORY, politicsSeries, sourceName, THUMBNAIL_SIZE_NAMES, thumbnailKeyFor, type ThumbnailSizeName } from "@dualflow/shared";
 import { getDefaultWorkspace } from "../workspace";
 
 const KINDS = ["video", "thumbnail", "srt", "clip", "clipthumb", "text"] as const;
@@ -178,7 +178,7 @@ export async function readyRoutes(app: FastifyInstance) {
           format: true,
           createdAt: true,
           topic: { select: { title: true, source: true, category: true, series: true, episode: true, sources: true } },
-          research: true, // only read for politics videos (their sources)
+          research: true, // read for the sources and the person photo check
           myPictures: true,
           variants: {
             orderBy: { language: "asc" }, // "en" first, then "ne"
@@ -240,6 +240,8 @@ export async function readyRoutes(app: FastifyInstance) {
         politics: politicsInfo(topic, sources, research),
         // Growth series: "Nepal Fact #12" and the playlist to put it in.
         series: seriesInfo(topic),
+        // FULL VIDEO V2: a warning when a person video has only one real photo of the person.
+        personNote: personWarning(research),
         variants: await Promise.all(
           s.variants.map(async ({ thumbnails, clips, style, ...v }) => ({
             ...v,
@@ -515,4 +517,10 @@ export function growthFor(opts: {
     playlist: seriesText?.playlist ?? null,
     seriesLabel: seriesText?.label ?? null,
   };
+}
+
+/** FULL VIDEO V2: the Ready page line for a person video with too few real photos ("" = nothing to say). */
+export function personWarning(research: unknown): string {
+  const check = (research && typeof research === "object" ? (research as { personCheck?: PersonCheck }).personCheck : null) ?? null;
+  return check && check.gate !== "go" ? personCheckNote(check) : "";
 }

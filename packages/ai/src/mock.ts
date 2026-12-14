@@ -71,6 +71,8 @@ function mockLongResearch(t: string): Research {
     facts: [1, 2, 3, 4, 5].map((n) => ({ claim: `Practice fact ${n} about ${t}.`, sourceUrl: "" })),
     visualPlan,
     chapters,
+    // FULL VIDEO V2: one hook moment per chapter (its 3rd scene is the hook), so hook shorts can be tested.
+    hookMoments: chapters.map((c, i) => ({ hookScene: c.firstScene + 2, firstScene: c.firstScene, lastScene: c.lastScene, hookText: `${i + 1}00 practice facts` })),
     focus: t,
     broll: places.map((q) => ({ query: q, mustShow: q })),
     thumbnailQuery: "nepal mountains",
@@ -142,5 +144,6 @@ export function mockScript(input: { language: Language; title: string; research:
       : [],
     people: input.politics ? [{ order: 3, person: "Narendra Modi", name: isNe ? "मोदी" : "Modi", role: isNe ? "भारतका प्रधानमन्त्री" : "Prime Minister of India" }] : [],
     chapterTitles: long ? (input.research.chapters ?? []).map((c, i) => (isNe ? `अभ्यास भाग ${i + 1}` : c.title)) : [],
+    shortHooks: long ? (input.research.hookMoments ?? []).map((h, i) => (isNe ? `अभ्यास हुक ${i + 1}` : h.hookText)) : [],
   };
 }

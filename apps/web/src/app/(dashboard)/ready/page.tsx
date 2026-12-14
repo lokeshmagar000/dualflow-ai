@@ -144,6 +144,10 @@ export default async function ReadyPage({ searchParams }: { searchParams: Promis
                 <DeleteStoryButton storyId={s.id} title={s.topic?.title ?? "this video"} />
               </div>
             </div>
+            {/* FULL VIDEO V2: too few real photos of the person this video is about. */}
+            {s.personNote && (
+              <div className="border-b border-stroke bg-warn-tint px-4 py-3 text-sm font-semibold text-warn sm:px-5">{s.personNote}</div>
+            )}
             {/* Politics / news: check the sources before you post. The robot never uploads these. */}
             {s.politics && (
               <div className="border-b border-stroke bg-warn-tint px-4 py-3 text-sm sm:px-5">

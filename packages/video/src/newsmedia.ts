@@ -13,6 +13,7 @@
  */
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
+import { commonsGet } from "./freephotos";
 
 const UA = { "user-agent": "NamasteFactsBot/1.0 (educational short videos; contact via repository)" };
 
@@ -80,7 +81,7 @@ export function pickCommonsPhoto(pages: CommonsPage[], person: string): { url: s
 }
 
 /** Credit + picture for one Commons file, only when its licence is free. */
-export function pickWikipediaPhoto(page: CommonsPage | undefined): { url: string; credit: string; pageUrl: string } | null {
+export function pickWikipediaPhoto(page: CommonsPage | undefined): { url: string; credit: string; pageUrl: string; licence: string } | null {
   const info = page?.imageinfo?.[0];
   if (!page || !info?.thumburl) return null;
   if (/\.(svg|pdf|tif|tiff|webm|ogv)$/i.test(page.title)) return null;
@@ -88,11 +89,11 @@ export function pickWikipediaPhoto(page: CommonsPage | undefined): { url: string
   const licence = stripHtml(meta.LicenseShortName?.value);
   if (!FREE.test(licence)) return null;
   const author = stripHtml(meta.Artist?.value).slice(0, 60) || "Unknown author";
-  return { url: info.thumburl, credit: `Photo: ${author}, ${licence}, Wikimedia Commons`, pageUrl: info.descriptionurl ?? "" };
+  return { url: info.thumburl, credit: `Photo: ${author}, ${licence}, Wikimedia Commons`, pageUrl: info.descriptionurl ?? "", licence };
 }
 
 /** The main photo of the person's English Wikipedia article (free licence only), or null. */
-async function wikipediaPhoto(person: string): Promise<{ url: string; credit: string; pageUrl: string } | null> {
+async function wikipediaPhoto(person: string): Promise<{ url: string; credit: string; pageUrl: string; licence: string } | null> {
   const q = new URLSearchParams({ action: "query", format: "json", titles: person, prop: "pageimages|pageprops", piprop: "name", redirects: "1", origin: "*" });
   const res = await fetch(`https://en.wikipedia.org/w/api.php?${q}`, { headers: UA, signal: AbortSignal.timeout(20_000) });
   if (!res.ok) return null;
@@ -252,4 +253,100 @@ export async function findNewsPhoto(
     console.log(`[news] News photo search failed for "${query}" (${(err as Error).message}).`);
     return null;
   }
+}
+
+/* ------------------------------------------------ FULL VIDEO V2: real photos of the person */
+
+/**
+ * Is this Commons file about `person`? Every part of the name must be in its file name, except a
+ * clan or group name at the end of a 3+ part name ("Kami Rita Sherpa" matches "Kami Rita 2019.jpg").
+ */
+export function personNameMatches(fileTitle: string, person: string): boolean {
+  const parts = person.toLowerCase().split(/\s+/).filter((p) => p.length > 1);
+  if (parts.length === 0) return false;
+  const title = fileTitle.toLowerCase();
+  const need = parts.length >= 3 ? parts.slice(0, -1) : parts;
+  // A one-word name ("Pele") is too loose to trust from a file name alone.
+  return need.length >= 2 && need.every((p) => title.includes(p));
+}
+
+/** A licence we may use for a person photo. CC BY-SA only when the owner turned it on (PERSON_SHARE_ALIKE=on). */
+export function personLicenceOk(licence: string, shareAlike: boolean): boolean {
+  if (!FREE.test(licence)) return false;
+  return shareAlike || !/(^|[\s-])sa([\s-]|$)/i.test(licence);
+}
+
+type PersonPick = { url: string; credit: string; pageUrl: string };
+
+/** The free, big-enough photos of `person` in a Commons answer, biggest first, at most `max`. */
+export function pickPersonPhotos(pages: CommonsPage[], person: string, opts: { shareAlike: boolean; max: number; skip?: Set<string> }): PersonPick[] {
+  const out: (PersonPick & { width: number })[] = [];
+  for (const p of pages) {
+    const info = p.imageinfo?.[0];
+    if (!info?.thumburl || /\.(svg|pdf|tif|tiff|webm|ogv|gif)$/i.test(p.title)) continue;
+    if ((info.width ?? 0) < 500) continue;
+    const meta = info.extmetadata ?? {};
+    const licence = stripHtml(meta.LicenseShortName?.value);
+    if (!personLicenceOk(licence, opts.shareAlike)) continue;
+    if (!personNameMatches(p.title, person)) continue;
+    const pageUrl = info.descriptionurl ?? p.title;
+    if (opts.skip?.has(pageUrl) || out.some((o) => o.pageUrl === pageUrl)) continue;
+    const author = stripHtml(meta.Artist?.value).slice(0, 60) || "Unknown author";
+    out.push({ url: info.thumburl, credit: `Photo: ${author}, ${licence}, Wikimedia Commons`, pageUrl, width: info.width ?? 0 });
+  }
+  return out
+    .sort((a, b) => b.width - a.width)
+    .slice(0, opts.max)
+    .map(({ width: _w, ...rest }) => rest);
+}
+
+/**
+ * Up to `max` real photos of a person, downloaded into `dir` as person-1.jpg, person-2.jpg ...
+ * First the main photo of their Wikipedia article (surely the right person), then a Commons search
+ * on their exact name (only files whose name has the person's name). Free licences only. Never throws.
+ */
+export async function findPersonPhotos(person: string, dir: string, opts: { max?: number; shareAlike?: boolean } = {}): Promise<CommonsPhoto[]> {
+  const name = person.trim();
+  if (!name || (process.env.NEWS_PHOTOS ?? "on").toLowerCase() === "off") return [];
+  const max = opts.max ?? 4;
+  const shareAlike = opts.shareAlike ?? false;
+  const picks: PersonPick[] = [];
+  try {
+    const wiki = await wikipediaPhoto(name);
+    // pickWikipediaPhoto already checked the licence is free; share-alike is checked here.
+    if (wiki && personLicenceOk(wiki.licence, shareAlike)) picks.push({ url: wiki.url, credit: wiki.credit, pageUrl: wiki.pageUrl });
+  } catch (err) {
+    console.log(`[person] Wikipedia photo lookup failed for "${name}" (${(err as Error).message}).`);
+  }
+  try {
+    const q = new URLSearchParams({
+      action: "query",
+      format: "json",
+      generator: "search",
+      gsrsearch: `"${name}" filetype:bitmap`,
+      gsrnamespace: "6",
+      gsrlimit: "40",
+      prop: "imageinfo",
+      iiprop: "url|size|extmetadata",
+      iiurlwidth: "1600",
+      origin: "*",
+    });
+    // commonsGet = one Commons call at a time, with one retry after a 429 (Wikimedia's API rules).
+    const res = await commonsGet(`https://commons.wikimedia.org/w/api.php?${q}`);
+    if (res.ok) {
+      const data = (await res.json()) as { query?: { pages?: Record<string, CommonsPage> } };
+      const skip = new Set(picks.map((p) => p.pageUrl));
+      picks.push(...pickPersonPhotos(Object.values(data.query?.pages ?? {}), name, { shareAlike, max: max - picks.length, skip }));
+    }
+  } catch (err) {
+    console.log(`[person] Commons search failed for "${name}" (${(err as Error).message}).`);
+  }
+  const out: CommonsPhoto[] = [];
+  for (const pick of picks.slice(0, max)) {
+    const ext = path.extname(new URL(pick.url).pathname) || ".jpg";
+    const file = await download(pick.url, dir, `person-${out.length + 1}${ext}`);
+    if (file) out.push({ file, credit: pick.credit, pageUrl: pick.pageUrl });
+  }
+  console.log(`[person] ${out.length} real photo(s) of "${name}"${out.length ? `: ${out.map((p) => p.credit).join(" | ")}` : ""}.`);
+  return out;
 }

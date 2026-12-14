@@ -9,9 +9,9 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { claude, currentModel, fallbackOptions, webSearchTool } from "./client";
 import { claudeCost, type CostLine } from "./cost";
 import { isMockAI, mockResearch } from "./mock";
-import { withGeminiBackup } from "./provider";
+import { claudeKeySet, geminiKeySet, withGeminiBackup } from "./provider";
 import { askGemini, askGeminiJson } from "./gemini";
-import { contentRules, NEUTRAL_RULES, pivotAndEndingRules, retentionRulesOn, subjectRulesOn, videoStyle } from "@dualflow/shared";
+import { contentRules, hookShortsOn, NEUTRAL_RULES, personRulesOn, pivotAndEndingRules, retentionRulesOn, subjectRulesOn, videoStyle } from "@dualflow/shared";
 import type { TopicSource } from "./politics";
 
 export const ResearchSchema = z.object({
@@ -143,6 +143,23 @@ export const ResearchSchema = z.object({
     })
     .default({ query: "", mustShow: "" })
     .describe("The opening picture (frame 1, under the hook) and the thumbnail picture: the most eye-catching real shot of the subject"),
+  person: z
+    .string()
+    .optional()
+    .describe(
+      "Only when the whole video is about ONE real, named person (a climber, a leader, an artist...): their full name EXACTLY as the title of their English Wikipedia article, e.g. 'Kami Rita'. Empty string for every other video",
+    ),
+  hookMoments: z
+    .array(
+      z.object({
+        hookScene: z.number().int().describe("The scene whose sentence is the strongest surprise: a number, a record or a comparison that makes people stop scrolling"),
+        firstScene: z.number().int().describe("First scene of the short around it (the context that explains the hook)"),
+        lastScene: z.number().int().describe("Last scene of that short: the payoff that answers the hook"),
+        hookText: z.string().describe("The on-screen hook for this short, under 8 English words, number or comparison first, e.g. '32 times on top of Everest'"),
+      }),
+    )
+    .optional()
+    .describe("FULL VIDEOS only (shorts: empty): 3-5 moments that each become a short. Each short starts with its hook scene, then plays the rest in order"),
 });
 export type Research = z.infer<typeof ResearchSchema>;
 
@@ -345,6 +362,31 @@ const LONG_PLAN_RULES = `How to build the visual plan for a FULL VIDEO (4-5 minu
 - broll: 12-16 extra pictures (a long video needs more variety).
 ${PICTURE_RULES}`;
 
+/**
+ * FULL VIDEO V2 (owner, 2026-12-14; PERSON_RULES=off removes it): a video about one person shows
+ * THAT person (real photos when their name is said) and their WORK, never stock "people".
+ */
+const PERSON_PLAN_RULES = `
+A VIDEO ABOUT ONE REAL PERSON (viewers connect with a FACE; the owner rejects person videos without one):
+- Set "person" to their name EXACTLY as the title of their English Wikipedia article (e.g. "Kami Rita").
+- Set "newsPhoto" to that name ONLY (no other words) on: scene 1 or 2, the FIRST scene of every chapter, the "payoff" scene
+  and the last scene. Their real photo shows there.
+- NEVER put the person's name in visualQuery, altQuery, backupQuery, mustShow, broll or heroShot: stock sites have no real
+  people. Show their WORK and WORLD instead: the routes, places, village, tools, events and records of the story
+  ("khumbu icefall ladders nepal", "everest base camp tents", "thame village nepal", "oxygen bottles climbers").
+- Use the person's LATEST record as of today, with its date (records change every year). Never an old count.
+- Each chapter shows a different side of the story: who they are and where they come from, the record, how hard the work is,
+  family and legacy.`;
+
+/** FULL VIDEO V2 (HOOK_SHORTS=off removes it): the moments that become shorts, each starting with its hook. */
+const HOOK_MOMENT_RULES = `
+HOOK MOMENTS ("hookMoments", 3-5 of them; each becomes a vertical short cut from this video):
+- hookScene = a scene INSIDE a chapter whose sentence alone makes people stop scrolling: the number, record or comparison
+  comes in its first words. It must NAME the person or subject (never only "he", "she", "it", "this").
+- firstScene..lastScene = 5-8 scenes (25-40 seconds) of ONE chapter around the hook that make sense on their own and END on
+  the payoff that answers the hook. The hook scene is inside that range. The short plays the hook scene first, then the rest in order.
+- Never the same hook scene twice. "hookText" = that hook for the screen, under 8 words, number first.`;
+
 /** FULL VIDEO about the news: what happened, the details, why it matters, what next. Neutral. */
 const LONG_NEWS_RULES = `NEWS FULL VIDEO SHAPE (overrides the hook rule above):
 - Scene 1 (purpose "hook"): a curious, neutral "why / what / how" question under 12 words. No hype words.
@@ -393,7 +435,13 @@ function notesPrompt(input: ResearchInput) {
     ? `\nThis is a "${p.seriesName}" video of a Nepal politics series. Use official sources first (Election Commission, parliament, the constitution, government press releases), then major news. Only write facts that a source states.`
     : "";
   const long = input.format === "LONG"
-    ? "\nThis is for a FULL 4-5 minute video: collect 15-25 facts (numbers, names, dates, places, background and what happens next), each with its source."
+    ? `\nThis is for a FULL 4-5 minute video: collect 15-25 facts (numbers, names, dates, places, background and what happens next), each with its source.${
+        personRulesOn()
+          ? `\nIf the topic is about one real person: their full name as on Wikipedia, birth year and home village, every record WITH ITS DATE,
+the LATEST count as of today (records change every year: search for this year's news), what their work looks like (routes, places,
+tools), and 3-6 news headlines about them (newspaper name + date).`
+          : ""
+      }`
     : "";
   return `Research this video topic: "${input.title}".${input.notes ? `\nCreator notes: ${input.notes}` : ""}${news}${politics}${long}
 Write research notes: key facts (each with its source URL), useful numbers, and anything specific to Nepal or Nepali viewers.`;
@@ -415,10 +463,12 @@ function planPrompt(input: ResearchInput, notes: string) {
       : CLASSIC_PLAN_RULES;
   const news = input.politics ? `\n${long ? LONG_NEWS_RULES : NEWS_STORY_RULES(input.politics.seriesName)}` : "";
   const subjectRules = subjectRulesOn() ? SUBJECT_PICTURE_RULES : "";
+  // FULL VIDEO V2: person photos + hook moments (not for news full videos: their pictures follow the news rules).
+  const v2Long = long && !input.politics ? `${personRulesOn() ? PERSON_PLAN_RULES : ""}${hookShortsOn() ? HOOK_MOMENT_RULES : ""}` : "";
   return `Topic: "${input.title}". Video format: ${input.format === "SHORT" ? (videoStyle() === "v2" ? (retentionShort(input) ? "vertical short, 25-30 seconds" : "vertical short, 30-45 seconds") : "vertical short, about 60 seconds") : "FULL VIDEO, 4-5 minutes, wide 16:9 for YouTube"}.
 Using ONLY these research notes, produce the facts list${long ? " (12-20 facts for a full video)" : ""}, the visual plan${long ? " and the chapters" : ""}.
 
-${shape}${subjectRules}${input.politics ? `${news}\n${NEUTRAL_RULES}\n- Every fact MUST have its sourceUrl. Drop any fact without one.\n- Pictures: no photos of politicians (stock sites do not have them); show places, buildings, flags, maps, documents, ballot boxes, people voting.\n` : ""}
+${shape}${subjectRules}${v2Long}${input.politics ? `${news}\n${NEUTRAL_RULES}\n- Every fact MUST have its sourceUrl. Drop any fact without one.\n- Pictures: no photos of politicians (stock sites do not have them); show places, buildings, flags, maps, documents, ballot boxes, people voting.\n` : ""}
 <research_notes>
 ${notes}
 </research_notes>`;
@@ -456,7 +506,33 @@ export async function researchTopic(input: ResearchInput): Promise<ResearchResul
 async function researchAny(input: ResearchInput): Promise<ResearchResult> {
   // Practice mode: no API call, no cost.
   if (isMockAI()) return { research: mockResearch(input), costs: [], sources: [] };
+  if (input.format === "LONG" && personRulesOn()) return researchFull(input);
   return withGeminiBackup("Research", () => researchWithClaude(input), () => researchWithGemini(input));
+}
+
+/**
+ * FULL VIDEO V2 (PERSON_RULES=off = before): a full video is researched WITH a web search, or not at all.
+ * On 2026-12-11 Gemini's free key had no Google Search, so the Kami Rita video said "30 times" (it was 32).
+ * Claude (with its web search) goes first even when the dashboard chose Gemini, when a Claude key exists
+ * (about $0.10 a week); Gemini is the backup. A research with no web page behind it is thrown away and the
+ * step retries later: a full video one day late beats a wrong one.
+ */
+async function researchFull(input: ResearchInput): Promise<ResearchResult> {
+  const result = claudeKeySet()
+    ? await researchWithClaude(input).catch((err: Error) => {
+        if (!geminiKeySet()) throw err;
+        console.warn(`Research (full video): Claude did not work (${err.message?.slice(0, 200)}). Using Gemini instead.`);
+        return researchWithGemini(input);
+      })
+    : await researchWithGemini(input);
+  checkWebSearch(result.sources.length);
+  return result;
+}
+
+/** A full video's research must stand on real web pages (see researchFull). */
+export function checkWebSearch(pages: number): void {
+  if (pages > 0) return;
+  throw new Error("Full video research found no web pages (the web search did not run), so the facts could be old. It will try again later.");
 }
 
 /** Research with Claude: call 1 searches the web and writes notes, call 2 makes the checked plan. */

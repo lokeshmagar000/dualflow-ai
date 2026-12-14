@@ -51,6 +51,8 @@ export type V2Text = {
   people?: { order: number; person: string; name: string; role: string }[];
   /** FULL VIDEO: one title per chapter (same order as the research chapters), in this language. */
   chapterTitles?: string[];
+  /** FULL VIDEO V2: the on-screen hook of each short (same order as the research hook moments), in this language. */
+  shortHooks?: string[];
   /** Growth plan: the easy question for the pinned comment. */
   commentQuestion?: string;
   /** V3 series shorts: the previous episode ("Nepal Fact #5" + its title) for the pinned comment. Not shown in the video. */
@@ -413,6 +415,128 @@ export function pickClipWindows(
     .sort((a, b) => b.toMs - b.fromMs - (a.toMs - a.fromMs))
     .slice(0, max)
     .sort((a, b) => a.fromMs - b.fromMs);
+}
+
+/* ------------------------------------------------ FULL VIDEO V2: hook-first shorts */
+
+/** One part of the full video's voice that goes into a short (ms in the full video). */
+export type ClipSegment = { fromMs: number; toMs: number };
+
+/** A short cut from the full video: its pieces in the order they play, and its hook text. */
+export type HookWindow = { segments: ClipSegment[]; hookText: string; hookScene: number; durationMs: number };
+
+/**
+ * FULL VIDEO V2 (HOOK_SHORTS=off = whole chapters): which moments of the full video become shorts.
+ * Each research "hook moment" names its strongest line (the hook) and the scenes around it. The short
+ * plays the HOOK LINE FIRST, then the other lines of the moment in their own order, so it opens on the
+ * surprise instead of in the middle of a story. Lines that follow each other stay one piece (no cut).
+ * At most `max` shorts, the strongest first (a number in the hook, a full payoff), back in time order.
+ */
+export function pickHookWindows(
+  moments: { hookScene: number; firstScene: number; lastScene: number; hookText: string }[],
+  lines: { order: number; startMs: number; endMs: number }[],
+  max = 3,
+  opts: { minMs?: number; maxMs?: number; lead?: number; tail?: number } = {},
+): HookWindow[] {
+  const minMs = opts.minMs ?? 15_000;
+  const maxMs = opts.maxMs ?? 45_000;
+  const lead = opts.lead ?? 120; // a breath before a line
+  const tail = opts.tail ?? 200; // and after it
+  const byOrder = new Map(lines.map((l) => [l.order, l]));
+  const picked: (HookWindow & { score: number; index: number; firstMs: number })[] = [];
+  const usedHooks = new Set<number>();
+  moments.forEach((m, index) => {
+    const first = Math.min(m.firstScene, m.hookScene);
+    const last = Math.max(m.lastScene, m.hookScene);
+    const hook = byOrder.get(m.hookScene);
+    if (!hook || usedHooks.has(m.hookScene) || last - first > 12) return;
+    // The hook line, then the rest of the moment in order, while it fits in maxMs.
+    const order = [m.hookScene];
+    let total = hook.endMs - hook.startMs + lead + tail;
+    for (let o = first; o <= last; o++) {
+      const l = byOrder.get(o);
+      if (!l || o === m.hookScene) continue;
+      const len = l.endMs - l.startMs + lead + tail;
+      if (total + len > maxMs) break;
+      order.push(o);
+      total += len;
+    }
+    // Join lines that follow each other in the full video into one piece (no cut inside).
+    const segments: ClipSegment[] = [];
+    let prev = -1;
+    for (const o of order) {
+      const l = byOrder.get(o)!;
+      const last = segments.at(-1);
+      if (last && o === prev + 1) last.toMs = l.endMs + tail;
+      else segments.push({ fromMs: Math.max(0, l.startMs - lead), toMs: l.endMs + tail });
+      prev = o;
+    }
+    const durationMs = segments.reduce((sum, g) => sum + g.toMs - g.fromMs, 0);
+    if (durationMs < minMs) return;
+    usedHooks.add(m.hookScene);
+    // Stronger: a number in the hook, and the moment's last line (its payoff) made it in.
+    const score = (/[0-9०-९]/.test(m.hookText) ? 2 : 0) + (order.includes(last) ? 1 : 0);
+    picked.push({ segments, hookText: m.hookText.trim(), hookScene: m.hookScene, durationMs, score, index, firstMs: byOrder.get(first)?.startMs ?? hook.startMs });
+  });
+  return picked
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, max)
+    .sort((a, b) => a.firstMs - b.firstMs)
+    .map(({ score: _s, index: _i, firstMs: _f, ...w }) => w);
+}
+
+/**
+ * The props of a short made of several pieces of the full video (see pickHookWindows): pictures,
+ * subtitles, cards and sound effects of each piece, put one after another, re-drawn tall (9:16).
+ * The "full video on our channel" pill comes in the LAST seconds (not in the middle of the story).
+ */
+export function spliceProps(
+  full: V2Props,
+  segments: ClipSegment[],
+  opts: { audioFile: string; hookLines: string[]; endText?: string; hitSrc?: string },
+): V2Props {
+  const shots: V2Props["shots"] = [];
+  const words: V2Props["words"] = [];
+  const cards: V2Props["cards"] = [];
+  const newsCards: NonNullable<V2Props["news"]>["cards"] = [];
+  const sfx: V2Props["sfx"] = [];
+  let offset = 0;
+  for (const g of segments) {
+    const inside = <T extends { startMs: number; endMs: number }>(x: T) => x.endMs > g.fromMs && x.startMs < g.toMs;
+    const move = <T extends { startMs: number; endMs: number }>(x: T): T => ({
+      ...x,
+      startMs: Math.max(g.fromMs, x.startMs) - g.fromMs + offset,
+      endMs: Math.min(g.toMs, x.endMs) - g.fromMs + offset,
+    });
+    shots.push(...full.shots.filter(inside).map(move));
+    words.push(...full.words.filter(inside).map(move));
+    cards.push(...full.cards.filter(inside).map(move));
+    if (full.news) newsCards.push(...full.news.cards.filter(inside).map(move));
+    sfx.push(...full.sfx.filter((x) => x.atMs >= g.fromMs + 200 && x.atMs < g.toMs).map((x) => ({ ...x, atMs: x.atMs - g.fromMs + offset })));
+    offset += g.toMs - g.fromMs;
+  }
+  const durationMs = offset;
+  // The hook text covers the first 2.6 s: cards wait until it has gone.
+  const afterHook = <T extends { startMs: number; endMs: number }>(x: T) => (x.startMs < 2700 ? { ...x, startMs: 2700 } : x);
+  const fits = <T extends { startMs: number; endMs: number }>(x: T) => x.endMs - x.startMs >= 1200;
+  const first = full.sfx[0];
+  if (first) sfx.unshift({ ...first, atMs: 0, src: opts.hitSrc ?? first.src });
+  return {
+    ...full,
+    audioFile: opts.audioFile,
+    durationMs,
+    shots,
+    words,
+    hook: { lines: opts.hookLines.filter(Boolean).slice(0, 2), highlight: opts.hookLines.length > 1 ? 1 : 0 },
+    cards: cards.map(afterHook).filter(fits),
+    news: full.news ? { ...full.news, cards: newsCards.map(afterHook).filter(fits) } : null,
+    sfx,
+    follow: opts.endText && durationMs > 15_000 ? { atMs: Math.max(0, durationMs - 3500), text: opts.endText } : null,
+    wide: false,
+    chapters: [],
+    beat: null,
+    payoffPop: null,
+  };
 }
 
 /**
