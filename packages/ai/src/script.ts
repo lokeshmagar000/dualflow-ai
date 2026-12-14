@@ -151,6 +151,10 @@ export const ScriptSchema = z.object({
     .array(z.string())
     .default([])
     .describe("FULL VIDEOS only (shorts: empty): one title per chapter, same order, target language, 2-5 words each"),
+  shortHooks: z
+    .array(z.string())
+    .optional()
+    .describe("FULL VIDEOS with hook moments only (otherwise empty): one on-screen hook per hook moment, same order, target language, under 8 words, the number or comparison first"),
 });
 export type Script = z.infer<typeof ScriptSchema>;
 
@@ -321,6 +325,12 @@ function scriptPrompt(input: ScriptInput): { system: string; prompt: string } {
   const chaptersText = (research.chapters ?? []).length
     ? `\nChapters (write one chapterTitle for each, same order):\n${research.chapters.map((c, i) => `${i + 1}. scenes ${c.firstScene}-${c.lastScene}: ${c.title}`).join("\n")}\n`
     : "";
+  // FULL VIDEO V2: each hook moment becomes a short that STARTS with its hook scene.
+  const hooksText = long && (research.hookMoments ?? []).length
+    ? `\nHook moments (each becomes a short that starts with its hook scene; write one shortHook for each, same order, in the target language):\n${(research.hookMoments ?? []).map((h, i) => `${i + 1}. hook = scene ${h.hookScene} (short = scenes ${h.firstScene}-${h.lastScene}): ${h.hookText}`).join("\n")}
+The hook scenes are the FIRST thing a new viewer hears: write each one so it makes sense alone, with the person's or subject's
+NAME (never only "he", "she", "it" or "this") and the number or comparison in its first words.\n`
+    : "";
 
   return {
     system: `You are a scriptwriter for a bilingual (Nepali + English) educational video channel.
@@ -379,7 +389,7 @@ ${factsText}
 
 Scenes:
 ${scenesText}
-${chaptersText}
+${chaptersText}${hooksText}
 ${LANGUAGE_REMINDER[language]}${input.extraNote ? `\n\n${input.extraNote}` : ""}`,
   };
 }
@@ -523,6 +533,8 @@ function normalise(script: Script, format: "SHORT" | "LONG" = "SHORT"): Script {
       })),
     people: trustedPeople(script.people ?? [], limits.people),
     chapterTitles: (script.chapterTitles ?? []).map((t) => nfc(t).trim()).filter(Boolean),
+    // Not filtered: the position must match the research's hook moments.
+    shortHooks: (script.shortHooks ?? []).map((t) => nfc(t).trim()),
   };
 }
 

@@ -81,7 +81,9 @@ async function remake(storyId: string) {
 export const WEEKLY_FULL_BRIEF =
   "This topic is for the WEEKLY FULL VIDEO: a 4-5 minute YouTube documentary in 4-6 chapters, " +
   "and 2-3 shorts are cut from it. Pick a Nepal topic with enough real depth and story for that " +
-  "(history, people, places, how something works), not a single quick fact.";
+  "(history, people, places, how something works), not a single quick fact. " +
+  "If the topic is about one person, pick a well-known person whose English Wikipedia page has a photo " +
+  "(a full video about a person is only made when real photos of them exist).";
 
 /**
  * "auto": the weekly full video. Returns the topic title (and notes), or null when nothing should be made.

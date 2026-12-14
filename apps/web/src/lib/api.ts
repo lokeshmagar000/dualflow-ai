@@ -344,6 +344,8 @@ export interface ReadyStory {
   politics?: { series: string; sources: { name: string; url: string }[] } | null;
   /** Growth series video ("Nepal Fact #12") with its badge colours (null for other videos). */
   series?: { id: string; label: string; color: string; ink: string } | null;
+  /** FULL VIDEO V2: a warning when a person video has too few real photos of the person ("" = none). */
+  personNote?: string;
   /** "My pictures": your own photos / clips for this story (they replace the robot's pictures). */
   myPictures?: MyPictureRow[];
   variants: ReadyVariant[];

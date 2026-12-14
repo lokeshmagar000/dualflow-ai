@@ -43,7 +43,7 @@ import {
   type Media,
   type V2Text,
 } from "@dualflow/video";
-import { copyFile, mkdir, readFile as readLocal, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile as readLocal, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { enqueue } from "@dualflow/queue";
 import {
@@ -59,9 +59,11 @@ import { planShots, type ScenePart } from "./shots";
 import { cinemaOn, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, planCamera, qcSummary, qualityCheck, shotTypeOf } from "@dualflow/video";
 import { devanagariShare } from "@dualflow/ai";
 import { fetchFlag, findCommonsPhoto, type CommonsPhoto, type NewsCardInput, type V2NewsCard, type V2Props } from "@dualflow/video";
-import { fullVideoExtras, makeShorts, sharedPictures, type SavedClip } from "./full";
+import { fullVideoExtras, makeShorts, personPhotosFor, sharedPictures, type SavedClip } from "./full";
 import { licenceOf, recentPictureIds, withPhotoCredits } from "./recent-pictures";
-import { findNewsPhoto, newsPhotoCheck, isNepalTopic } from "@dualflow/video";
+import { findNewsPhoto, newsPhotoCheck, isNepalTopic, findPersonPhotos, personNameMatches } from "@dualflow/video";
+import { personCheckNote, personGate, personRulesOn, personShareAlikeOn, withoutPerson, type PersonCheck } from "@dualflow/shared";
+import { StopError } from "../errors";
 import { pictureSpots, type MyPicture } from "./mypictures";
 
 type Step = (data: PipelineJobData) => Promise<void>;
@@ -98,6 +100,10 @@ const research: Step = async ({ storyId, run = 1 }) => {
   });
   await recordCosts(story.workspaceId, story.id, costs);
 
+  // FULL VIDEO V2 (owner, 2026-12-14): a full video about one person needs REAL photos of that person.
+  // Checked before any script or voice is paid for. No photo -> the video is not made (PERSON_NO_PHOTO=go = made anyway).
+  const personCheck = await checkPersonPhotos(story, research.person);
+
   // Save the facts on the topic. Replacing old ones first makes a retry safe.
   await prisma.$transaction([
     prisma.researchNote.deleteMany({ where: { topicId: story.topicId } }),
@@ -129,6 +135,10 @@ const research: Step = async ({ storyId, run = 1 }) => {
           grade: research.grade ?? "",
           // Full video: its parts (each one can also become a short).
           chapters: research.chapters ?? [],
+          // FULL VIDEO V2: the person the video is about, their photo check, and the moments that become shorts.
+          person: research.person ?? "",
+          personCheck,
+          hookMoments: research.hookMoments ?? [],
           // The web pages the research used (shown as "Source:" in politics videos).
           sources: sources.slice(0, 12),
         } as unknown as Prisma.InputJsonValue,
@@ -138,6 +148,30 @@ const research: Step = async ({ storyId, run = 1 }) => {
 
   await fanOut(storyId, run, JOB_NAMES.script);
 };
+
+/**
+ * FULL VIDEO V2: count the free real photos of the person (Wikipedia + Commons) and "My pictures".
+ * Returns the check to save (null when it does not apply). Throws StopError when there is no photo,
+ * so the story stops with a clear reason on the dashboard and no money is spent on it.
+ */
+async function checkPersonPhotos(
+  story: { format: string; topic: { category: string | null; myPictures: Prisma.JsonValue | null } },
+  personRaw: string | undefined,
+): Promise<PersonCheck | null> {
+  const person = (personRaw ?? "").trim();
+  if (story.format !== "LONG" || !person || !personRulesOn() || story.topic.category === POLITICS_CATEGORY) return null;
+  const folder = await makeJobFolder();
+  try {
+    const photos = await findPersonPhotos(person, folder.dir, { max: 4, shareAlike: personShareAlikeOn() });
+    const mine = Array.isArray(story.topic.myPictures) ? story.topic.myPictures.length : 0;
+    const check: PersonCheck = { person, photos: photos.length, mine, gate: personGate(photos.length, mine) };
+    console.log(`[person] "${person}": ${photos.length} free photo(s) + ${mine} of yours -> ${check.gate}`);
+    if (check.gate === "stop") throw new StopError(personCheckNote(check));
+    return check;
+  } finally {
+    await rm(folder.dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
 
 const script: Step = async (data) => {
   const variant = await prisma.variant.findUniqueOrThrow({
@@ -164,6 +198,7 @@ const script: Step = async (data) => {
       focus: saved.focus ?? "",
       broll: saved.broll ?? [],
       chapters: saved.chapters ?? [],
+      hookMoments: (saved as { hookMoments?: Research["hookMoments"] }).hookMoments ?? [],
       grade: saved.grade ?? "",
       subject: saved.subject ?? "",
       heroShot: saved.heroShot ?? { query: "", mustShow: "" },
@@ -245,6 +280,7 @@ const script: Step = async (data) => {
           newsCards: script.newsCards,
           people: script.people,
           chapterTitles: script.chapterTitles,
+          shortHooks: script.shortHooks,
           commentQuestion: script.commentQuestion,
           series: ep ? { id: ep.id, episode: ep.episode, label: ep.label, playlist: ep.playlist, color: ep.color, ink: ep.ink } : null,
         } satisfies V2Text as unknown as Prisma.InputJsonValue,
@@ -438,6 +474,21 @@ const render: Step = async (data) => {
     const visionCostsBefore = visionCosts.length;
     // Full video: one picture search per plan scene / b-roll idea, shared by both languages.
     const shared = long ? sharedPictures(story.id, recent) : null;
+    // FULL VIDEO V2 (PERSON_RULES=off = before): the person this full video is about. Their REAL photos
+    // (Wikipedia + Commons, found once per story) show on the lines that name them, and their name is
+    // never sent to the stock sites (stock sites have no real people: 32 wrong clips for "Kami Rita").
+    const person = long && personRulesOn() && story.topic.category !== POLITICS_CATEGORY ? ((story.research as { person?: string } | null)?.person ?? "").trim() : "";
+    const personPhotos = person ? await personPhotosFor(story.id, person, job.dir) : [];
+    let personTurn = 0;
+    const personShot = (): FoundMedia | null => {
+      const photo = personPhotos[personTurn % Math.max(1, personPhotos.length)];
+      if (!photo) return null;
+      const k = personTurn++;
+      // "#k": the same photo may come back later (another moment, another camera move);
+      // the no-repeat check below must not drop it.
+      return { file: photo.file, kind: "image", sourceUrl: `${photo.pageUrl}#${k}`, provider: "commons", id: 0, credit: photo.credit, fit: "contain" };
+    };
+    const noPerson = (q: string) => (person ? withoutPerson(q, person) : q);
     // CONTENT RULES V3 (shorts, not news): the subject is on screen the whole time, and the strongest
     // picture of it (the research's "hero shot") plays under the hook on frame 1.
     const v3Research = story.research as { subject?: string; heroShot?: { query?: string; mustShow?: string } } | null;
@@ -456,7 +507,10 @@ const render: Step = async (data) => {
         ? shared.find(key, (dir, used2) => findCheckedMedia(queries, mustShow, focus, format, dir, `m-${key}`, used2, Math.max(seconds, 4), opts), job.dir, name)
         : findCheckedMedia(queries, mustShow, focus, format, job.dir, name, used, seconds, opts);
     };
-    const find = async (key: string, queries: string[], mustShowRaw: string, name: string, seconds: number) => {
+    const find = async (key: string, queriesRaw: string[], mustShowPerson: string, name: string, seconds: number) => {
+      const queries = [...new Set(queriesRaw.map(noPerson).filter(Boolean))];
+      const mustShowRaw = noPerson(mustShowPerson) || mustShowPerson;
+      if (queries.length === 0) return null;
       const mustShow = withSubject(mustShowRaw);
       const found = await findOnce(key, queries, mustShow, name, seconds);
       // A line about something else (yaks, a herder) can never show the subject too: when no picture
@@ -524,6 +578,14 @@ const render: Step = async (data) => {
           media.push(own);
           continue;
         }
+        // FULL VIDEO V2: a line about the person shows their real photo.
+        if (person && p?.newsPhoto?.trim() && personNameMatches(p.newsPhoto, person)) {
+          const face = personShot();
+          if (face) {
+            media.push(face);
+            continue;
+          }
+        }
         if (p?.newsPhoto?.trim()) {
           const real = await news(`n${shot.order}`, p.newsPhoto, p.mustShow || p.newsPhoto, `shot-${i + 1}`);
           if (real) {
@@ -580,6 +642,10 @@ const render: Step = async (data) => {
         found = await find(`b${bi}`, [b.query], b.mustShow || b.query, `shot-${i + 1}`, seconds);
       }
       media.push(found);
+    }
+    if (person) {
+      const faces = media.filter((m) => m?.provider === "commons" && /#\d+$/.test(m.sourceUrl)).length;
+      console.log(`[person] ${language}: "${person}" is on screen in ${faces} of ${media.length} shots (${personPhotos.length} real photo(s)).`);
     }
     // CINEMATIC: replace weak scenes instead of hiding them. A shot with no picture gets one more
     // try with an on-topic b-roll idea that is not used yet; if that also fails, the shot before

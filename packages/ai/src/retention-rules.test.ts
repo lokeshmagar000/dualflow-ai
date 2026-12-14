@@ -150,3 +150,9 @@ test("the Sherpa sample caption: TITLE: never leaks, 3 tags, question kept", () 
   );
   assert.equal(c, "The Sherpa Who Guides Where Maps End\nHe made the first winter K2 summit in 2021.\n\nWho is your Himalayan hero?\n\n#sherpa #nepal #NamasteFacts");
 });
+
+test("full video research must stand on web pages (FULL VIDEO V2)", async () => {
+  const { checkWebSearch } = await import("./research");
+  assert.throws(() => checkWebSearch(0), /no web pages/);
+  assert.doesNotThrow(() => checkWebSearch(3));
+});
