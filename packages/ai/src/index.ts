@@ -11,3 +11,5 @@ export { suggestPoliticsTopic, PoliticsIdeaSchema, dayMonth, type TopicSource } 
 export { fetchNepalPoliticsNews, parseNewsRss, dedupeNews, type NewsItem } from "./news";
 export { scriptText, trustedNewsCards, trustedPeople, devanagariShare } from "./script";
 export { claudeCheckPictures, type PictureForCheck } from "./vision";
+export { fixNumbers, numberFixPrompt, NumberFixSchema, type LineToFix } from "./numberfix";
+export { factNumbers, fullCardsFor } from "./script";

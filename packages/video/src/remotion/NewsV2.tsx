@@ -8,6 +8,7 @@
  *   trip      city -> city with the two flags and a dashed flight path
  *   flags     the countries involved, gently waving
  *   photo     a free Wikimedia Commons photo of a public person, with the photo credit
+ *   compare   (full videos) a record next to 1-2 others as bars that grow, the main record first
  *
  * Each card slides in, stays while its line is spoken, then fades out.
  */
@@ -50,6 +51,8 @@ export function NewsCardView({ card, language, frames }: { card: V2NewsCard; lan
         return <Flags card={card} language={language} />;
       case "photo":
         return <Photo card={card} language={language} />;
+      case "compare":
+        return <Compare card={card} language={language} />;
     }
   })();
   return (
@@ -219,6 +222,69 @@ function Photo({ card, language }: { card: V2NewsCard; language: Lang }) {
         <div style={{ fontFamily: WORD_POP_FONT[language], fontWeight: 800, fontSize: 46, color: "white", lineHeight: 1.15 }}>{card.by}</div>
         {card.title ? <div style={{ fontFamily: WORD_POP_FONT[language], fontWeight: 600, fontSize: 32, color: LOGO.marigold, marginTop: 4 }}>{card.title}</div> : null}
       </div>
+    </div>
+  );
+}
+
+/** The number in a bar's value ("32", "8,849 m", "३२"), or 0. */
+function barValue(text: string): number {
+  const m = text.replace(/[०-९]/g, (d) => String("०१२३४५६७८९".indexOf(d))).match(/\d[\d,]*(?:\.\d+)?/);
+  return m ? Number(m[0].replace(/,/g, "")) || 0 : 0;
+}
+
+/**
+ * A record comparison (full videos): 2-3 bars that grow from the left one after another and
+ * count up to their number. The first bar is the story's record (marigold), the others are white.
+ */
+function Compare({ card, language }: { card: V2NewsCard; language: Lang }) {
+  const frame = useCurrentFrame();
+  const bars = card.points.slice(0, 3);
+  const top = Math.max(1, ...bars.map((b) => barValue(b.when)));
+  const full = 600;
+  return (
+    <div style={{ width: 960, background: PANEL, borderRadius: 18, padding: "28px 44px 34px", boxShadow: "0 24px 60px rgba(0,0,0,0.5)" }}>
+      {card.title ? (
+        <div style={{ fontFamily: WORD_POP_FONT[language], fontWeight: 800, fontSize: 40, color: LOGO.marigold, marginBottom: 22, textTransform: language === "en" ? "uppercase" : undefined }}>{card.title}</div>
+      ) : null}
+      {bars.map((b, i) => {
+        const value = barValue(b.when);
+        const grow = interpolate(frame, [8 + i * 10, 34 + i * 10], [0, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
+        const shown = Number.isInteger(value) ? Math.round(value * grow).toLocaleString("en-US") : (value * grow).toFixed(1);
+        const main = i === 0;
+        return (
+          <div key={i} style={{ display: "flex", alignItems: "center", gap: 22, marginTop: i ? 18 : 0 }}>
+            <div style={{ width: 230, textAlign: "right", fontFamily: WORD_POP_FONT[language], fontWeight: main ? 800 : 600, fontSize: 32, lineHeight: 1.15, color: main ? "white" : "rgba(255,255,255,0.8)" }}>{b.label}</div>
+            <div style={{ position: "relative", width: full, height: 58 }}>
+              <div
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  height: "100%",
+                  width: Math.max(8, (full * value * grow) / top),
+                  borderRadius: 10,
+                  background: main ? LOGO.marigold : "rgba(255,255,255,0.75)",
+                  boxShadow: main ? `0 0 24px ${LOGO.marigold}66` : undefined,
+                }}
+              />
+              <div
+                style={{
+                  position: "absolute",
+                  top: 4,
+                  left: Math.max(8, (full * value * grow) / top) + 14,
+                  fontFamily: WORD_POP_FONT.en,
+                  fontWeight: 800,
+                  fontSize: 42,
+                  color: "white",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {shown}
+              </div>
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

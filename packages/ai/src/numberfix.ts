@@ -1,0 +1,81 @@
+/**
+ * FULL VIDEO V2 step 4 (CHAPTER_PLAN=off = not used): the QC used to only REPORT numbers that are
+ * not in the researched facts (the Kami Rita video had 10 of them in Nepali). Now the script step
+ * asks the AI to REWRITE just those lines before any voice is made: same meaning, same language,
+ * same pieces (so every piece keeps its picture), and only numbers from the facts.
+ *
+ * One small AI call per language, and only when a line has such a number.
+ * The caller checks the new lines again and keeps a line's old text when the new one is still wrong.
+ */
+import { z } from "zod/v4";
+import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+import type { Language } from "@dualflow/shared";
+import { claude, currentModel, fallbackOptions } from "./client";
+import { claudeCost, type CostLine } from "./cost";
+import { askGeminiJson } from "./gemini";
+import { isMockAI } from "./mock";
+import { withGeminiBackup } from "./provider";
+
+export const NumberFixSchema = z.object({
+  lines: z
+    .array(
+      z.object({
+        order: z.number().int().describe("The scene number of the line, as given"),
+        parts: z.array(z.string()).describe("The rewritten pieces of the line, SAME count and order as given"),
+      }),
+    )
+    .describe("One entry per line you were given"),
+});
+
+/** A narration line with a number that is not in the facts. */
+export type LineToFix = { order: number; parts: string[]; numbers: string[] };
+
+export function numberFixPrompt(language: Language, facts: string[], lines: LineToFix[]): { system: string; prompt: string } {
+  const lang = language === "ne" ? "NEPALI (Devanagari; write numbers as Nepali words, as the lines do)" : "ENGLISH";
+  return {
+    system: "You are a careful fact-checking editor for a documentary YouTube channel. You fix numbers, nothing else.",
+    prompt: `These narration lines of a video say numbers that are NOT in the checked facts below.
+Rewrite ONLY these lines so every number is one from the facts, or say it without a number ("many times", "for years").
+- Keep the meaning, the tone and about the same length (the voice timing must not change much).
+- Keep the SAME number of pieces, in the same order; each piece keeps its subject (it has its own picture).
+- Write in ${lang}. Never add a new claim.
+
+Checked facts:
+${facts.map((f) => `- ${f}`).join("\n")}
+
+Lines to fix:
+${lines.map((l) => `Scene ${l.order} (wrong numbers: ${l.numbers.join(", ")}):\n${l.parts.map((p, i) => `  piece ${i + 1}: ${p}`).join("\n")}`).join("\n")}`,
+  };
+}
+
+/**
+ * Ask for rewritten lines. Returns only the answers that keep the same number of pieces.
+ * Practice mode: no AI call, nothing changes.
+ */
+export async function fixNumbers(language: Language, facts: string[], lines: LineToFix[]): Promise<{ lines: { order: number; parts: string[] }[]; costs: CostLine[] }> {
+  if (lines.length === 0 || isMockAI()) return { lines: [], costs: [] };
+  const { system, prompt } = numberFixPrompt(language, facts, lines);
+  const answer = await withGeminiBackup(
+    `Number fix (${language})`,
+    async () => {
+      const model = currentModel();
+      const response = await claude().beta.messages.parse({
+        model,
+        max_tokens: 8000,
+        ...fallbackOptions(),
+        output_config: { effort: "low", format: betaZodOutputFormat(NumberFixSchema) },
+        system,
+        messages: [{ role: "user", content: prompt }],
+      });
+      if (!response.parsed_output) throw new Error("Could not read the number fix from the model.");
+      return { value: response.parsed_output, costs: [claudeCost(model, response.usage)] };
+    },
+    async () => {
+      const { value, cost } = await askGeminiJson(NumberFixSchema, { system, prompt });
+      return { value, costs: [cost] };
+    },
+  );
+  const wanted = new Map(lines.map((l) => [l.order, l.parts.length]));
+  const ok = answer.value.lines.filter((l) => wanted.get(l.order) === l.parts.length && l.parts.every((p) => p.trim()));
+  return { lines: ok.map((l) => ({ order: l.order, parts: l.parts.map((p) => p.normalize("NFC").trim()) })), costs: answer.costs };
+}

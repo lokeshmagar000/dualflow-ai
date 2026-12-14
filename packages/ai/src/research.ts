@@ -11,7 +11,7 @@ import { claudeCost, type CostLine } from "./cost";
 import { isMockAI, mockResearch } from "./mock";
 import { claudeKeySet, geminiKeySet, withGeminiBackup } from "./provider";
 import { askGemini, askGeminiJson } from "./gemini";
-import { contentRules, hookShortsOn, NEUTRAL_RULES, personRulesOn, pivotAndEndingRules, retentionRulesOn, subjectRulesOn, videoStyle } from "@dualflow/shared";
+import { chapterPlanOn, contentRules, hookShortsOn, NEUTRAL_RULES, personRulesOn, pivotAndEndingRules, retentionRulesOn, subjectRulesOn, videoStyle } from "@dualflow/shared";
 import type { TopicSource } from "./politics";
 
 export const ResearchSchema = z.object({
@@ -387,6 +387,20 @@ HOOK MOMENTS ("hookMoments", 3-5 of them; each becomes a vertical short cut from
   the payoff that answers the hook. The hook scene is inside that range. The short plays the hook scene first, then the rest in order.
 - Never the same hook scene twice. "hookText" = that hook for the screen, under 8 words, number first.`;
 
+/**
+ * FULL VIDEO V2 step 4 (CHAPTER_PLAN=off removes it): each chapter is planned like a documentary
+ * sequence, with a MIX of pictures (the 2026-12-11 video showed "Mount Everest" 6 times and
+ * almost no real photos), and numbers the graphics can show.
+ */
+const CHAPTER_VISUAL_RULES = `
+PICTURE PLAN FOR EACH CHAPTER (plan it like a documentary sequence):
+- Open the chapter with a WIDE establishing shot of where that part of the story happens (shot "wide" or "aerial").
+- Then mix: close shots of the work (hands, tools, faces of the community, shot "close" / "detail"), the places
+  of the story (each "named" real place at most TWICE in the whole video), and one "archive" or "map" shot when it fits.
+- Never two scenes in a row with the same visualQuery or the same named place. Every chapter shows something new.
+- Each chapter has at least ONE scene that states a number, year or record from the facts (a graphic is drawn there),
+  and the facts list keeps every number the video will say (a number not in the facts is rewritten later).`;
+
 /** FULL VIDEO about the news: what happened, the details, why it matters, what next. Neutral. */
 const LONG_NEWS_RULES = `NEWS FULL VIDEO SHAPE (overrides the hook rule above):
 - Scene 1 (purpose "hook"): a curious, neutral "why / what / how" question under 12 words. No hype words.
@@ -464,7 +478,7 @@ function planPrompt(input: ResearchInput, notes: string) {
   const news = input.politics ? `\n${long ? LONG_NEWS_RULES : NEWS_STORY_RULES(input.politics.seriesName)}` : "";
   const subjectRules = subjectRulesOn() ? SUBJECT_PICTURE_RULES : "";
   // FULL VIDEO V2: person photos + hook moments (not for news full videos: their pictures follow the news rules).
-  const v2Long = long && !input.politics ? `${personRulesOn() ? PERSON_PLAN_RULES : ""}${hookShortsOn() ? HOOK_MOMENT_RULES : ""}` : "";
+  const v2Long = long && !input.politics ? `${personRulesOn() ? PERSON_PLAN_RULES : ""}${hookShortsOn() ? HOOK_MOMENT_RULES : ""}${chapterPlanOn() ? CHAPTER_VISUAL_RULES : ""}` : "";
   return `Topic: "${input.title}". Video format: ${input.format === "SHORT" ? (videoStyle() === "v2" ? (retentionShort(input) ? "vertical short, 25-30 seconds" : "vertical short, 30-45 seconds") : "vertical short, about 60 seconds") : "FULL VIDEO, 4-5 minutes, wide 16:9 for YouTube"}.
 Using ONLY these research notes, produce the facts list${long ? " (12-20 facts for a full video)" : ""}, the visual plan${long ? " and the chapters" : ""}.
 

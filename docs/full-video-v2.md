@@ -30,8 +30,32 @@ from the full video must start with a hook, not a plain chapter cut.
 4. The "Full video on our channel" pill comes in the last 3.5 seconds (not in the middle).
 5. Older stories without hook moments still get whole-chapter shorts.
 
-## Not done yet (next steps of the plan)
+## Step 3: documentary graphics in full videos (switch `FULL_CARDS=off` = none)
 
-- Step 3: headline cards, timeline counter, route map, record comparison, quote card.
-- Step 4: chapter visual plan + the QC rewriting numbers not in the facts.
+Full videos about facts or a person now get the graphics fact channels use. They use the
+politics news cards, but without the news look (no red news bar, no news music):
+
+| Card | What it shows | Where the words come from |
+|---|---|---|
+| headline | a newspaper clipping | ONLY the title of a real news page the research's web search found (Kathmandu Post, BBC, Reuters ...). The AI must copy it exactly or the card is dropped |
+| timeline | 3-4 milestones that draw themselves | years from the facts |
+| compare | 2-3 bars that grow (the record first) | every bar's number must be in the facts, or that bar is dropped |
+| trip | a route (Lukla -> Everest Base Camp) | the script |
+| quote | real words in quotation marks | only when the facts have a quote |
+
+4-8 cards per full video, at most one per line, never on the first line.
+
+## Step 4: chapter picture plan + number fix (switch `CHAPTER_PLAN=off` = before)
+
+1. The plan asks for each chapter to be shot like a documentary sequence: a wide opening shot, then
+   close shots of the work, the places, and an archive or map shot. There is at least one number per chapter.
+2. A named place ("Mount Everest") is the exact shot of **at most 2 scenes**. The others use
+   their own picture search.
+3. **Numbers not in the facts are rewritten before the voice is made.** The QC used to only report them.
+   - One small AI call per language, made only when a line has such a number.
+   - A new line is kept only if it passes the same check. If not, the old line stays and the QC still reports it.
+   - Number cards whose number is not in the facts are dropped.
+   - The log shows `[numbers] ne: 3 line(s) had a number not in the facts; fixed 3`.
+
+## Not done yet
 - A spoken name line at the start of a short (the AI is asked to name the person in the hook line instead).
