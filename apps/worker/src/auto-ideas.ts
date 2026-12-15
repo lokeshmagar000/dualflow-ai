@@ -29,14 +29,15 @@
  * videos (politics.perDay, default 1 of the 2). "Generate politics video now" passes
  * POLITICS_SERIES (a series id or "auto") and always makes a politics video.
  *
- * It waits (adds nothing) while another story is still being made, while the
+ * It waits (adds nothing) while another story is still being made (not counting a story that
+ * is only RESTING because the AI was busy, see resume.ts), while the
  * kill switch is on, or when today's free Gemini requests would not be enough
  * for a whole story. Then the next run tries again.
  * A story that says "being made" but has no step left in the queue is stuck
  * (it can never finish): it is marked as failed so it stops blocking new videos.
  */
 import { prisma, recordStoryMade, shortStoriesMadeSince } from "@dualflow/db";
-import { enqueue } from "@dualflow/queue";
+import { enqueue, isResting } from "@dualflow/queue";
 import { GEMINI_REQUESTS_PER_STORY, GROWTH_CATEGORY, JOB_NAMES, LANGUAGES } from "@dualflow/shared";
 import { aiProvider, currentQuotaDayStart, nextQuotaReset, suggestTopic, topicNotes } from "@dualflow/ai";
 import { calendarNote, growthSettings, nextSeriesEpisode } from "./growth-topic";
@@ -120,7 +121,7 @@ async function main() {
     const next = await prisma.pipelineJob.findFirst({
       where: { storyId: s.id, run: s.run, status: { in: ["QUEUED", "RUNNING"] } },
       orderBy: { runAfter: "asc" },
-      select: { runAfter: true },
+      select: { runAfter: true, lastError: true },
     });
     if (!next) {
       // Nothing left in the queue for it: it can never finish. Stop it blocking new videos.
@@ -130,6 +131,12 @@ async function main() {
       });
       await prisma.variant.updateMany({ where: { storyId: s.id, status: "GENERATING" }, data: { status: "FAILED" } });
       console.log(`Story ${s.id} was stuck (no step left in the queue). Marked as failed.`);
+      continue;
+    }
+    // Resting because the AI was busy (resume.ts): it continues by itself later,
+    // so it does not stop the night's other video from being added.
+    if (isResting(next.lastError)) {
+      console.log(`Story ${s.id} is resting (the AI was busy) until ${next.runAfter.toISOString()} (UTC). Not waiting for it.`);
       continue;
     }
     busy++;

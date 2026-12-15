@@ -13,14 +13,15 @@
  * (default 45), so a GitHub Actions run never hits its time limit.
  */
 import { prisma, type PipelineJob } from "@dualflow/db";
-import { AIQuotaError, aiProvider, claudeCheckPictures, claudeKeySet, isPermanentError } from "@dualflow/ai";
+import { AIQuotaError, aiProvider, claudeCheckPictures, claudeKeySet, isBusyError, isPermanentError } from "@dualflow/ai";
 import { setPictureChecker } from "@dualflow/video";
 import { applyDashboardAiChoice } from "./ai-choice";
 import { VoiceConfigError } from "@dualflow/voice";
-import { claimNext, done, fail, nextRunAfter, postpone, queueCounts } from "@dualflow/queue";
+import { claimNext, done, fail, isResting, nextRunAfter, postpone, queueCounts, rest, RESTING_MARK } from "@dualflow/queue";
 import type { JobName } from "@dualflow/shared";
 import { steps } from "./steps";
 import { StopError } from "./errors";
+import { localTime, planRest, resumeSettings } from "./resume";
 
 const once = (process.env.WORKER_MODE ?? "forever").toLowerCase() === "once";
 const concurrency = Number(process.env.WORKER_CONCURRENCY ?? 2);
@@ -28,6 +29,8 @@ const deadline = Date.now() + Number(process.env.WORKER_MAX_MINUTES ?? 45) * 60_
 /** In "once" mode, wait for a retry only if it is due within this time. */
 const WAIT_FOR_RETRY_MS = 3 * 60_000;
 const POLL_MS = 2_000;
+/** While waiting for a resting job (resume.ts), look this often. */
+const REST_POLL_MS = 30_000;
 
 let stopping = false;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -41,6 +44,10 @@ async function runJob(job: PipelineJob) {
     if (!step) throw new StopError(`Unknown step: ${job.step}`);
     await step({ storyId: job.storyId, variantId: job.variantId ?? undefined, run: job.run });
     await done(job);
+    // It had rested because the AI was busy: take the "waiting" note off the story.
+    if (isResting(job.lastError)) {
+      await prisma.story.updateMany({ where: { id: job.storyId, lastError: { startsWith: RESTING_MARK } }, data: { lastError: null } });
+    }
   } catch (err) {
     const message = (err as Error).message ?? String(err);
     // A free daily limit is used up: wait for it to reset, this is not a failure.
@@ -51,6 +58,22 @@ async function runJob(job: PipelineJob) {
     }
     // Errors that retrying cannot fix (bad key, bad request, kill switch): stop now.
     const permanent = isPermanentError(err) || err instanceof VoiceConfigError || err instanceof StopError;
+    // The AI service was busy for all quick tries: rest, then continue from this same step (resume.ts).
+    const story = await prisma.story.findUnique({ where: { id: job.storyId }, select: { createdAt: true } });
+    const plan = planRest({
+      busy: isBusyError(err),
+      permanent,
+      final: permanent || job.attempts >= job.maxAttempts, // same rule as fail() in @dualflow/queue
+      storyCreatedAt: story?.createdAt ?? new Date(),
+      ...resumeSettings(),
+    });
+    if (plan.rest) {
+      const note = `${RESTING_MARK} the AI was busy (${message.slice(0, 120)}). Continuing from the ${job.step} step at ${localTime(plan.until)}.`;
+      console.log(`::warning title=Resting, not failed::${label}: ${note}`);
+      await rest(job, plan.until, message);
+      await prisma.story.update({ where: { id: job.storyId }, data: { lastError: note.slice(0, 500) } });
+      return;
+    }
     console.error(`${label} failed${permanent ? " (will not retry)" : ""}: ${message}`);
     const final = await fail(job, message, { permanent });
     // After the last try, mark the story FAILED and save the reason for the dashboard.
@@ -64,13 +87,22 @@ async function runJob(job: PipelineJob) {
   }
 }
 
-/** True when a "once" run has nothing left to do now. */
-async function finishedForNow(): Promise<boolean> {
+/**
+ * What a "once" run does when no job is ready: stop, or wait (and how long until it looks again).
+ */
+async function nothingReady(): Promise<{ stop: true } | { stop: false; waitMs: number }> {
   const { readyNow, running } = await queueCounts();
-  if (readyNow > 0 || running > 0) return false;
+  if (readyNow > 0 || running > 0) return { stop: false, waitMs: POLL_MS };
   const next = await nextRunAfter();
-  // Nothing waiting, or the next job is far away (like tomorrow's quota): stop.
-  return !next || next.getTime() - Date.now() > WAIT_FOR_RETRY_MS;
+  if (!next) return { stop: true }; // nothing waiting
+  const inMs = next.getTime() - Date.now();
+  if (inMs <= WAIT_FOR_RETRY_MS) return { stop: false, waitMs: POLL_MS }; // a quick retry is coming
+  // A job resting after a busy AI (resume.ts) that is due before this run's time is up:
+  // wait for it here, so the video continues without another run having to start.
+  // (Public repo: GitHub Actions minutes are free.) Look only every 30 s, to keep the free database quiet.
+  if (next.getTime() <= deadline) return { stop: false, waitMs: Math.min(REST_POLL_MS, inMs) };
+  // The next job is far away (like tomorrow's quota): stop. The backup timer or a later run finishes it.
+  return { stop: true };
 }
 
 /** One "lane" takes jobs one after another. We run `concurrency` lanes side by side. */
@@ -82,8 +114,13 @@ async function lane() {
       await runJob(job);
       continue;
     }
-    if (once && (await finishedForNow())) return;
-    await sleep(POLL_MS);
+    if (!once) {
+      await sleep(POLL_MS);
+      continue;
+    }
+    const next = await nothingReady();
+    if (next.stop) return;
+    await sleep(next.waitMs);
   }
 }
 

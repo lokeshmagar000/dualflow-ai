@@ -2,6 +2,7 @@ export { researchTopic, ResearchSchema, checkPoliticsSources, MIN_POLITICS_SOURC
 export { writeScript, ScriptSchema, type Script } from "./script";
 export { claudeCost, type CostLine } from "./cost";
 export { ConfigError, isPermanentError, currentModel, checkClaudeKey, BUDGET_MODEL, QUALITY_MODEL } from "./client";
+export { isBusyError } from "./busy";
 export { isMockAI } from "./mock";
 export { aiProvider, AIQuotaError, nextQuotaReset, currentQuotaDayStart, claudeKeySet, geminiKeySet, geminiBackupOn, withGeminiBackup, type AIProviderName } from "./provider";
 export { geminiModel, DEFAULT_GEMINI_MODEL } from "./gemini";
