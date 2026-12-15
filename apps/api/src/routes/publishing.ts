@@ -11,6 +11,7 @@ import { prisma, type Prisma, type Variant } from "@dualflow/db";
 import { connectionsToEnv, readSwitch, SETTING, tiktokCreator, tiktokDefaultCaption, type TikTokCreator, type TikTokPostOptions } from "@dualflow/publish";
 import { startUploadRun } from "../github";
 import { getDefaultWorkspace } from "../workspace";
+import { textDigits } from "@dualflow/shared";
 import { loadUploadPost, uploadPostKeys } from "./uploadpost";
 import { pickChannels, UPLOAD_PLATFORMS } from "../upload-pick";
 
@@ -83,7 +84,8 @@ export async function publishingRoutes(app: FastifyInstance) {
     if (!v) return reply.code(404).send({ error: "Video not found" });
     const channels = await uploadTargets(ws.id);
     if (!channels.some((c) => c.platform === "TIKTOK" && c.language === v.language)) return { tiktok: null };
-    const caption0 = tiktokDefaultCaption(v.title || v.story.topic.title, v.hashtags);
+    // Posted text: English digits, also on the Nepali channel (owner, 2026-12-15; TEXT_DIGITS=nepali = old).
+    const caption0 = textDigits(tiktokDefaultCaption(v.title || v.story.topic.title, v.hashtags));
     // TikTok through Upload-Post: the account name comes from Upload-Post. It does not tell us the
     // account's allowed privacy choices, so all four are offered (TikTok refuses one it does not allow).
     const up = await loadUploadPost(ws.id);
@@ -101,7 +103,7 @@ export async function publishingRoutes(app: FastifyInstance) {
     }
     const settings = await prisma.appSetting.findMany({ where: { workspaceId: ws.id } });
     const { overlay } = connectionsToEnv(settings, channels.filter((c) => c.accessTokenEnc || c.refreshTokenEnc));
-    const caption = tiktokDefaultCaption(v.title || v.story.topic.title, v.hashtags);
+    const caption = textDigits(tiktokDefaultCaption(v.title || v.story.topic.title, v.hashtags));
     try {
       const creator = await tiktokCreator(v.language, { ...process.env, ...overlay });
       return { tiktok: { creator, caption, durationSec: v.durationSec } };

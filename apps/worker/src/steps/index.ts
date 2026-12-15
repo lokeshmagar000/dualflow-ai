@@ -11,7 +11,7 @@
  */
 import { prisma, Prisma } from "@dualflow/db";
 import { findHashtags, researchTopic, writeScript, type Research, type TopicSource } from "@dualflow/ai";
-import { limitHashtags, retentionRulesOn, subjectCheckRule, subjectRulesOn, namedQueries, wantClipNext, clipShare, contentRules, hookIsStrong, namesSubject, subjectWords, GROWTH_CATEGORY, growthSeries, seriesFollowText, seriesLabel, seriesPlaylist, seriesTitle, previousEpisodeLine } from "@dualflow/shared";
+import { limitHashtags, retentionRulesOn, subjectCheckRule, subjectRulesOn, namedQueries, wantClipNext, clipShare, contentRules, hookIsStrong, namesSubject, subjectWords, GROWTH_CATEGORY, growthSeries, seriesFollowText, seriesLabel, seriesPlaylist, seriesTitle, previousEpisodeLine, postTextDigits, nepaliDigits } from "@dualflow/shared";
 import { BRAND_COLORS, brandFor, politicsSeries, POLITICS_CATEGORY, sourceLine, JOB_NAMES, videoStyle, type JobName, type Language, type PipelineJobData } from "@dualflow/shared";
 import { AIQuotaError, nextQuotaReset } from "@dualflow/ai";
 import {
@@ -258,6 +258,11 @@ const script: Step = async (data) => {
   const previousEpisode = ep && story.format === "SHORT" && contentRules() === "v3" ? await previousEpisodeOf(story, variant.language as Language) : null;
   if (previousEpisode) script.description = `${script.description.trim()}\n${previousEpisodeLine(variant.language as Language, previousEpisode)}`;
 
+  // Owner's rule 2026-12-15: the POSTED text (title, description, hashtags) uses English digits 0-9, also on
+  // the Nepali channel ("नेपाल फ्याक्ट #13"). Only these 3 fields change: the scenes (voice, subtitles), the
+  // on-screen text in `style` and the thumbnail headline keep Nepali digits. TEXT_DIGITS=nepali = the old way.
+  const posted = postTextDigits({ title: script.title, description: script.description, hashtags: tags.hashtags });
+
   // Replace the scenes (safe to run twice) and save title, description, hashtags.
   await prisma.$transaction([
     prisma.scene.deleteMany({ where: { variantId: variant.id } }),
@@ -276,9 +281,9 @@ const script: Step = async (data) => {
     prisma.variant.update({
       where: { id: variant.id },
       data: {
-        title: script.title,
-        description: script.description,
-        hashtags: tags.hashtags,
+        title: posted.title,
+        description: posted.description,
+        hashtags: posted.hashtags,
         thumbnailHeadline: script.thumbnailHeadline,
         // Style V2 on-screen text (hook, topic chip, key words, number card, follow text).
         style: {
@@ -801,7 +806,7 @@ const render: Step = async (data) => {
         {
           format,
           language,
-          title: variant.thumbnailHeadline || variant.title || story.topic.title,
+          title: variant.thumbnailHeadline || (language === "ne" && variant.title ? nepaliDigits(variant.title) : variant.title) || story.topic.title,
           audioFile: job.url("voice.wav"),
           durationMs,
           brand,
@@ -863,7 +868,8 @@ const render: Step = async (data) => {
     const thumbEp = seriesEpisodeOf(story.topic, language);
     const thumbSeries = thumbEp ? { label: thumbEp.label, color: thumbEp.color, ink: thumbEp.ink } : null;
     // One of 5 styles (number / question / cinematic / close-up / Nepal map), rotated per story.
-    const thumbHeadline = variant.thumbnailHeadline || variant.title || story.topic.title;
+    // The title now has English digits (posted text); the thumbnail keeps Nepali digits on the Nepali video.
+    const thumbHeadline = variant.thumbnailHeadline || (language === "ne" && variant.title ? nepaliDigits(variant.title) : variant.title) || story.topic.title;
     const thumbStyle = pickThumbnailStyle({
       headline: thumbHeadline,
       seed: story.id,

@@ -230,6 +230,39 @@ export function nepaliDigits(text: string | number): string {
   return String(text).replace(/[0-9]/g, (d) => "०१२३४५६७८९"[Number(d)]!);
 }
 
+/** Nepali digits to Western digits: १२ -> 12 (other text unchanged). */
+export function westernDigits(text: string): string {
+  return text.replace(/[०-९]/g, (d) => String("०१२३४५६७८९".indexOf(d)));
+}
+
+/**
+ * Which digits the POSTED text uses (title, description, hashtags, pinned comment, the .txt, the copy
+ * boxes, the upload text). Owner's rule 2026-12-15: English digits (0-9) there, also on the Nepali
+ * channel, because people search and read 0-9 more easily. The VIDEO itself (on-screen text, subtitles,
+ * voice) and the thumbnail keep Nepali digits.
+ * TEXT_DIGITS=nepali (env / GitHub variable) = the old way: Nepali digits in the text too.
+ */
+export function textDigitsMode(env: Record<string, string | undefined> = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}): "english" | "nepali" {
+  return /^(nepali|ne|old|off)$/i.test((env.TEXT_DIGITS ?? "").trim()) ? "nepali" : "english";
+}
+
+/** One posted text with the right digits (see textDigitsMode). Safe to run twice; English text is unchanged. */
+export function textDigits<T extends string | null | undefined>(text: T, env?: Record<string, string | undefined>): T {
+  if (typeof text !== "string" || textDigitsMode(env) === "nepali") return text;
+  return westernDigits(text) as T;
+}
+
+/** Title, description and hashtags of one video with the right digits for posting. Other fields unchanged. */
+export function postTextDigits<V extends { title?: string | null; description?: string | null; hashtags?: string[] }>(v: V, env?: Record<string, string | undefined>): V {
+  if (textDigitsMode(env) === "nepali") return v;
+  return {
+    ...v,
+    ...(v.title !== undefined ? { title: textDigits(v.title, env) } : {}),
+    ...(v.description !== undefined ? { description: textDigits(v.description, env) } : {}),
+    ...(v.hashtags !== undefined ? { hashtags: v.hashtags.map((h) => textDigits(h, env)) } : {}),
+  };
+}
+
 /** "Nepal Fact #12" / "नेपाल फ्याक्ट #१२". */
 export function seriesLabel(series: GrowthSeries, language: Language, episode: number): string {
   return language === "ne" ? `${series.nameNe} #${nepaliDigits(episode)}` : `${series.nameEn} #${episode}`;

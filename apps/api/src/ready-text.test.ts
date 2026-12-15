@@ -192,7 +192,7 @@ test("TEXT_HEADINGS=on: the 2026-12-11 file with TITLE / DESCRIPTION / HASHTAGS 
   assert.ok(text.startsWith(`TITLE\n${ne.title}\n\nDESCRIPTION\n`));
   // Description: fact + question + the one required credit, no hashtags, no "स्रोत".
   const description = text.slice(at[1]!, at[2]!);
-  assert.match(description, /२०८ प्रजातिका/);
+  assert.match(description, /208 प्रजातिका/); // English digits in the text (owner, 2026-12-15)
   assert.match(description, /📷 फोटो\/भिडियो: Ninara31/);
   assert.doesNotMatch(description, /#|स्रोत/);
   // Hashtags: max 3 on a short.

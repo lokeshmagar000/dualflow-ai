@@ -16,7 +16,7 @@ import type { FastifyInstance } from "fastify";
 import archiver from "archiver";
 import { prisma, type Prisma } from "@dualflow/db";
 import { contentTypeFor, downloadUrlFor, fileExists, fileSize, readFile, readStream, storageDriver, storageLabel, storageProblem } from "@dualflow/storage";
-import { captionText, contentRules, descriptionText, titleText, requiredCredits, sourceLines, sourceLinks, sourcesLine, sourceNames, videoTextFile, type FactSource, shortDescription, facebookCheck, GROWTH_CATEGORY, growthSeries, pinnedComment, postAtFor, seriesLabel, seriesPlaylist, slotOfDay, type Language } from "@dualflow/shared";
+import { captionText, contentRules, descriptionText, titleText, requiredCredits, sourceLines, sourceLinks, sourcesLine, sourceNames, videoTextFile, type FactSource, shortDescription, facebookCheck, GROWTH_CATEGORY, growthSeries, pinnedComment, postAtFor, seriesLabel, seriesPlaylist, slotOfDay, textDigits, postTextDigits, type Language } from "@dualflow/shared";
 import { personCheckNote, type PersonCheck, POLITICS_CATEGORY, politicsSeries, sourceName, THUMBNAIL_SIZE_NAMES, thumbnailKeyFor, type ThumbnailSizeName } from "@dualflow/shared";
 import { getDefaultWorkspace } from "../workspace";
 
@@ -113,9 +113,14 @@ export function zipTextFiles(
   sources: FactSource[] = [],
   env: Record<string, string | undefined> = process.env,
 ): { suffix: string; text: string }[] {
-  if (contentRules(env) !== "v3") return [{ suffix: "-text.txt", text: uploadText(v) }];
-  if (textFilesMode(env) === "split") return uploadFiles(v);
-  return [{ suffix: ".txt", text: videoTextFile(v, { language: v.language, format: v.format, sources, env }) }];
+  // Owner's rule 2026-12-15: the text people paste uses English digits (0-9), also for Nepali videos.
+  // The video and the thumbnail keep Nepali digits. TEXT_DIGITS=nepali = the old way.
+  const files = (): { suffix: string; text: string }[] => {
+    if (contentRules(env) !== "v3") return [{ suffix: "-text.txt", text: uploadText(v) }];
+    if (textFilesMode(env) === "split") return uploadFiles(v);
+    return [{ suffix: ".txt", text: videoTextFile(v, { language: v.language, format: v.format, sources, env }) }];
+  };
+  return files().map((f) => ({ ...f, text: textDigits(f.text, env) }));
 }
 
 /**
@@ -150,6 +155,24 @@ export function uploadFiles(v: {
 export function hookLinesOf(style: unknown): string[] {
   const lines = (style as { hookLines?: unknown } | null)?.hookLines;
   return Array.isArray(lines) ? lines.filter((l): l is string => typeof l === "string" && l.trim() !== "").slice(0, 2) : [];
+}
+
+/**
+ * The Ready page's text of one video with English digits (owner's rule 2026-12-15): title, description,
+ * hashtags, pinned comment (and its question), series label ("नेपाल फ्याक्ट #13", it goes into the pinned comment) and the
+ * titles of a full video's shorts. Everything the owner copies from the page. TEXT_DIGITS=nepali = old.
+ */
+export function readyTextDigits<
+  V extends { title: string | null; description: string | null; hashtags: string[]; pinnedComment?: string | null; commentQuestion?: string | null; seriesLabel?: string | null; sourcesLine?: string; clips?: { title: string }[] },
+>(v: V, env: Record<string, string | undefined> = process.env): V {
+  return {
+    ...postTextDigits(v, env),
+    pinnedComment: textDigits(v.pinnedComment, env),
+    commentQuestion: textDigits(v.commentQuestion, env),
+    seriesLabel: textDigits(v.seriesLabel, env),
+    ...(v.sourcesLine !== undefined ? { sourcesLine: textDigits(v.sourcesLine, env) } : {}),
+    ...(v.clips ? { clips: v.clips.map((c) => ({ ...c, title: textDigits(c.title, env) })) } : {}),
+  };
 }
 
 /** The text file put next to each video in the zip (CONTENT_RULES=v2): title, short description (no credits) and hashtags. */
@@ -243,7 +266,7 @@ export async function readyRoutes(app: FastifyInstance) {
         // FULL VIDEO V2: a warning when a person video has only one real photo of the person.
         personNote: personWarning(research),
         variants: await Promise.all(
-          s.variants.map(async ({ thumbnails, clips, style, ...v }) => ({
+          s.variants.map(async ({ thumbnails, clips, style, ...v }) => readyTextDigits({
             ...v,
             ...growthFor({ language: v.language as Language, format: s.format, createdAt: s.createdAt, topic, style, slot: slotOfDay(s.createdAt, dayList) }),
             // Full video: its shorts (title and length only; the download asks for the file).
@@ -387,7 +410,8 @@ export async function readyRoutes(app: FastifyInstance) {
         const englishTitle = variant.story.variants.find((v) => v.language === "en")?.title || variant.story.topic.title;
         const language = variant.language as Language;
         const comment = growthFor({ language, format: variant.story.format, createdAt: variant.story.createdAt, topic: variant.story.topic, style: variant.style, slot: 0 }).pinnedComment;
-        const text = videoTextFile({ ...variant, comment }, { language, format: variant.story.format, sources: factSourcesOf(variant.story.topic.sources, variant.story.research) });
+        // English digits in the text, also for Nepali videos (owner, 2026-12-15; TEXT_DIGITS=nepali = old).
+        const text = textDigits(videoTextFile({ ...variant, comment }, { language, format: variant.story.format, sources: factSourcesOf(variant.story.topic.sources, variant.story.research) }));
         const fileName = downloadName({ createdAt: variant.story.createdAt, language: variant.language, englishTitle, kind });
         return reply
           .header("content-type", "text/plain; charset=utf-8")
