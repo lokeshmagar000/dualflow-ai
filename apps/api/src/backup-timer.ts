@@ -13,6 +13,11 @@
  * does nothing until the next night. Before, it also ran in the daytime, and after you deleted a
  * posted video it "refilled" the day with a 3rd or 4th video.
  *
+ * RESUME (2026-12-15, day AND night): when a video RESTED because the AI was busy
+ * (apps/worker/src/resume.ts) and its rest is over, but no run is going, it starts a
+ * "resume only" run. That run adds NO new story: it only continues the waiting one from the
+ * step where it stopped, so it never breaks the 2-a-day rule.
+ *
  * WEEKLY FULL VIDEO backup: on Friday night (Nepal), once both short videos are there, if GitHub's
  * Thursday-night timer did not make the week's full video, it starts that run too (full_video=auto).
  *
@@ -21,6 +26,7 @@
  * and it never adds extra videos: the run itself still checks the daily limit and the Auto switch.
  */
 import { prisma, shortStoriesMadeSince } from "@dualflow/db";
+import { RESTING_MARK } from "@dualflow/queue";
 import { githubRunConfigured, latestPipelineRuns, triggerPipelineRun } from "./github";
 
 /**
@@ -33,6 +39,7 @@ export const NIGHT_END_MINUTES = 6 * 60;
 /** The weekly full video is made on the night before FRIDAY (Nepal); 5 = Friday in getDay() terms. */
 export const WEEKLY_FULL_DAY = 5;
 export const WEEKLY_FULL_ACTION = "auto.weekly_full_start";
+export const RESUME_ACTION = "auto.resume_start";
 /**
  * Do not start another backup run within this many minutes of the last one. A run takes about
  * 15-20 minutes, and while it is waiting or running we never start another anyway.
@@ -83,13 +90,50 @@ export type TickResult = { started: boolean; reason: string };
 
 let lastCheck = 0;
 
-/** Checks if a night video is missing and starts a run for it. Safe to call often. */
+/** Checks if a night video is missing (or a rested video can continue) and starts a run for it. Safe to call often. */
 export async function backupTick(now = new Date()): Promise<TickResult> {
   // At most one real check every 4 minutes per server.
   if (now.getTime() - lastCheck < 4 * 60_000) return { started: false, reason: "checked a moment ago" };
   lastCheck = now.getTime();
 
   if (!githubRunConfigured()) return { started: false, reason: "GITHUB_REPO / GITHUB_DISPATCH_TOKEN not set" };
+  // A missing night video first: its run also continues any rested video.
+  const night = await nightTick(now);
+  if (night.started) return night;
+  const resume = await resumeTick(now);
+  return resume.started ? resume : { started: false, reason: `${night.reason}; ${resume.reason}` };
+}
+
+/**
+ * A video rested because the AI was busy, and its rest is over, but no run is going to pick it up:
+ * start a "resume only" run (no new story). Works day and night.
+ */
+async function resumeTick(now: Date): Promise<TickResult> {
+  const ready = await prisma.pipelineJob.findFirst({
+    where: { status: "QUEUED", runAfter: { lte: now }, lastError: { startsWith: RESTING_MARK } },
+    select: { storyId: true, step: true },
+  });
+  if (!ready) return { started: false, reason: "no rested video waiting" };
+  const story = await prisma.story.findUnique({ where: { id: ready.storyId }, select: { workspaceId: true } });
+  if (!story) return { started: false, reason: "rested video has no story" };
+  if (await prisma.budget.findFirst({ where: { workspaceId: story.workspaceId, paused: true } })) return { started: false, reason: "kill switch on" };
+
+  const recent = await prisma.auditLog.findFirst({
+    where: { workspaceId: story.workspaceId, action: RESUME_ACTION, createdAt: { gte: new Date(now.getTime() - COOLDOWN_MINUTES * 60_000) } },
+  });
+  if (recent) return { started: false, reason: "a resume run was started a moment ago" };
+  const runs = await latestPipelineRuns();
+  if (runs.some((r) => r.status !== "completed")) return { started: false, reason: "a Pipeline run is already waiting or running" };
+
+  const result = await triggerPipelineRun(undefined, { resume_only: "true" });
+  if (result.started) {
+    await prisma.auditLog.create({ data: { workspaceId: story.workspaceId, actor: "backup-timer", action: RESUME_ACTION, target: `${ready.step} of story ${ready.storyId}` } });
+  }
+  return { started: result.started, reason: result.started ? `started a run to continue a rested video (${ready.step} step)` : result.message };
+}
+
+/** The night part: a night video is missing, so start a run that makes it. */
+async function nightTick(now: Date): Promise<TickResult> {
   const perDay = Number(process.env.AUTO_STORIES_PER_DAY ?? 2);
   const timeZone = process.env.AUTO_TIMEZONE || "Asia/Kathmandu";
   if (!inNightWindow(timeZone, now)) return { started: false, reason: "daytime: the backup timer only works at night (until 6:00 AM Nepal)" };
@@ -103,6 +147,7 @@ export async function backupTick(now = new Date()): Promise<TickResult> {
   if (await prisma.budget.findFirst({ where: { workspaceId: ws.id, paused: true } })) return { started: false, reason: "kill switch on" };
 
   // Deleted stories still count, so Delete never makes room for an extra video.
+  // A FAILED story gives its place back (at most 2 a day, packages/db/src/daily-count.ts).
   const today = await shortStoriesMadeSince(ws.id, startOfLocalDay(timeZone, now));
   if (today >= due) {
     if (weeklyFullWindow(timeZone, now)) return weeklyFullTick(ws.id, now);

@@ -15,15 +15,39 @@ import { prisma } from "./client";
 
 export const STORY_MADE_ACTION = "story.made";
 
-/** Short stories made since `since` (deleted ones included). */
+/**
+ * FAILED stories do not keep their place (owner's ask, 2026-12-15): when a story really fails,
+ * the backup timer may make a new one in its place. To stop a broken key or setting from
+ * making-and-failing stories all night (and using up the free Gemini requests), at most
+ * FAILED_REPLACED_PER_DAY failed stories a day are given back (default 2; 0 = failed stories
+ * count like before). A busy AI no longer fails a story at all: it rests and continues
+ * (apps/worker/src/resume.ts), so this is only for real failures.
+ */
+export function failedReplacedPerDay(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.FAILED_REPLACED_PER_DAY?.trim() || 2); // unset GitHub variable = "" = default
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 2;
+}
+
+/**
+ * The day's count from the two numbers we have:
+ *   alive  = stories still in the database that did NOT fail,
+ *   logged = "story.made" lines (deleted and failed stories included),
+ *   failed = stories that failed (still in the database).
+ */
+export function countMadeToday(opts: { alive: number; logged: number; failed: number; replaceable: number }): number {
+  const givenBack = Math.min(opts.failed, opts.replaceable);
+  return Math.max(opts.alive, opts.logged - givenBack, 0);
+}
+
+/** Short stories made since `since` (deleted ones included; failed ones only up to the daily give-back). */
 export async function shortStoriesMadeSince(workspaceId: string, since: Date): Promise<number> {
-  const [alive, logged] = await Promise.all([
-    prisma.story.count({
-      where: { workspaceId, format: "SHORT", topic: { source: { not: "UPLOAD" } }, createdAt: { gte: since } },
-    }),
+  const made = { workspaceId, format: "SHORT" as const, topic: { source: { not: "UPLOAD" as const } }, createdAt: { gte: since } };
+  const [alive, failed, logged] = await Promise.all([
+    prisma.story.count({ where: { ...made, status: { not: "FAILED" } } }),
+    prisma.story.count({ where: { ...made, status: "FAILED" } }),
     prisma.auditLog.count({ where: { workspaceId, action: STORY_MADE_ACTION, createdAt: { gte: since } } }),
   ]);
-  return Math.max(alive, logged);
+  return countMadeToday({ alive, logged, failed, replaceable: failedReplacedPerDay() });
 }
 
 /** Call once right after a new short story is created, so the daily count remembers it. */

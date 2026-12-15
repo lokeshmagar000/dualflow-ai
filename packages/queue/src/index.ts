@@ -121,6 +121,35 @@ export async function postpone(job: PipelineJob, until: Date, reason: string) {
   });
 }
 
+/**
+ * Start of `lastError` on a job that is RESTING: the AI service was busy, so the job waits
+ * (usually 30 minutes) and then continues from this same step. auto-ideas.ts reads it so a
+ * resting story does not block the night's other video.
+ */
+export const RESTING_MARK = "Resting:";
+
+/** True when this job's last error says it is resting (see rest()). */
+export function isResting(lastError: string | null | undefined): boolean {
+  return Boolean(lastError?.startsWith(RESTING_MARK));
+}
+
+/**
+ * The service was busy for all quick tries: put the job back until `until`, with fresh tries.
+ * Every step already finished stays finished, so the story continues from this step.
+ */
+export async function rest(job: PipelineJob, until: Date, reason: string) {
+  await prisma.pipelineJob.update({
+    where: { id: job.id },
+    data: {
+      status: "QUEUED",
+      lockedUntil: null,
+      attempts: 0, // 3 new quick tries after the rest
+      runAfter: until,
+      lastError: `${RESTING_MARK} ${reason}`.slice(0, 1000),
+    },
+  });
+}
+
 /** How many jobs are ready to run now, waiting for later, and running. */
 export async function queueCounts() {
   const now = new Date();

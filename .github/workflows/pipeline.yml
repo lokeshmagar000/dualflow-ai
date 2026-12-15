@@ -19,13 +19,15 @@
 #     cut from it, ready on Friday morning (full_video=auto: the AI picks a deep Nepal topic).
 #     If GitHub skips it, the dashboard's backup timer starts it on Friday 2-6 AM Nepal.
 #     It does not count toward the 2 short videos a day.
+#   - by the dashboard's backup timer ("Continue a rested video"), any time of day, when a video
+#     rested because the AI was busy and its rest is over. It adds no new story.
 #   - when you press "Run now" / "Generate now" in the dashboard (or "Run workflow" in the Actions tab).
 #
 # Your keys are stored in GitHub: Settings -> Secrets and variables -> Actions.
 # They are never written in the code. See README "Free plan setup".
 name: Pipeline
 # The name shown in the run list (the Mac app shows it too).
-run-name: ${{ github.event.schedule == '5 16 * * 4' && 'Weekly full video' || inputs.full_video && format('Full video - {0}', inputs.full_video) || inputs.topic && format('Idea - {0}', inputs.topic) || inputs.redo_nepali && format('Remake Nepali - {0}', inputs.redo_nepali) || inputs.auto_now && 'Generate now (automatic topic)' || inputs.auto_slot && format('Night video {0} (backup timer)', inputs.auto_slot) || format('Pipeline ({0})', github.event_name) }}
+run-name: ${{ github.event.schedule == '5 16 * * 4' && 'Weekly full video' || inputs.full_video && format('Full video - {0}', inputs.full_video) || inputs.topic && format('Idea - {0}', inputs.topic) || inputs.redo_nepali && format('Remake Nepali - {0}', inputs.redo_nepali) || inputs.auto_now && 'Generate now (automatic topic)' || inputs.auto_slot && format('Night video {0} (backup timer)', inputs.auto_slot) || inputs.resume_only && 'Continue a rested video (backup timer)' || format('Pipeline ({0})', github.event_name) }}
 on:
   # GitHub's clock is UTC. Nepal is UTC + 5:45, so:
   #   1:05 AM Nepal = 19:20 UTC (the evening before)
@@ -55,6 +57,10 @@ on:
         description: "Backup timer only (the dashboard fills this): make night video 1 or 2 if it is still missing"
         type: string
         default: ""
+      resume_only:
+        description: "Backup timer only: continue a video that rested because the AI was busy (adds no new story)"
+        type: boolean
+        default: false
       politics_series:
         description: "Nepal News & Politics video now: a series id (news-explained, today-in-history, pm-files, constitution-60, politics-in-numbers, politics-quiz) or auto"
         type: string
@@ -166,6 +172,12 @@ jobs:
       R2_BUCKET: ${{ secrets.R2_BUCKET || vars.R2_BUCKET || 'dualflow' }}
       # Automatic videos (README "Automatic videos"). 0 turns them off.
       AUTO_STORIES_PER_DAY: ${{ vars.AUTO_STORIES_PER_DAY || '2' }}
+      # When the AI is busy (Gemini 503, timeout), a video RESTS this many minutes and then continues
+      # from the step where it stopped, for up to RESUME_FOR_HOURS. 0 = off (busy = failed, like before).
+      RESUME_AFTER_MINUTES: ${{ vars.RESUME_AFTER_MINUTES }}
+      RESUME_FOR_HOURS: ${{ vars.RESUME_FOR_HOURS }}
+      # A FAILED story gives its place in the 2-a-day back, at most this many a day (0 = never).
+      FAILED_REPLACED_PER_DAY: ${{ vars.FAILED_REPLACED_PER_DAY }}
       AUTO_TOPIC_NICHE: ${{ vars.AUTO_TOPIC_NICHE }}
       AUTO_TIMEZONE: ${{ vars.AUTO_TIMEZONE || 'Asia/Kathmandu' }}
       # How long finished videos stay in storage (cleanup step).
@@ -265,7 +277,7 @@ jobs:
           FULL_LANGUAGES: ${{ inputs.full_languages }}
       # Automatic videos: add today's next story (does nothing if today already has enough).
       - name: Pick the next topic automatically
-        if: "!inputs.remake_latest && !inputs.redo_nepali && !inputs.full_video && github.event.schedule != '30 8 * * *' && github.event.schedule != '5 16 * * 4'"
+        if: "!inputs.remake_latest && !inputs.redo_nepali && !inputs.full_video && !inputs.resume_only && github.event.schedule != '30 8 * * *' && github.event.schedule != '5 16 * * 4'"
         run: pnpm --filter @dualflow/worker auto-ideas
         env:
           # "Generate now" button: make one even if Auto mode is off or today already has enough.
