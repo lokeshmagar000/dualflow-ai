@@ -13,7 +13,10 @@ import { enqueue } from "@dualflow/queue";
 import { JOB_NAMES, LANGUAGES } from "@dualflow/shared";
 
 async function main() {
-  const title = process.env.DEMO_TOPIC || "Three amazing facts about Mount Everest";
+  // "Topic || notes": the notes (e.g. the exact lines the owner approved) go to the research, which plans the scenes from them.
+  const [rawTitle, ...noteParts] = (process.env.DEMO_TOPIC || "Three amazing facts about Mount Everest").split("||");
+  const title = (rawTitle ?? "").trim() || "Three amazing facts about Mount Everest";
+  const notes = noteParts.join("||").trim() || null;
   const workspace = await prisma.workspace.upsert({
     where: { slug: "default" },
     update: {},
@@ -28,7 +31,7 @@ async function main() {
   if (process.env.DEMO_TOPIC && perDay > 0) {
     const today = await shortStoriesMadeSince(workspace.id, startOfLocalDay(process.env.AUTO_TIMEZONE || "Asia/Kathmandu"));
     if (today >= perDay) {
-      await prisma.topic.create({ data: { workspaceId: workspace.id, title: title.slice(0, 200), source: "MANUAL", status: "NEW" } });
+      await prisma.topic.create({ data: { workspaceId: workspace.id, title: title.slice(0, 200), notes, source: "MANUAL", status: "NEW" } });
       console.log(
         `::warning title=Saved for tonight::Today already has ${today} of ${perDay} videos (the daily limit). ` +
           `"${title}" is saved as a waiting idea; tonight's first run makes it.`,
@@ -37,7 +40,7 @@ async function main() {
       return;
     }
   }
-  const topic = await prisma.topic.create({ data: { workspaceId: workspace.id, title, source: "MANUAL", status: "USED" } });
+  const topic = await prisma.topic.create({ data: { workspaceId: workspace.id, title, notes, source: "MANUAL", status: "USED" } });
   const story = await prisma.story.create({
     data: {
       workspaceId: workspace.id,
