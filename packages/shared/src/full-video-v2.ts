@@ -191,3 +191,19 @@ export function capNamedRepeats<T extends { named?: string }>(plan: T[], max = 2
     return n > max ? { ...scene, named: "" } : scene;
   });
 }
+
+/* ------------------------------------------------------------------------------------------------
+ * PERSON SHORTS (owner, 2026-12-16: "make the Kami Rita short like the full video").
+ *   PERSON_SHORTS=off -> a short about one person works as before (no photo gate, no fact pack,
+ *                        no number fix, no documentary cards)
+ * Until now every person rule above only worked for FULL videos, so the 15-16 Dec Kami Rita short
+ * had no photo of him and facts that no web page had checked.
+ * ---------------------------------------------------------------------------------------------- */
+export function personShortsOn(env: Env = envOf()): boolean {
+  return !off(env.PERSON_SHORTS);
+}
+
+/** The person rules that apply to one story: full videos use PERSON_RULES, shorts PERSON_SHORTS. */
+export function personRulesFor(format: string, env: Env = envOf()): boolean {
+  return format === "LONG" ? personRulesOn(env) : personShortsOn(env);
+}

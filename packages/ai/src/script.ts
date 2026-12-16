@@ -9,6 +9,7 @@ import {
   compareValue,
   contentRules,
   fullCardsOn,
+  personShortsOn,
   hasNumber,
   hookIsStrong,
   judgementWordsIn,
@@ -300,6 +301,8 @@ type ScriptInput = {
   extraNote?: string;
   /** Politics: the real headlines the topic came from (for the "headline" news card). */
   headlines?: { title: string; publisher: string }[];
+  /** PERSON SHORTS: a short about one real person (gets 1-3 documentary cards, like a full video). */
+  personShort?: boolean;
 };
 
 /** The same prompt is used by Claude and by Gemini. */
@@ -435,12 +438,28 @@ ${heads || "  (no headline: do not use this kind)"}
  * graphics a documentary channel uses: the real headline, a timeline of the records, a record
  * comparison, a route on the map and real quotes. Everything on them comes from the facts.
  */
-export function fullCardsFor(input: Pick<ScriptInput, "format" | "politics">): boolean {
-  return input.format === "LONG" && !input.politics && fullCardsOn();
+export function fullCardsFor(input: Pick<ScriptInput, "format" | "politics" | "personShort">): boolean {
+  if (input.politics) return false;
+  // PERSON SHORTS (owner, 2026-12-16; PERSON_SHORTS=off = none): a short about one person gets 1-3 of them.
+  if (input.format === "SHORT") return Boolean(input.personShort) && personShortsOn();
+  return input.format === "LONG" && fullCardsOn();
 }
+
+/** PERSON SHORTS: at most 3 cards in a 25-30 s short (a card every few seconds would hide the pictures). */
+export const PERSON_SHORT_MAX_CARDS = 3;
 
 function FULL_CARD_RULES(input: ScriptInput) {
   const heads = (input.headlines ?? []).map((h) => `- "${h.title}" (${h.publisher})`).join("\n");
+  if (input.format === "SHORT") {
+    return `- newsCards: 1-${PERSON_SHORT_MAX_CARDS} graphics for this short about one person (at most one per scene, never on scene 1 or the last scene). Kinds:
+  headline: on the scene that tells the record or big news moment, copy one of these REAL headlines EXACTLY (original language):
+${heads || "  (no headline found: do not use this kind)"}
+  timeline: 2-3 milestones (years or dates from the facts), oldest first, e.g. 1994 first climb -> 2026 32nd climb.
+  compare: the record next to 1-2 others from the facts (points: when = the number as digits, label = who/what).
+    Only numbers that are in the facts. Use it where the narration compares.
+  Do NOT use "photo", "flags", "trip" or "quote". Labels in the target language; all numbers and dates come from the facts.
+- people: leave empty (the person's real photos are added by our code).`;
+  }
   return `- newsCards: 4-8 graphics, spread over the chapters (at most one per scene, never on scene 1). Kinds:
   headline: on the scene that tells the big news moment, copy one of these REAL headlines EXACTLY (original language):
 ${heads || "  (no headline found: do not use this kind)"}
@@ -779,7 +798,13 @@ export async function writeScript(input: ScriptInput): Promise<{ script: Script;
   // News graphics only for news / politics videos, and only the ones we can trust.
   result.script.newsCards =
     (input.politics || fullCardsFor(input)) && !isMockAI()
-      ? trustedNewsCards(result.script.newsCards, input.research, input.headlines, limitsFor(input.format).newsCards, !input.politics)
+      ? trustedNewsCards(
+          result.script.newsCards,
+          input.research,
+          input.headlines,
+          input.format === "SHORT" && !input.politics ? PERSON_SHORT_MAX_CARDS : limitsFor(input.format).newsCards,
+          !input.politics,
+        )
       : input.politics || fullCardsFor(input)
         ? result.script.newsCards
         : [];

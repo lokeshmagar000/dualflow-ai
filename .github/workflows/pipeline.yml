@@ -140,6 +140,10 @@ jobs:
       PICTURE_DOWNLOAD: ${{ vars.PICTURE_DOWNLOAD }}
       # SUBJECT_RULES=off = thumbnails, pictures, cards and clips as before 2026-12-07 (docs/subject-rules.md).
       SUBJECT_RULES: ${{ vars.SUBJECT_RULES }}
+      # PERSON_SHORTS=off = a short about one person works as before 2026-12-16 (docs/person-shorts.md).
+      PERSON_SHORTS: ${{ vars.PERSON_SHORTS }}
+      # Person videos (full + shorts): PERSON_NO_PHOTO=go = make it even with no free photo of the person.
+      PERSON_NO_PHOTO: ${{ vars.PERSON_NO_PHOTO }}
       # THUMB_TEXT=big = the big thumbnail words and red number box from before 2026-12-11.
       THUMB_TEXT: ${{ vars.THUMB_TEXT }}
       CHANNEL_NAME: ${{ vars.CHANNEL_NAME || 'DualFlow' }}
