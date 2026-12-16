@@ -84,11 +84,67 @@ async function pexels<T>(url: string, key: string): Promise<T> {
   return (await res.json()) as T;
 }
 
+/**
+ * SAFE PICTURE DOWNLOADS (2026-12-16, on by default; PICTURE_DOWNLOAD=strict = the old way).
+ * Night 15-16 Dec: two stories FAILED at the render step with "Download failed (429)": a picture
+ * site said "too many requests" for the ONE picture the check had chosen, and that single
+ * picture stopped the whole video (all 3 tries chose the same picture again).
+ * Now: a busy answer (429 / 5xx) is tried again after a short wait, and if a picture still
+ * cannot be downloaded, the next picture that passed the check is used instead.
+ */
+export function safeDownloadsOn(): boolean {
+  return (process.env.PICTURE_DOWNLOAD ?? "").trim().toLowerCase() !== "strict";
+}
+
+/** Waits before the 2nd and 3rd try of a busy download (a "retry-after" from the site wins, max 20 s). */
+const DOWNLOAD_WAITS_MS = [3_000, 10_000];
+
+/** Wikimedia's file server: one download at a time, so we do not look like a flood. */
+let wikimediaQueue: Promise<unknown> = Promise.resolve();
+
+/** The site's name only (never the full address: Pixabay addresses can carry the key). */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "picture site";
+  }
+}
+
 async function download(url: string, file: string) {
-  // Wikimedia refuses downloads without a proper user agent; the others do not mind it.
-  const res = await fetch(url, { headers: FREE_PHOTO_HEADERS, signal: AbortSignal.timeout(120_000) });
-  if (!res.ok) throw new Error(`Download failed (${res.status})`);
-  await writeFile(file, Buffer.from(await res.arrayBuffer()));
+  if (!safeDownloadsOn()) {
+    // Old way: one try, any error stops the caller.
+    const res = await fetch(url, { headers: FREE_PHOTO_HEADERS, signal: AbortSignal.timeout(120_000) });
+    if (!res.ok) throw new Error(`Download failed (${res.status})`);
+    await writeFile(file, Buffer.from(await res.arrayBuffer()));
+    return;
+  }
+  const host = hostOf(url);
+  const once = async () => {
+    for (let attempt = 0; ; attempt++) {
+      let res: Response;
+      try {
+        // Wikimedia refuses downloads without a proper user agent; the others do not mind it.
+        res = await fetch(url, { headers: FREE_PHOTO_HEADERS, signal: AbortSignal.timeout(120_000) });
+      } catch (err) {
+        if (attempt >= DOWNLOAD_WAITS_MS.length) throw new Error(`Download failed (${(err as Error).message} from ${host})`);
+        await sleep(DOWNLOAD_WAITS_MS[attempt]!);
+        continue;
+      }
+      if (res.ok) {
+        await writeFile(file, Buffer.from(await res.arrayBuffer()));
+        return;
+      }
+      const busy = res.status === 429 || res.status >= 500;
+      if (!busy || attempt >= DOWNLOAD_WAITS_MS.length) throw new Error(`Download failed (${res.status} from ${host})`);
+      const after = Number(res.headers.get("retry-after"));
+      await sleep(Number.isFinite(after) && after >= 0 && res.headers.has("retry-after") ? Math.min(20_000, after * 1000) : DOWNLOAD_WAITS_MS[attempt]!);
+    }
+  };
+  if (!host.endsWith("wikimedia.org")) return once();
+  const next = wikimediaQueue.then(once, once);
+  wikimediaQueue = next.catch(() => undefined);
+  return next;
 }
 
 /** One search result from any stock site, before we download it. */
@@ -795,6 +851,24 @@ export async function findCheckedMedia(
       ...(pick.credit ? { creditLine: pick.credit } : {}),
     };
   };
+  /**
+   * Take the first picture of `picks` that downloads (safe downloads), so one picture that a site
+   * refuses never stops the whole video. Null when none of them downloads.
+   * PICTURE_DOWNLOAD=strict: only the first one, and a failed download stops the video (old way).
+   */
+  const takeAny = async (picks: (Candidate | null | undefined)[], checked: boolean) => {
+    const seen = new Set<number>();
+    const list = picks.filter((c): c is Candidate => Boolean(c) && !seen.has(c!.id) && Boolean(seen.add(c!.id)));
+    if (!safeDownloadsOn()) return list[0] ? take(list[0], checked) : null;
+    for (const c of list) {
+      try {
+        return await take(c, checked);
+      } catch (err) {
+        console.warn(`[pictures] could not download a picture for "${mustShow}" (${(err as Error).message}); trying the next one.`);
+      }
+    }
+    return null;
+  };
   // A photo that passed while we were still looking for a clip (used if no clip passes).
   let photoBackup: Candidate | null = null;
   let extraClipBatch = false;
@@ -806,9 +880,10 @@ export async function findCheckedMedia(
     } catch {
       // Gemini is not answering at all: only take a picture whose tags name EVERY search word
       // (strict, so we still avoid wrong pictures), else nothing.
-      const strict = ordered.find((c) => queries.some((q) => tagMatch(q, c.tags) === 1));
+      const strictAll = ordered.filter((c) => queries.some((q) => tagMatch(q, c.tags) === 1));
+      const strict = strictAll[0];
       console.warn(`Picture check unavailable for "${mustShow}": ${strict ? "using a clip whose tags match every word" : "no picture"}.`);
-      return strict ? take(strict, false) : null;
+      return strict ? takeAny(strictAll.slice(0, 3), false) : null;
     }
     // A clip wins over a photo, except in a Nepal video: there a picture TAGGED Nepal wins first
     // (owner, 2026-12-07: no foreign climbers in a Sherpa story).
@@ -826,10 +901,16 @@ export async function findCheckedMedia(
       }
     }
     // (the first batch's photo was ranked better than a photo of the extra batch)
-    if (pick) return take(pick.kind !== "video" && photoBackup ? photoBackup : pick, true);
-    if (photoBackup) return take(photoBackup, true);
+    if (pick || photoBackup) {
+      const first = pick && !(pick.kind !== "video" && photoBackup) ? pick : photoBackup;
+      // Safe downloads: if the chosen picture cannot be downloaded, the other pictures that passed
+      // this check come next (clips first), then the next batch is checked.
+      const got = await takeAny([first, pick, photoBackup, ...passed.filter((c) => c.kind === "video"), ...passed], true);
+      if (got) return got;
+      photoBackup = null;
+    }
   }
-  if (photoBackup) return take(photoBackup, true);
+  if (photoBackup) return takeAny([photoBackup], true);
   console.warn(`Picture check: nothing showed "${mustShow}" (${ordered.length} looked at).`);
   return null;
 }

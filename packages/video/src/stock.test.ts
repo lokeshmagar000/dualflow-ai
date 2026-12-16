@@ -93,3 +93,62 @@ test("rankCandidates prefers clips long enough for the scene", () => {
   ], 9);
   assert.equal(ranked[0]!.id, 2);
 });
+
+/* ---- Safe picture downloads (2026-12-16: "Download failed (429)" stopped two night videos) ---- */
+
+async function checkedRun(failing: (url: string) => Response | null, strict = false) {
+  const { findCheckedMedia, setPictureChecker } = await import("./stock");
+  process.env.PIXABAY_API_KEY = "test-key";
+  process.env.PICTURE_SOURCES = "classic"; // only Pixabay, no Unsplash / Wikimedia searches
+  if (strict) process.env.PICTURE_DOWNLOAD = "strict";
+  const tall = (id: number) => {
+    const c = clip(id, 1080, 1920);
+    return { ...c, tags: "yak, snow", videos: { medium: { ...c.videos.medium, thumbnail: `https://cdn.example/thumb-${id}.jpg` } } };
+  };
+  const downloads: string[] = [];
+  globalThis.fetch = (async (url: string) => {
+    if (url.includes("/api/videos/")) return new Response(JSON.stringify({ hits: [tall(1), tall(2)] }));
+    if (url.includes("/api/")) return new Response(JSON.stringify({ hits: [] }));
+    if (url.includes("thumb-")) return new Response("jpg", { headers: { "content-type": "image/jpeg" } });
+    downloads.push(url);
+    return failing(url) ?? new Response(`video bytes of ${url}`);
+  }) as typeof fetch;
+  // Fake picture check: both clips pass, clip 1 first.
+  setPictureChecker(async () => ({ pass: [1, 2], cost: { provider: "test", units: 0, unitType: "x", usd: 0 } }), true);
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    const dir = mkdtempSync(path.join(tmpdir(), "stock-"));
+    return { found: await findCheckedMedia(["yak snow"], "a yak", "yaks", "SHORT", dir, "shot-1", new Set()), downloads };
+  } finally {
+    console.warn = warn;
+    setPictureChecker(null);
+    delete process.env.PICTURE_SOURCES;
+    delete process.env.PICTURE_DOWNLOAD;
+  }
+}
+
+test("safe downloads: a busy answer (429) is tried again and then works", async () => {
+  let first = true;
+  const { found, downloads } = await checkedRun((url) => {
+    if (url.endsWith("clip-1.mp4") && first) {
+      first = false;
+      return new Response("", { status: 429, headers: { "retry-after": "0" } });
+    }
+    return null;
+  });
+  assert.equal(found?.id, 1);
+  assert.deepEqual(downloads, ["https://cdn.example/clip-1.mp4", "https://cdn.example/clip-1.mp4"]);
+});
+
+test("safe downloads: a picture that never downloads is replaced by the next picture that passed", async () => {
+  const { found } = await checkedRun((url) => (url.endsWith("clip-1.mp4") ? new Response("", { status: 404 }) : null));
+  assert.equal(found?.id, 2); // the video goes on with clip 2 instead of failing
+});
+
+test("PICTURE_DOWNLOAD=strict keeps the old way: the failed download stops the video", async () => {
+  await assert.rejects(
+    checkedRun((url) => (url.endsWith("clip-1.mp4") ? new Response("", { status: 404 }) : null), true),
+    /Download failed \(404\)/,
+  );
+});
