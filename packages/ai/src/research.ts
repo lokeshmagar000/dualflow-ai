@@ -11,8 +11,8 @@ import { claudeCost, type CostLine } from "./cost";
 import { isMockAI, mockResearch } from "./mock";
 import { claudeKeySet, geminiKeySet, withGeminiBackup } from "./provider";
 import { askGemini, askGeminiJson } from "./gemini";
-import { chapterPlanOn, contentRules, hookShortsOn, NEUTRAL_RULES, personRulesOn, personShortsOn, pivotAndEndingRules, retentionRulesOn, subjectRulesOn, videoStyle } from "@dualflow/shared";
-import { fetchPersonPack, personPackNotes, type PersonPack } from "./person-facts";
+import { chapterPlanOn, contentRules, fullResearchStrict, hookShortsOn, NEUTRAL_RULES, personRulesOn, personShortsOn, pivotAndEndingRules, retentionRulesOn, subjectRulesOn, videoStyle } from "@dualflow/shared";
+import { fetchPersonPack, fetchTopicPack, personPackNotes, type PersonPack } from "./person-facts";
 import type { TopicSource } from "./politics";
 
 export const ResearchSchema = z.object({
@@ -615,8 +615,40 @@ async function researchFull(input: ResearchInput): Promise<ResearchResult> {
         return researchWithGemini(input);
       })
     : await researchWithGemini(input);
-  checkWebSearch(result.sources.length);
-  return result;
+  if (result.sources.length > 0 || fullResearchStrict()) {
+    checkWebSearch(result.sources.length);
+    return result;
+  }
+  return withTopicPack(input, result);
+}
+
+/**
+ * FULL RESEARCH (FULL_RESEARCH=strict = stop instead): no AI could search the web (on 2026-12-17 the Claude
+ * key was invalid and Gemini's Google Search took longer than 60 s, so the weekly video stopped).
+ * The plan is made again with a FREE fact pack on top: the topic's (or person's) Wikipedia article
+ * + the newest Google News headlines. Its pages become the video's sources. No article = stop as before.
+ */
+async function withTopicPack(input: ResearchInput, first: ResearchResult): Promise<ResearchResult> {
+  const person = (first.research.person ?? "").trim();
+  const pack = await fetchTopicPack(input.title, { person });
+  if (!pack || !pack.text) {
+    throw new Error(
+      `Full video research: no web search worked and Wikipedia has no article for "${person || input.title}", so the facts could not be checked. It will try again later.`,
+    );
+  }
+  console.log(`[facts] No web search: using the free fact pack instead (Wikipedia "${pack.title}", ${pack.headlines.length} news headline(s)).`);
+  const notes = `${personPackNotes(pack)}
+
+<earlier_research_notes>
+${first.notes ?? first.research.summary}
+</earlier_research_notes>`;
+  const again = await withGeminiBackup("Research (fact pack)", () => planWithClaude(input, notes), () => planWithGemini(input, notes));
+  if (person) again.research.person = (again.research.person ?? "").trim() || pack.title;
+  const sources = [
+    { url: pack.wikiUrl, title: `${pack.title} - Wikipedia` },
+    ...pack.headlines.map((h) => ({ url: h.url, title: `${h.title} - ${h.publisher}` })),
+  ];
+  return { research: again.research, costs: [...first.costs, ...again.costs], sources, notes, pack };
 }
 
 /** A full video's research must stand on real web pages (see researchFull). */

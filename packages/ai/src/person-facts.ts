@@ -129,3 +129,69 @@ export function packHeadlines(pack: PersonPack | null | undefined, max = 4): { t
     .slice(0, max)
     .map((h) => ({ title: h.title, publisher: h.publisher, date: h.publishedAt.toISOString().slice(0, 10) }));
 }
+
+/* ------------------------------------------------------------------------------------------------
+ * TOPIC FACT PACK (FULL_RESEARCH, owner 2026-12-21): the same free pack for ANY full-video topic
+ * ("The Mystery of Nepal's Ten Thousand Sky Caves"), used when no AI could search the web.
+ * Wikipedia's own search finds the best article for the topic; Google News gives the newest headlines.
+ * ---------------------------------------------------------------------------------------------- */
+
+/** Words that only make a title catchy; Wikipedia's search works better without them. */
+const TITLE_FILLER = /\b(the|a|an|of|in|on|why|how|what|who|is|are|does|do|mystery|secret|secrets|story|truth|behind|really|amazing|incredible|surprising|facts?)\b/gi;
+
+/** "The Mystery of Nepal's Ten Thousand Sky Caves" -> "Nepal's Ten Thousand Sky Caves". */
+export function topicSearchWords(topic: string): string {
+  const words = topic.replace(/[|:?!"“”]/g, " ").replace(TITLE_FILLER, " ").replace(/\s+/g, " ").trim();
+  return words || topic.trim();
+}
+
+/** The best English Wikipedia article title for a topic, or null. */
+async function wikipediaSearch(query: string): Promise<string | null> {
+  const q = new URLSearchParams({ action: "query", format: "json", list: "search", srsearch: query, srlimit: "1", origin: "*" });
+  const res = await fetch(`https://en.wikipedia.org/w/api.php?${q}`, { headers: UA, signal: AbortSignal.timeout(20_000) });
+  if (!res.ok) throw new Error(`Wikipedia search said ${res.status}`);
+  const data = (await res.json()) as { query?: { search?: { title?: string }[] } };
+  return data.query?.search?.[0]?.title ?? null;
+}
+
+/** Newest Google News headlines for a topic (no name filter: the words are the search). */
+async function topicNews(query: string, max: number): Promise<NewsItem[]> {
+  const url = `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-NP&gl=NP&ceid=NP:en`;
+  const res = await fetch(url, { headers: { "user-agent": "Mozilla/5.0 (news reader)" }, signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`Google News said ${res.status}`);
+  return parseNewsRss(await res.text())
+    .sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime())
+    .slice(0, max);
+}
+
+/**
+ * The free fact pack for a topic (or for a person: then the person's own pack is used).
+ * Null when Wikipedia has no article for it. Never throws.
+ */
+export async function fetchTopicPack(topic: string, opts: { person?: string; maxChars?: number; maxNews?: number } = {}): Promise<PersonPack | null> {
+  if (opts.person?.trim()) return fetchPersonPack(opts.person, opts);
+  const words = topicSearchWords(topic);
+  if (!words) return null;
+  const title = await wikipediaSearch(words).catch((err: Error) => {
+    console.warn(`[facts] Wikipedia search for "${words}" failed (${err.message}).`);
+    return null;
+  });
+  // A full video needs real article text: headlines alone are not enough facts for 4-5 minutes.
+  const wiki = title
+    ? await wikipediaText(title, opts.maxChars ?? 9000).catch((err: Error) => {
+        console.warn(`[facts] Wikipedia text for "${title}" not read (${err.message}).`);
+        return null;
+      })
+    : null;
+  if (!wiki) return null;
+  const news = await topicNews(words, opts.maxNews ?? 6).catch((err: Error) => {
+    console.warn(`[facts] Google News for "${words}" not read (${err.message}).`);
+    return [] as NewsItem[];
+  });
+  return {
+    title: wiki.title,
+    wikiUrl: `https://en.wikipedia.org/wiki/${encodeURIComponent(wiki.title.replace(/ /g, "_"))}`,
+    text: wiki.text,
+    headlines: news,
+  };
+}

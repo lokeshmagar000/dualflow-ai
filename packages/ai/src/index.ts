@@ -14,4 +14,4 @@ export { scriptText, trustedNewsCards, trustedPeople, devanagariShare } from "./
 export { claudeCheckPictures, type PictureForCheck } from "./vision";
 export { fixNumbers, numberFixPrompt, NumberFixSchema, type LineToFix } from "./numberfix";
 export { factNumbers, fullCardsFor } from "./script";
-export { fetchPersonPack, personPackNotes, packHeadlines, newestAbout, cutText, type PersonPack } from "./person-facts";
+export { fetchPersonPack, fetchTopicPack, topicSearchWords, personPackNotes, packHeadlines, newestAbout, cutText, type PersonPack } from "./person-facts";

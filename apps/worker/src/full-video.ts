@@ -23,6 +23,7 @@ import { enqueue } from "@dualflow/queue";
 import { JOB_NAMES, LANGUAGES, POLITICS_CATEGORY, type Language } from "@dualflow/shared";
 import { AIQuotaError, isPermanentError, suggestTopic, topicNotes, type TopicSource } from "@dualflow/ai";
 import { applyDashboardAiChoice } from "./ai-choice";
+import { personFirstCheck } from "./person-first";
 import { retryTemporary } from "./retry";
 
 /** Read "url | publisher | headline | date" lines (only the url is required). Bad lines are skipped. */
@@ -77,6 +78,14 @@ async function remake(storyId: string) {
   await prisma.$disconnect();
 }
 
+/**
+ * May the weekly full video start? `alive` = full videos of the last 3 days that did not fail,
+ * `tries` = weekly full videos started in the last 3 days. One failed try gets one retry.
+ */
+export function weeklyMayStart(alive: number, tries: number): boolean {
+  return alive === 0 && tries < 2;
+}
+
 /** Extra instructions for the AI when it picks the weekly full video's topic. */
 export const WEEKLY_FULL_BRIEF =
   "This topic is for the WEEKLY FULL VIDEO: a 4-5 minute YouTube documentary in 4-6 chapters, " +
@@ -99,15 +108,21 @@ async function weeklyTopic(workspaceId: string): Promise<{ title: string; notes:
     return null;
   }
   // GitHub's timer and the dashboard's Friday backup can both fire: only one full video a week.
+  // A full video that FAILED this week (18 Dec: its research stopped) gets ONE more try with a new topic.
   const since = new Date(Date.now() - 3 * 24 * 60 * 60_000);
   const [recentFull, made] = await Promise.all([
-    prisma.story.count({ where: { workspaceId, format: "LONG", createdAt: { gte: since } } }),
+    prisma.story.count({ where: { workspaceId, format: "LONG", createdAt: { gte: since }, status: { not: "FAILED" } } }),
     prisma.auditLog.count({ where: { workspaceId, action: "full.weekly_made", createdAt: { gte: since } } }),
   ]);
-  if (recentFull > 0 || made > 0) {
-    console.log("This week's full video was already made (last 3 days). Nothing to add.");
+  if (!weeklyMayStart(recentFull, made)) {
+    console.log(
+      recentFull > 0
+        ? "This week's full video was already made or is being made (last 3 days). Nothing to add."
+        : "This week's full video failed twice already (see its reason on the Content page). Nothing to add.",
+    );
     return null;
   }
+  if (made > 0) console.log("This week's full video failed: trying once more with a new topic.");
   await applyDashboardAiChoice(); // Claude or Gemini, chosen on the dashboard
   const recent = await prisma.topic.findMany({
     where: { workspaceId, source: { not: "UPLOAD" } },
@@ -124,6 +139,7 @@ async function weeklyTopic(workspaceId: string): Promise<{ title: string; notes:
         recentTitles: recent.map((t) => t.title),
         niche: process.env.AUTO_TOPIC_NICHE || brand?.niche || undefined,
         extra: WEEKLY_FULL_BRIEF,
+        hasPersonPhotos: personFirstCheck(),
       }),
     { label: "Weekly full video topic", isPermanent: (err) => isPermanentError(err) || err instanceof AIQuotaError },
   );

@@ -144,6 +144,12 @@ jobs:
       PERSON_SHORTS: ${{ vars.PERSON_SHORTS }}
       # Person videos (full + shorts): PERSON_NO_PHOTO=go = make it even with no free photo of the person.
       PERSON_NO_PHOTO: ${{ vars.PERSON_NO_PHOTO }}
+      # PERSON_FIRST=off = the person photo check runs only after the research (docs/person-first.md).
+      PERSON_FIRST: ${{ vars.PERSON_FIRST }}
+      # FULL_RESEARCH=strict = a full video with no web search stops (as before 2026-12-21).
+      FULL_RESEARCH: ${{ vars.FULL_RESEARCH }}
+      # Seconds Gemini may take to answer with Google Search (default 150).
+      GEMINI_SEARCH_TIMEOUT_SECONDS: ${{ vars.GEMINI_SEARCH_TIMEOUT_SECONDS }}
       # THUMB_TEXT=big = the big thumbnail words and red number box from before 2026-12-11.
       THUMB_TEXT: ${{ vars.THUMB_TEXT }}
       CHANNEL_NAME: ${{ vars.CHANNEL_NAME || 'DualFlow' }}

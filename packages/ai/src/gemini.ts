@@ -63,7 +63,10 @@ function retryDelaySeconds(errorBody: string): number | null {
 }
 
 /** How long to wait for one Gemini answer (GEMINI_TIMEOUT_SECONDS, default 60). */
-function timeoutMs(): number {
+function timeoutMs(search = false): number {
+  // A Google Search answer (research notes for a 4-5 minute video) often takes 1-2 minutes on the
+  // free tier: on 2026-12-17 every search try stopped at 60 s, so the weekly full video had no web pages.
+  if (search) return (Number(process.env.GEMINI_SEARCH_TIMEOUT_SECONDS) || 150) * 1000; // empty or bad = 150
   return Number(process.env.GEMINI_TIMEOUT_SECONDS ?? 60) * 1000;
 }
 
@@ -111,7 +114,7 @@ export async function askGemini(opts: {
         method: "POST",
         headers: { "content-type": "application/json", "x-goog-api-key": key },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(timeoutMs()),
+        signal: AbortSignal.timeout(timeoutMs(search)),
       });
     } catch (err) {
       // No answer in time (Google Search sometimes hangs on the free tier): try the next option.
@@ -140,7 +143,11 @@ export async function askGemini(opts: {
 
     lastStatus = res.status;
     lastDetails = await res.text();
-    if (res.status === 503 || res.status === 429) continue; // busy or out of quota: try the next option
+    if (res.status === 503 || res.status === 429) {
+      // Busy or out of quota: try the next option. Say why, so a search that never works shows in the log.
+      if (search) console.warn(`Gemini: ${model} with search answered ${res.status} (${res.status === 429 ? "no free search left" : "busy"}), trying the next option.`);
+      continue;
+    }
     // Wrong key, wrong model name or a bad request: retrying will not fix it.
     if ([400, 401, 403, 404].includes(res.status)) throw new ConfigError(`Gemini error ${res.status}: ${lastDetails.slice(0, 500)}`);
     throw new Error(`Gemini error ${res.status}: ${lastDetails.slice(0, 300)}`); // 500s: retry later

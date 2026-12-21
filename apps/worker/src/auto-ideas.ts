@@ -44,6 +44,7 @@ import { calendarNote, growthSettings, nextSeriesEpisode } from "./growth-topic"
 import { geminiDailyLimit } from "./budget";
 import { createPoliticsTopic, isPoliticsTurn, politicsSettings } from "./politics-topic";
 import { applyDashboardAiChoice } from "./ai-choice";
+import { personFirstCheck } from "./person-first";
 
 /** Midnight of today in the given time zone, as a UTC Date. */
 export function startOfLocalDay(timeZone: string, now = new Date()): Date {
@@ -229,6 +230,7 @@ async function main() {
         niche: process.env.AUTO_TOPIC_NICHE || brand?.niche || undefined,
         series: pick ? { name: pick.series.nameEn, episode: pick.episode, brief: pick.series.brief } : undefined,
         extra: [calendarNote(), pick?.note].filter(Boolean).join("\n"),
+        hasPersonPhotos: personFirstCheck(),
       });
       topic = await prisma.topic.create({
         data: {
