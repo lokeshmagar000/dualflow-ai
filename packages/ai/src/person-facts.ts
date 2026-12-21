@@ -79,11 +79,41 @@ export function newestAbout(items: NewsItem[], person: string, max: number): New
     .slice(0, max);
 }
 
+/** Words that say nothing about WHO a person is (for the same-name check below). */
+const COMMON = new Set(["about", "after", "again", "their", "there", "which", "would", "could", "says", "said", "with", "from", "over", "into", "will", "what", "when", "year", "years", "time", "times", "news", "nepal", "nepali", "nepals", "this", "that", "have", "been", "were", "first", "more", "most", "than", "also", "born"]);
+function contextWords(text: string, person: string): Set<string> {
+  const name = new Set(person.toLowerCase().split(/\s+/));
+  return new Set(
+    text
+      .toLowerCase()
+      .replace(/['’]s\b/g, "")
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 4 && !COMMON.has(w) && !name.has(w))
+      .map((w) => w.replace(/s$/, "")),
+  );
+}
+
+/**
+ * SAME NAME, OTHER PERSON (night 21-22 Dec: "Kami Rita Sherpa inspires Canada to two-wicket win over UAE" is a
+ * cricketer, not the climber): a headline is kept only when it shares a word with what the story / Wikipedia say
+ * about the person ("everest", "summit", "climb", "sherpa guide"...). With no context, all are kept.
+ */
+export function aboutSamePerson(items: NewsItem[], person: string, context: string): NewsItem[] {
+  const known = contextWords(context, person);
+  if (known.size === 0) return items;
+  // The word right after the name is often a clan / family name ("Kami Rita SHERPA"): the other person shares it too.
+  const escape = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const nameAndNext = new RegExp(`${person.trim().split(/\s+/).map(escape).join("\\s+")}(\\s+[\\p{L}]+)?`, "giu");
+  return items.filter((i) => [...contextWords(i.title.replace(nameAndNext, " "), person)].some((w) => known.has(w)));
+}
+
 /**
  * The fact pack for one person, or null when neither Wikipedia nor Google News knows them.
  * Never throws: a site that does not answer is skipped (the old research is then used as it is).
+ * `context` = what the story says about the person (title, summary): used to drop news about someone
+ * else with the same name.
  */
-export async function fetchPersonPack(person: string, opts: { maxChars?: number; maxNews?: number } = {}): Promise<PersonPack | null> {
+export async function fetchPersonPack(person: string, opts: { maxChars?: number; maxNews?: number; context?: string } = {}): Promise<PersonPack | null> {
   const name = person.trim();
   if (!name) return null;
   const [wiki, news] = await Promise.all([
@@ -91,18 +121,23 @@ export async function fetchPersonPack(person: string, opts: { maxChars?: number;
       console.warn(`[person] Wikipedia text for "${name}" not found (${err.message}).`);
       return null;
     }),
-    personNews(name, opts.maxNews ?? 8).catch((err: Error) => {
+    personNews(name, 20).catch((err: Error) => {
       console.warn(`[person] Google News for "${name}" not read (${err.message}).`);
       return [] as NewsItem[];
     }),
   ]);
-  if (!wiki && news.length === 0) return null;
+  // Wikipedia's first lines say who they are ("a Nepali Sherpa mountaineer ... Everest").
+  const context = `${opts.context ?? ""} ${wiki?.text.slice(0, 800) ?? ""}`;
+  const same = aboutSamePerson(news, name, context);
+  if (same.length < news.length) console.log(`[person] Dropped ${news.length - same.length} headline(s) about someone else named "${name}".`);
+  const headlines = same.slice(0, opts.maxNews ?? 8);
+  if (!wiki && headlines.length === 0) return null;
   const title = wiki?.title ?? name;
   return {
     title,
     wikiUrl: `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}`,
     text: wiki?.text ?? "",
-    headlines: news,
+    headlines,
   };
 }
 
