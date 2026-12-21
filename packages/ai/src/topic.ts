@@ -35,6 +35,10 @@ export const TopicIdeaSchema = z.object({
     .string()
     .default("")
     .describe("The first sentence of the video in English, under 8 words: the most surprising fact or a bold true claim, e.g. 'Nepal's flag breaks a world rule.'"),
+  person: z
+    .string()
+    .default("")
+    .describe("ONLY when the video is about ONE real, named person: their name exactly as the title of their English Wikipedia article, e.g. 'Kami Rita'. Empty string for every other topic"),
 });
 export type TopicIdea = z.infer<typeof TopicIdeaSchema>;
 
@@ -139,13 +143,54 @@ export async function suggestTopic(input: {
   series?: TopicSeries;
   /** More context, e.g. big days coming up. */
   extra?: string;
+  /**
+   * PERSON FIRST (owner, 2026-12-21): checks that free real photos of the person exist (true = yes).
+   * A topic about a person with no photo is dropped and the AI picks again once, before any research
+   * or script request is spent on it.
+   */
+  hasPersonPhotos?: (person: string) => Promise<boolean>;
+}): Promise<{ idea: TopicIdea; costs: CostLine[] }> {
+  const picked = await suggestTopicOnce(input);
+  return input.hasPersonPhotos ? personFirst(input, picked, input.hasPersonPhotos) : picked;
+}
+
+/** PERSON FIRST: drop a topic about a person who has no free real photo, and pick again (once). */
+async function personFirst(
+  input: Parameters<typeof suggestTopicOnce>[0],
+  picked: { idea: TopicIdea; costs: CostLine[] },
+  hasPhotos: (person: string) => Promise<boolean>,
+): Promise<{ idea: TopicIdea; costs: CostLine[] }> {
+  const person = (picked.idea.person ?? "").trim();
+  if (!person || (await hasPhotos(person))) return picked;
+  console.warn(`[person-first] "${picked.idea.title}": no free real photo of ${person} was found, so this topic is dropped and another is picked.`);
+  const again = await suggestTopicOnce({
+    ...input,
+    recentTitles: [picked.idea.title, ...input.recentTitles],
+    extra: [input.extra, `Do NOT pick a topic about ${person}: no free real photo of them exists. Prefer a topic about an animal, a place or nature.`]
+      .filter(Boolean)
+      .join("\n"),
+  });
+  const costs = [...picked.costs, ...again.costs];
+  const second = (again.idea.person ?? "").trim();
+  if (second && !(await hasPhotos(second))) {
+    // Still a person with no photo: the research step's photo check stops it later with a clear reason.
+    console.warn(`[person-first] The second topic is about ${second}, who also has no free photo.`);
+  }
+  return { idea: again.idea, costs };
+}
+
+async function suggestTopicOnce(input: {
+  recentTitles: string[];
+  niche?: string;
+  series?: TopicSeries;
+  extra?: string;
 }): Promise<{ idea: TopicIdea; costs: CostLine[] }> {
   const niche = input.niche?.trim() || DEFAULT_NICHE;
 
   if (isMockAI()) {
     const used = new Set(input.recentTitles.map((t) => t.toLowerCase()));
     const title = PRACTICE_TOPICS.find((t) => !used.has(t.toLowerCase())) ?? `${PRACTICE_TOPICS[0]} (${Date.now()})`;
-    return { idea: { title, notes: "Practice topic (AI_PROVIDER=mock).", hook: "" }, costs: [] };
+    return { idea: { title, notes: "Practice topic (AI_PROVIDER=mock).", hook: "", person: "" }, costs: [] };
   }
 
   const text = prompt(niche, input.recentTitles, input.series, input.extra);
@@ -186,7 +231,11 @@ export function topicProblem(idea: Pick<TopicIdea, "title" | "hook" | "notes">):
 
 /** Topic notes saved for research: the angle plus the hook idea (the script's first line builds on it). */
 export function topicNotes(idea: TopicIdea): string {
-  return idea.hook?.trim() ? `${idea.notes}\nHook idea (first 2 seconds): ${idea.hook.trim()}` : idea.notes;
+  const lines = [idea.notes];
+  if (idea.hook?.trim()) lines.push(`Hook idea (first 2 seconds): ${idea.hook.trim()}`);
+  // PERSON FIRST: the research uses the same name the photos were found with.
+  if (idea.person?.trim()) lines.push(`The video is about: ${idea.person.trim()}.`);
+  return lines.join("\n");
 }
 
 async function topicWithClaude(text: string): Promise<{ idea: TopicIdea; costs: CostLine[] }> {

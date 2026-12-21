@@ -10,7 +10,7 @@
  * Phase 1C: render makes the real .mp4 and thumbnail (Remotion + free Pexels clips).
  */
 import { prisma, Prisma } from "@dualflow/db";
-import { findHashtags, researchTopic, writeScript, type Research, type TopicSource } from "@dualflow/ai";
+import { findHashtags, packHeadlines, researchTopic, writeScript, type Research, type TopicSource } from "@dualflow/ai";
 import { limitHashtags, retentionRulesOn, subjectCheckRule, subjectRulesOn, namedQueries, wantClipNext, clipShare, contentRules, hookIsStrong, namesSubject, subjectWords, GROWTH_CATEGORY, growthSeries, seriesFollowText, seriesLabel, seriesPlaylist, seriesTitle, previousEpisodeLine, postTextDigits, nepaliDigits } from "@dualflow/shared";
 import { BRAND_COLORS, brandFor, politicsSeries, POLITICS_CATEGORY, sourceLine, JOB_NAMES, videoStyle, type JobName, type Language, type PipelineJobData } from "@dualflow/shared";
 import { AIQuotaError, nextQuotaReset } from "@dualflow/ai";
@@ -63,7 +63,7 @@ import { fetchFlag, findCommonsPhoto, type CommonsPhoto, type NewsCardInput, typ
 import { fullVideoExtras, makeShorts, personPhotosFor, sharedPictures, type SavedClip } from "./full";
 import { licenceOf, recentPictureIds, withPhotoCredits } from "./recent-pictures";
 import { findNewsPhoto, newsPhotoCheck, isNepalTopic, findPersonPhotos, personNameMatches } from "@dualflow/video";
-import { capNamedRepeats, chapterPlanOn, fullCardsOn, headlinesFromSources, personCheckNote, personGate, personRulesOn, personShareAlikeOn, withoutPerson, type PersonCheck } from "@dualflow/shared";
+import { capNamedRepeats, chapterPlanOn, fullCardsOn, headlinesFromSources, personCheckNote, personGate, personRulesFor, personRulesOn, personShareAlikeOn, withoutPerson, type PersonCheck } from "@dualflow/shared";
 import { StopError } from "../errors";
 import { pictureSpots, type MyPicture } from "./mypictures";
 
@@ -90,7 +90,7 @@ const research: Step = async ({ storyId, run = 1 }) => {
   await assertGeminiQuota(story.workspaceId, 2); // research = 2 requests
 
   const series = story.topic.category === POLITICS_CATEGORY ? politicsSeries(story.topic.series) : undefined;
-  const { research, costs, sources } = await researchTopic({
+  const { research, costs, sources, pack } = await researchTopic({
     title: story.topic.title,
     notes: story.topic.notes,
     format: story.format,
@@ -98,6 +98,8 @@ const research: Step = async ({ storyId, run = 1 }) => {
     politics: story.topic.category === POLITICS_CATEGORY
       ? { seriesName: series?.nameEn ?? "Nepal Politics", sources: (story.topic.sources as TopicSource[] | null) ?? [] }
       : null,
+    // PERSON SHORTS: one more free request (the plan with the person's fact pack), only if today still has one.
+    allowExtraRequest: () => assertGeminiQuota(story.workspaceId, 1).then(() => true, () => false),
   });
   await recordCosts(story.workspaceId, story.id, costs);
 
@@ -142,6 +144,8 @@ const research: Step = async ({ storyId, run = 1 }) => {
           person: research.person ?? "",
           personCheck,
           hookMoments: research.hookMoments ?? [],
+          // PERSON SHORTS: the real headlines about the person (Google News), for the headline card.
+          personHeadlines: packHeadlines(pack),
           // The web pages the research used (shown as "Source:" in politics videos).
           sources: sources.slice(0, 12),
         } as unknown as Prisma.InputJsonValue,
@@ -162,7 +166,8 @@ async function checkPersonPhotos(
   personRaw: string | undefined,
 ): Promise<PersonCheck | null> {
   const person = (personRaw ?? "").trim();
-  if (story.format !== "LONG" || !person || !personRulesOn() || story.topic.category === POLITICS_CATEGORY) return null;
+  // Full videos: PERSON_RULES. Shorts: PERSON_SHORTS (owner, 2026-12-16: the Kami Rita short had no photo of him).
+  if (!person || !personRulesFor(story.format) || story.topic.category === POLITICS_CATEGORY) return null;
   const folder = await makeJobFolder();
   try {
     const photos = await findPersonPhotos(person, folder.dir, { max: 4, shareAlike: personShareAlikeOn() });
@@ -174,6 +179,15 @@ async function checkPersonPhotos(
   } finally {
     await rm(folder.dir, { recursive: true, force: true }).catch(() => undefined);
   }
+}
+
+/**
+ * PERSON SHORTS (PERSON_SHORTS=off = false): a short about one real person, which gets the full video's
+ * person treatment: real photos, the number fix and 1-3 documentary cards.
+ */
+function isPersonShort(story: { format: string; research: Prisma.JsonValue | null; topic: { category: string | null } }): boolean {
+  if (story.format !== "SHORT" || story.topic.category === POLITICS_CATEGORY || !personRulesFor("SHORT")) return false;
+  return Boolean(((story.research as { person?: string } | null)?.person ?? "").trim());
 }
 
 const script: Step = async (data) => {
@@ -191,6 +205,7 @@ const script: Step = async (data) => {
   const visualPlan = story.visualPlan as unknown as Research["visualPlan"] | null;
   if (!saved || !visualPlan) throw new Error("Research is missing for this story.");
 
+  const personShort = isPersonShort(story);
   const { script, costs } = await writeScript({
     language: variant.language as Language,
     title: story.topic.title,
@@ -210,9 +225,12 @@ const script: Step = async (data) => {
       visualPlan,
     },
     politics: story.topic.category === POLITICS_CATEGORY,
-    // Real headlines: politics = the news the topic came from; a full video = the news pages its web search found.
-    headlines:
-      story.topic.category === POLITICS_CATEGORY || story.format !== "LONG"
+    personShort,
+    // Real headlines: politics = the news the topic came from; a full video = the news pages its web search found;
+    // a person short = the newest Google News headlines about the person.
+    headlines: personShort
+      ? ((saved as { personHeadlines?: { title: string; publisher: string }[] }).personHeadlines ?? []).map((h) => ({ title: h.title, publisher: h.publisher }))
+      : story.topic.category === POLITICS_CATEGORY || story.format !== "LONG"
         ? ((story.topic.sources as TopicSource[] | null) ?? []).map((h) => ({ title: h.title, publisher: h.publisher }))
         : headlinesFromSources((saved as { sources?: { url: string; title: string }[] }).sources ?? []),
   });
@@ -220,7 +238,8 @@ const script: Step = async (data) => {
 
   // FULL VIDEO V2 step 4 (CHAPTER_PLAN=off = only reported by the QC): a number the facts do not have is
   // rewritten now, before the voice is paid for. The Kami Rita video had 10 such numbers in Nepali.
-  if (story.format === "LONG" && chapterPlanOn()) {
+  // PERSON SHORTS: a person short gets the same fix (a wrong count is the worst mistake in a record story).
+  if ((story.format === "LONG" && chapterPlanOn()) || personShort) {
     const fixCosts = await fixScriptNumbers(script, variant.language as Language, saved.facts.map((f) => f.claim));
     if (fixCosts.length) await recordCosts(story.workspaceId, story.id, fixCosts);
   }
@@ -496,7 +515,9 @@ const render: Step = async (data) => {
     // FULL VIDEO V2 (PERSON_RULES=off = before): the person this full video is about. Their REAL photos
     // (Wikipedia + Commons, found once per story) show on the lines that name them, and their name is
     // never sent to the stock sites (stock sites have no real people: 32 wrong clips for "Kami Rita").
-    const person = long && personRulesOn() && story.topic.category !== POLITICS_CATEGORY ? ((story.research as { person?: string } | null)?.person ?? "").trim() : "";
+    // PERSON SHORTS (owner, 2026-12-16; PERSON_SHORTS=off = before): a short about one person does the same.
+    const personShort = !long && isPersonShort(story);
+    const person = (long && personRulesOn()) || personShort ? (story.topic.category !== POLITICS_CATEGORY ? ((story.research as { person?: string } | null)?.person ?? "").trim() : "") : "";
     const personPhotos = person ? await personPhotosFor(story.id, person, job.dir) : [];
     let personTurn = 0;
     const personShot = (): FoundMedia | null => {
@@ -579,6 +600,16 @@ const render: Step = async (data) => {
     for (const [i, shot] of shots.entries()) {
       const p = plan[shot.order - 1];
       const seconds = (shot.endMs - shot.startMs) / 1000;
+      // PERSON SHORTS: frame 1 (under the hook) = the person's REAL photo (your own picture for this line still wins).
+      if (i === 0 && personShort && mySpots.get(shot.order) === undefined) {
+        const face = personShot();
+        if (face) {
+          console.log(`[render] ${language} frame 1: real photo of ${person}`);
+          heroUsed = true;
+          media.push(face);
+          continue;
+        }
+      }
       // V3: frame 1 = the hero shot (your own picture for this line still wins).
       if (i === 0 && hero && mySpots.get(shot.order) === undefined) {
         const queries = [...new Set([hero.query, p?.visualQuery].map((q) => q?.trim() ?? "").filter(Boolean))];
@@ -749,7 +780,7 @@ const render: Step = async (data) => {
         brand,
         brandTag: brandInfo.tag,
         ...politicsOnScreen(story, language),
-        news: await prepareNews(story, language, variant.style as Partial<V2Text> | null, job.dir, job.url, long),
+        news: await prepareNews(story, language, variant.style as Partial<V2Text> | null, job.dir, job.url, long, !long && isPersonShort(story)),
         ...(long ? fullVideoExtras(story.research, variant.style as Partial<V2Text> | null, variant.scenes, language, durationMs) : {}),
         cinema: cine ? { grade: gradeFor((story.research as { grade?: string } | null)?.grade, `${baseFocus} ${story.topic.title}`) } : null,
         // FIX LIST (2026-12-10): zoom + text pop at 4 s on V3 shorts (RETENTION_RULES=off = no beat).
@@ -856,7 +887,14 @@ const render: Step = async (data) => {
     ];
     // First a photo in the right shape; only if none is found, try the other shape.
     let thumbPhoto: FoundMedia | null = null;
-    for (const q of thumbQueries) {
+    // PERSON SHORTS (owner OK'd 2026-12-16: "his real photo with 32"): the thumbnail is a real photo of the
+    // person, the last one found (frame 1 uses the first, so with 2+ photos the thumbnail shows another one).
+    const thumbFace = personShort ? personPhotos[personPhotos.length - 1] : undefined;
+    if (thumbFace) {
+      thumbPhoto = { file: thumbFace.file, kind: "image", sourceUrl: thumbFace.pageUrl, provider: "commons", id: 0, credit: thumbFace.credit };
+      console.log(`[render] ${language} thumbnail: real photo of ${person}`);
+    }
+    for (const q of thumbFace ? [] : thumbQueries) {
       thumbPhoto =
         (await findPhoto(q, tall, job.dir, "thumb-photo", photoIds, thumbCheck)) ??
         (await findPhoto(q, !tall, job.dir, "thumb-photo-other", photoIds, thumbCheck));
@@ -1104,9 +1142,11 @@ async function prepareNews(
   dir: string,
   url: (name: string) => string,
   long = false,
+  personShort = false,
 ) {
   if (story.topic.category !== POLITICS_CATEGORY) {
-    if (!long || !fullCardsOn()) return null;
+    // Full videos (FULL_CARDS) and person shorts (PERSON_SHORTS) get the plain documentary cards.
+    if (!(long && fullCardsOn()) && !personShort) return null;
     const cards: NewsCardInput[] = (text?.newsCards ?? [])
       // Flags and people photos are politics graphics (the person's photos come from the person pack).
       .filter((c) => c.kind !== "photo" && c.kind !== "flags")

@@ -178,11 +178,14 @@ async function nightTick(now: Date): Promise<TickResult> {
 async function weeklyFullTick(workspaceId: string, now: Date): Promise<TickResult> {
   if ((process.env.WEEKLY_FULL_VIDEO ?? "on").toLowerCase() === "off") return { started: false, reason: "weekly full video is off" };
   const since = new Date(now.getTime() - 3 * 24 * 60 * 60_000);
-  const [madeFull, startedFull] = await Promise.all([
-    prisma.story.count({ where: { workspaceId, format: "LONG", createdAt: { gte: since } } }),
-    prisma.auditLog.count({ where: { workspaceId, action: { in: [WEEKLY_FULL_ACTION, "full.weekly_made"] }, createdAt: { gte: since } } }),
+  // A full video that FAILED (18 Dec 2026: research stopped) does not count, so this backup can try again.
+  // The backup itself starts at most once a week, and the worker allows at most 2 tries a week.
+  const [madeFull, startedFull, tries] = await Promise.all([
+    prisma.story.count({ where: { workspaceId, format: "LONG", createdAt: { gte: since }, status: { not: "FAILED" } } }),
+    prisma.auditLog.count({ where: { workspaceId, action: WEEKLY_FULL_ACTION, createdAt: { gte: since } } }),
+    prisma.auditLog.count({ where: { workspaceId, action: "full.weekly_made", createdAt: { gte: since } } }),
   ]);
-  if (madeFull > 0 || startedFull > 0) return { started: false, reason: "this week's full video is already made or started" };
+  if (madeFull > 0 || startedFull > 0 || tries >= 2) return { started: false, reason: "this week's full video is already made or started" };
   const runs = await latestPipelineRuns();
   if (runs.some((r) => r.status !== "completed")) return { started: false, reason: "a Pipeline run is already waiting or running" };
   const result = await triggerPipelineRun(undefined, { full_video: "auto" });

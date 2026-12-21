@@ -191,3 +191,41 @@ export function capNamedRepeats<T extends { named?: string }>(plan: T[], max = 2
     return n > max ? { ...scene, named: "" } : scene;
   });
 }
+
+/* ------------------------------------------------------------------------------------------------
+ * PERSON SHORTS (owner, 2026-12-16: "make the Kami Rita short like the full video").
+ *   PERSON_SHORTS=off -> a short about one person works as before (no photo gate, no fact pack,
+ *                        no number fix, no documentary cards)
+ * Until now every person rule above only worked for FULL videos, so the 15-16 Dec Kami Rita short
+ * had no photo of him and facts that no web page had checked.
+ * ---------------------------------------------------------------------------------------------- */
+export function personShortsOn(env: Env = envOf()): boolean {
+  return !off(env.PERSON_SHORTS);
+}
+
+/** The person rules that apply to one story: full videos use PERSON_RULES, shorts PERSON_SHORTS. */
+export function personRulesFor(format: string, env: Env = envOf()): boolean {
+  return format === "LONG" ? personRulesOn(env) : personShortsOn(env);
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * PERSON FIRST (owner, 2026-12-21: "search the person's real photo BEFORE the script; none = no video").
+ *   PERSON_FIRST=off -> as before: the photo check runs only after the research step.
+ * When the AI picks a topic about one person, their free real photos are looked up right away
+ * (Wikipedia + Wikimedia Commons, no AI request). None found = that topic is dropped and the AI
+ * picks another one, so no research or script request is spent on a video that would stop later.
+ * ---------------------------------------------------------------------------------------------- */
+export function personFirstOn(env: Env = envOf()): boolean {
+  return !off(env.PERSON_FIRST);
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * FULL RESEARCH (owner, 2026-12-21: no full video on Friday 18 Dec).
+ *   FULL_RESEARCH=strict -> as before: a full video with no web search behind it stops.
+ * Default ("pack"): when no AI could search the web (Claude key invalid, Gemini's Google Search too slow),
+ * the research is checked against a FREE fact pack instead (Wikipedia article + newest Google News
+ * headlines), so the weekly video is still made with facts from real pages.
+ * ---------------------------------------------------------------------------------------------- */
+export function fullResearchStrict(env: Env = envOf()): boolean {
+  return (env.FULL_RESEARCH ?? "").trim().toLowerCase() === "strict";
+}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseLanguages, parseSources } from "./full-video";
+import { parseLanguages, parseSources, weeklyMayStart } from "./full-video";
 import { chaptersFor, fullVideoExtras, hookFromTitle } from "./steps/full";
 
 test("full video: news sources from the form box (url | paper | headline | date), bad lines skipped", () => {
@@ -30,4 +30,11 @@ test("full video: chapter titles in the video's language; a Nepali video never s
 test("full video: a short's hook from its chapter title", () => {
   assert.deepEqual(hookFromTitle("What was signed"), ["What was signed"]);
   assert.deepEqual(hookFromTitle("Why it matters for Nepal"), ["Why it matters", "for Nepal"]);
+});
+
+test("weekly full video: one failed try gets one retry, a made or running one blocks", () => {
+  assert.equal(weeklyMayStart(0, 0), true); // nothing this week
+  assert.equal(weeklyMayStart(0, 1), true); // the first try failed: try once more
+  assert.equal(weeklyMayStart(0, 2), false); // failed twice: stop for this week
+  assert.equal(weeklyMayStart(1, 1), false); // made (or being made)
 });

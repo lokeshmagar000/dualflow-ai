@@ -11,7 +11,8 @@ import { claudeCost, type CostLine } from "./cost";
 import { isMockAI, mockResearch } from "./mock";
 import { claudeKeySet, geminiKeySet, withGeminiBackup } from "./provider";
 import { askGemini, askGeminiJson } from "./gemini";
-import { chapterPlanOn, contentRules, hookShortsOn, NEUTRAL_RULES, personRulesOn, pivotAndEndingRules, retentionRulesOn, subjectRulesOn, videoStyle } from "@dualflow/shared";
+import { chapterPlanOn, contentRules, fullResearchStrict, hookShortsOn, NEUTRAL_RULES, personRulesOn, personShortsOn, pivotAndEndingRules, retentionRulesOn, subjectRulesOn, videoStyle } from "@dualflow/shared";
+import { fetchPersonPack, fetchTopicPack, personPackNotes, type PersonPack } from "./person-facts";
 import type { TopicSource } from "./politics";
 
 export const ResearchSchema = z.object({
@@ -378,6 +379,23 @@ A VIDEO ABOUT ONE REAL PERSON (viewers connect with a FACE; the owner rejects pe
 - Each chapter shows a different side of the story: who they are and where they come from, the record, how hard the work is,
   family and legacy.`;
 
+/**
+ * PERSON SHORTS (owner, 2026-12-16; PERSON_SHORTS=off removes it): a SHORT about one real person follows the
+ * full-video person rules too: name them exactly (so their real photos are found), show their real photo on the
+ * hook and the "who" line, and never put their name in a stock search.
+ */
+const PERSON_SHORT_RULES = `
+A SHORT ABOUT ONE REAL PERSON (a hero / legend story; viewers connect with a FACE):
+- Set "person" to their name EXACTLY as the title of their English Wikipedia article (e.g. "Kami Rita"). Empty when the
+  short is about a place, an animal, a people or a thing (a short about "Sherpas" in general that tells ONE person's record
+  IS about that person: set it).
+- Set "newsPhoto" to that name ONLY (no other words) on scene 1 (the hook) and on the scene that says who they are.
+  Their real photo shows there, and it is the thumbnail picture.
+- NEVER put the person's name in visualQuery, altQuery, backupQuery, mustShow, broll or heroShot: stock sites have no real
+  people. The other scenes show their WORK and WORLD (their village, the route, ridges, rope teams, camps).
+- Use the person's LATEST record as of today, with its date (the newest dated headline). Never an old count.
+- The facts list keeps every number the short will say, each with its sourceUrl.`;
+
 /** FULL VIDEO V2 (HOOK_SHORTS=off removes it): the moments that become shorts, each starting with its hook. */
 const HOOK_MOMENT_RULES = `
 HOOK MOMENTS ("hookMoments", 3-5 of them; each becomes a vertical short cut from this video):
@@ -417,6 +435,11 @@ type ResearchInput = {
   format: "SHORT" | "LONG";
   /** Nepal Politics videos: the series and the real news the topic came from. */
   politics?: { seriesName: string; sources: TopicSource[] } | null;
+  /**
+   * PERSON SHORTS: asked before the one extra planning request (with the free fact pack) is made.
+   * The worker answers false when today's free Gemini requests are nearly used up. Not set = allowed.
+   */
+  allowExtraRequest?: () => Promise<boolean>;
 };
 
 /** The research system prompt; politics videos add the neutral rules. */
@@ -479,10 +502,12 @@ function planPrompt(input: ResearchInput, notes: string) {
   const subjectRules = subjectRulesOn() ? SUBJECT_PICTURE_RULES : "";
   // FULL VIDEO V2: person photos + hook moments (not for news full videos: their pictures follow the news rules).
   const v2Long = long && !input.politics ? `${personRulesOn() ? PERSON_PLAN_RULES : ""}${hookShortsOn() ? HOOK_MOMENT_RULES : ""}${chapterPlanOn() ? CHAPTER_VISUAL_RULES : ""}` : "";
+  // PERSON SHORTS: the same person rules for a short (PERSON_SHORTS=off = before).
+  const personShort = !long && !input.politics && personShortsOn() ? PERSON_SHORT_RULES : "";
   return `Topic: "${input.title}". Video format: ${input.format === "SHORT" ? (videoStyle() === "v2" ? (retentionShort(input) ? "vertical short, 25-30 seconds" : "vertical short, 30-45 seconds") : "vertical short, about 60 seconds") : "FULL VIDEO, 4-5 minutes, wide 16:9 for YouTube"}.
 Using ONLY these research notes, produce the facts list${long ? " (12-20 facts for a full video)" : ""}, the visual plan${long ? " and the chapters" : ""}.
 
-${shape}${subjectRules}${v2Long}${input.politics ? `${news}\n${NEUTRAL_RULES}\n- Every fact MUST have its sourceUrl. Drop any fact without one.\n- Pictures: no photos of politicians (stock sites do not have them); show places, buildings, flags, maps, documents, ballot boxes, people voting.\n` : ""}
+${shape}${subjectRules}${v2Long}${personShort}${input.politics ? `${news}\n${NEUTRAL_RULES}\n- Every fact MUST have its sourceUrl. Drop any fact without one.\n- Pictures: no photos of politicians (stock sites do not have them); show places, buildings, flags, maps, documents, ballot boxes, people voting.\n` : ""}
 <research_notes>
 ${notes}
 </research_notes>`;
@@ -499,12 +524,22 @@ async function researchWithGemini(input: ResearchInput): Promise<ResearchResult>
   const sourceList = notes.sources.map((s) => `- ${s.title}: ${s.url}`).join("\n");
   const allNotes = sourceList ? `${notes.text}\n\nSources found by search:\n${sourceList}` : notes.text;
 
-  const plan = await askGeminiJson(ResearchSchema, { system: systemFor(input), prompt: planPrompt(input, allNotes) });
-  return { research: plan.value, costs: [notes.cost, plan.cost], sources: notes.sources };
+  const plan = await planWithGemini(input, allNotes);
+  return { research: plan.research, costs: [notes.cost, ...plan.costs], sources: notes.sources, notes: allNotes };
 }
 
-/** `sources` = the web pages the search really used (saved for the on-screen "Source:" line). */
-type ResearchResult = { research: Research; costs: CostLine[]; sources: { url: string; title: string }[] };
+/** Gemini call 2 alone: research notes -> facts + visual plan. */
+async function planWithGemini(input: ResearchInput, notes: string): Promise<{ research: Research; costs: CostLine[] }> {
+  const plan = await askGeminiJson(ResearchSchema, { system: systemFor(input), prompt: planPrompt(input, notes) });
+  return { research: plan.value, costs: [plan.cost] };
+}
+
+/**
+ * `sources` = the web pages the search really used (saved for the on-screen "Source:" line).
+ * `notes` = the research notes the plan was made from (PERSON SHORTS plans again with the fact pack on top).
+ * `pack` = the person's free fact pack, when one was used.
+ */
+type ResearchResult = { research: Research; costs: CostLine[]; sources: { url: string; title: string }[]; notes?: string; pack?: PersonPack | null };
 
 export async function researchTopic(input: ResearchInput): Promise<ResearchResult> {
   const result = await researchAny(input);
@@ -521,7 +556,48 @@ async function researchAny(input: ResearchInput): Promise<ResearchResult> {
   // Practice mode: no API call, no cost.
   if (isMockAI()) return { research: mockResearch(input), costs: [], sources: [] };
   if (input.format === "LONG" && personRulesOn()) return researchFull(input);
-  return withGeminiBackup("Research", () => researchWithClaude(input), () => researchWithGemini(input));
+  const result = await withGeminiBackup("Research", () => researchWithClaude(input), () => researchWithGemini(input));
+  return input.format === "SHORT" && !input.politics && personShortsOn() ? withPersonPack(input, result) : result;
+}
+
+/**
+ * PERSON SHORTS (PERSON_SHORTS=off = not used): the short is about one real person, so its facts are checked
+ * against FREE real pages (Wikipedia + the newest Google News headlines) and the plan is made again with them.
+ * Costs one more AI request, only for person shorts. If the pack cannot be read, or no request is left today,
+ * the first plan is kept (the photo gate and the number fix still run later).
+ */
+async function withPersonPack(input: ResearchInput, first: ResearchResult): Promise<ResearchResult> {
+  const person = (first.research.person ?? "").trim();
+  if (!person) return first;
+  const pack = await fetchPersonPack(person);
+  if (!pack) {
+    console.warn(`[person] No Wikipedia page or news found for "${person}": the first plan is kept.`);
+    return first;
+  }
+  console.log(`[person] Fact pack for "${pack.title}": Wikipedia ${pack.text ? "yes" : "no"}, ${pack.headlines.length} headline(s), newest: ${pack.headlines[0]?.title ?? "-"}`);
+  if (input.allowExtraRequest && !(await input.allowExtraRequest())) {
+    console.warn("[person] No free AI request left today for the fact-pack plan: the first plan is kept.");
+    return { ...first, pack };
+  }
+  const notes = `${personPackNotes(pack)}
+
+<earlier_research_notes>
+${first.notes ?? first.research.summary}
+</earlier_research_notes>`;
+  try {
+    const again = await withGeminiBackup("Research (person facts)", () => planWithClaude(input, notes), () => planWithGemini(input, notes));
+    // The person's name must stay the one the photos are searched with.
+    again.research.person = (again.research.person ?? "").trim() || pack.title;
+    const sources = [
+      { url: pack.wikiUrl, title: `${pack.title} - Wikipedia` },
+      ...pack.headlines.map((h) => ({ url: h.url, title: `${h.title} - ${h.publisher}` })),
+      ...first.sources,
+    ];
+    return { research: again.research, costs: [...first.costs, ...again.costs], sources, notes, pack };
+  } catch (err) {
+    console.warn(`[person] Fact-pack plan failed (${(err as Error).message.slice(0, 200)}): the first plan is kept.`);
+    return { ...first, pack };
+  }
 }
 
 /**
@@ -539,8 +615,40 @@ async function researchFull(input: ResearchInput): Promise<ResearchResult> {
         return researchWithGemini(input);
       })
     : await researchWithGemini(input);
-  checkWebSearch(result.sources.length);
-  return result;
+  if (result.sources.length > 0 || fullResearchStrict()) {
+    checkWebSearch(result.sources.length);
+    return result;
+  }
+  return withTopicPack(input, result);
+}
+
+/**
+ * FULL RESEARCH (FULL_RESEARCH=strict = stop instead): no AI could search the web (on 2026-12-17 the Claude
+ * key was invalid and Gemini's Google Search took longer than 60 s, so the weekly video stopped).
+ * The plan is made again with a FREE fact pack on top: the topic's (or person's) Wikipedia article
+ * + the newest Google News headlines. Its pages become the video's sources. No article = stop as before.
+ */
+async function withTopicPack(input: ResearchInput, first: ResearchResult): Promise<ResearchResult> {
+  const person = (first.research.person ?? "").trim();
+  const pack = await fetchTopicPack(input.title, { person });
+  if (!pack || !pack.text) {
+    throw new Error(
+      `Full video research: no web search worked and Wikipedia has no article for "${person || input.title}", so the facts could not be checked. It will try again later.`,
+    );
+  }
+  console.log(`[facts] No web search: using the free fact pack instead (Wikipedia "${pack.title}", ${pack.headlines.length} news headline(s)).`);
+  const notes = `${personPackNotes(pack)}
+
+<earlier_research_notes>
+${first.notes ?? first.research.summary}
+</earlier_research_notes>`;
+  const again = await withGeminiBackup("Research (fact pack)", () => planWithClaude(input, notes), () => planWithGemini(input, notes));
+  if (person) again.research.person = (again.research.person ?? "").trim() || pack.title;
+  const sources = [
+    { url: pack.wikiUrl, title: `${pack.title} - Wikipedia` },
+    ...pack.headlines.map((h) => ({ url: h.url, title: `${h.title} - ${h.publisher}` })),
+  ];
+  return { research: again.research, costs: [...first.costs, ...again.costs], sources, notes, pack };
 }
 
 /** A full video's research must stand on real web pages (see researchFull). */
@@ -610,6 +718,14 @@ async function researchWithClaude(input: ResearchInput): Promise<ResearchResult>
   if (!notes) throw new Error("Research found nothing. Try a clearer topic.");
 
   // Call 2: turn the notes into structured facts and a shared visual plan.
+  const plan = await planWithClaude(input, notes);
+  return { research: plan.research, costs: [...costs, ...plan.costs], sources: sources.slice(0, 12), notes };
+}
+
+/** Claude call 2 alone: research notes -> facts + visual plan. */
+async function planWithClaude(input: ResearchInput, notes: string): Promise<{ research: Research; costs: CostLine[] }> {
+  const ai = claude();
+  const model = currentModel();
   // A full video's plan (45-60 scenes) needs more room. Above ~21,000 tokens the SDK wants either
   // streaming or a timeout of our own, so we give one (the answer comes in one piece, as before).
   const long = input.format === "LONG";
@@ -630,8 +746,6 @@ async function researchWithClaude(input: ResearchInput): Promise<ResearchResult>
     long ? { timeout: 30 * 60_000 } : undefined,
   );
   if (planned.stop_reason === "refusal") throw new Error("Planning request was declined by the model.");
-  costs.push(claudeCost(model, planned.usage));
   if (!planned.parsed_output) throw new Error("Could not read the research plan from the model.");
-
-  return { research: planned.parsed_output, costs, sources: sources.slice(0, 12) };
+  return { research: planned.parsed_output, costs: [claudeCost(model, planned.usage)] };
 }
