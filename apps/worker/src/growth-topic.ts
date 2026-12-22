@@ -6,6 +6,7 @@
  * Nothing saved = series ON with every series ticked.
  */
 import { prisma } from "@dualflow/db";
+import { RECENT_TOPICS, topicFocusOn, worldTopicThisWeek } from "@dualflow/ai";
 import {
   contentRules,
   DEFAULT_GROWTH_SERIES,
@@ -48,6 +49,21 @@ export function calendarNote(now = new Date()): string {
   return lines.join("\n");
 }
 
+/** The series that asks for world facts. */
+export const WORLD_SERIES = "duniya-rahasya";
+
+/** TOPIC FOCUS: no World Mystery episode when a world topic was already made this week (unless it is the only series). */
+async function withoutWorldSeries(workspaceId: string, series: string[], now: Date): Promise<string[]> {
+  if (!topicFocusOn() || !series.includes(WORLD_SERIES) || series.length === 1) return series;
+  const recent = await prisma.topic.findMany({
+    where: { workspaceId, source: { not: "UPLOAD" } },
+    orderBy: { createdAt: "desc" },
+    take: RECENT_TOPICS,
+    select: { title: true, createdAt: true },
+  });
+  return worldTopicThisWeek(recent, now) ? series.filter((id) => id !== WORLD_SERIES) : series;
+}
+
 /**
  * The series (and its episode number) for the next AI-picked topic, or null when series are off.
  * Episode = how many topics of that series exist + 1.
@@ -80,7 +96,7 @@ export async function nextSeriesEpisode(workspaceId: string, settings: GrowthSet
     const calendar = settings.series.map((s) => growthSeries(s)).find((s) => s?.calendar);
     const lastCalendar = calendar ? lastUsed[calendar.id] : undefined;
     id = nextSeriesByShare({
-      enabled: settings.series,
+      enabled: await withoutWorldSeries(workspaceId, settings.series, now),
       recent: recent.map((r) => r.series!).filter(Boolean),
       calendarId: calendar?.id ?? null,
       calendarDue: soon.length > 0 && (!lastCalendar || now.getTime() - lastCalendar.getTime() > 4 * 86_400_000),

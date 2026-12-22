@@ -40,7 +40,7 @@ import { prisma, recordStoryMade, shortStoriesMadeSince } from "@dualflow/db";
 import { enqueue, isResting } from "@dualflow/queue";
 import { GEMINI_REQUESTS_PER_STORY, GROWTH_CATEGORY, JOB_NAMES, LANGUAGES } from "@dualflow/shared";
 import { aiProvider, currentQuotaDayStart, nextQuotaReset, RECENT_TOPICS, suggestTopic, topicNotes } from "@dualflow/ai";
-import { calendarNote, growthSettings, nextSeriesEpisode } from "./growth-topic";
+import { calendarNote, growthSettings, nextSeriesEpisode, WORLD_SERIES } from "./growth-topic";
 import { geminiDailyLimit } from "./budget";
 import { createPoliticsTopic, isPoliticsTurn, politicsSettings } from "./politics-topic";
 import { applyDashboardAiChoice } from "./ai-choice";
@@ -230,6 +230,8 @@ async function main() {
         recent,
         niche: process.env.AUTO_TOPIC_NICHE || brand?.niche || undefined,
         series: pick ? { name: pick.series.nameEn, episode: pick.episode, brief: pick.series.brief } : undefined,
+        // World Mystery and Festival Facts may be about the world; every other video follows the weekly limit.
+        worldAllowed: pick?.series.id === WORLD_SERIES || Boolean(pick?.series.calendar),
         extra: [calendarNote(), pick?.note].filter(Boolean).join("\n"),
         hasPersonPhotos: personFirstCheck(),
       });

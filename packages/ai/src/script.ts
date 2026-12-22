@@ -29,6 +29,10 @@ import {
   subjectWords,
   subjectRulesOn,
   thumbnailMatchesTitle,
+  pickTitle,
+  titleProblems,
+  titleRulesOn,
+  TITLE_PROMPT,
   videoStyle,
   type Language,
 } from "@dualflow/shared";
@@ -41,7 +45,8 @@ import { withGeminiBackup } from "./provider";
 import { askGeminiJson } from "./gemini";
 
 export const ScriptSchema = z.object({
-  title: z.string().describe("Video title in the target language, max 90 characters"),
+  title: z.string().describe("Video title in the target language, max 90 characters (shorter when the rules say so)"),
+  titleOptions: z.array(z.string()).optional().describe("Only when the rules ask for it: 3 more titles, target language, in the way the rules say"),
   description: z.string().describe("Video description in the target language, 2-4 short paragraphs"),
   hashtags: z
     .array(z.string())
@@ -163,6 +168,11 @@ export const ScriptSchema = z.object({
     .describe("FULL VIDEOS with hook moments only (otherwise empty): one on-screen hook per hook moment, same order, target language, under 8 words, the number or comparison first"),
 });
 export type Script = z.infer<typeof ScriptSchema>;
+
+/** TITLE_RULES=v1 = the block as it is; otherwise its two title lines are replaced by the new title rules. */
+function withTitleRules(block: string): string {
+  return titleRulesOn() ? block.replace(/^- title:.*\n {2}No clickbait.*$/m, TITLE_PROMPT) : block;
+}
 
 /** Language-specific writing rules. The Nepali rules are what make the voice sound natural. */
 const STYLE: Record<Language, string> = {
@@ -372,11 +382,11 @@ ${long ? LONG_SCRIPT_RULES : fix ? `${clean ? subjectScriptRules(input.title) : 
 
 ${clean ? `${subjectPartsRules(subject)}
 
-${SUBJECT_META_RULES}
+${withTitleRules(SUBJECT_META_RULES)}
 
 ` : v3 ? `${V3_PARTS_RULES(subject)}
 
-${fix ? RETENTION_META_RULES : V3_META_RULES}
+${withTitleRules(fix ? RETENTION_META_RULES : V3_META_RULES)}
 
 Ignore the older picture rules below where they disagree with the two blocks above.
 
@@ -402,7 +412,7 @@ ${videoStyle() === "v2" ? "" : '- The call to action is one part, visualQuery "s
 - emphasis: 1-2 key words per scene, copied exactly as written in the narration.
 - cards: for each striking number, year, date or time in the narration (${long ? "4-8" : v3 ? `0-${MAX_SHORT_CARDS}` : "0-3"} in total), an animated card
   on that scene: kind "number" (counts up), "year" (digits roll), "date" (calendar flips), "time" (clock turns).${subjectRulesOn() ? CARD_TIMING_RULES : ""}
-${subjectRulesOn() ? `- title: name the subject (${subject}) in its first words, in the target language, and keep the big number when the story has one.\n` : ""}- followText: ${long ? 'a short "Subscribe for more" message.' : 'a short "Follow for Part 2" message.'}
+${titleRulesOn() && !input.politics ? (v3 ? "" : `${TITLE_PROMPT}\n`) : subjectRulesOn() ? `- title: name the subject (${subject}) in its first words, in the target language, and keep the big number when the story has one.\n` : ""}- followText: ${long ? 'a short "Subscribe for more" message.' : 'a short "Follow for Part 2" message.'}
 - commentQuestion: one easy question about this topic for the pinned comment (answerable in 1-3 words).
 ${fix ? (firstSecondsOn() ? "- popText: 1-3 words copied EXACTLY, letter for letter, from the first sentence of scene 2 (its strongest words). They pop big while the voice says them.\n" : "- popText: 1-3 words that pop big on screen at second 4 (the key word of the 'why' scene, target language).\n") : ""}
 ${input.politics ? NEWS_CARD_RULES(input) : fullCardsFor(input) ? FULL_CARD_RULES(input) : "- newsCards and people: leave empty."}
@@ -577,6 +587,7 @@ function normalise(script: Script, format: "SHORT" | "LONG" = "SHORT"): Script {
   return {
     ...script,
     title: nfc(script.title),
+    titleOptions: script.titleOptions?.map(nfc),
     description: nfc(script.description),
     thumbnailHeadline: nfc(script.thumbnailHeadline),
     hashtags: script.hashtags.map(nfc),
@@ -691,6 +702,19 @@ export function isV3(input: Pick<ScriptInput, "format" | "politics">): boolean {
   return contentRules() === "v3" && videoStyle() === "v2" && input.format === "SHORT" && !input.politics;
 }
 
+const cleanTitle = (title: string) => stripLabels(title).replace(/\s*#[\p{L}\p{M}\p{N}_]+/gu, "").trim();
+
+/** TITLE RULES: the best of the AI's title and its titleOptions (plain code, no AI call). TITLE_RULES=v1 = the AI's title. */
+export function bestTitle(script: Pick<Script, "title" | "titleOptions" | "topicChip">, research: Pick<Research, "subject" | "focus"> & Partial<Pick<Research, "facts" | "summary">>): string {
+  const own = cleanTitle(script.title);
+  if (!titleRulesOn()) return own;
+  const known = research.facts?.length ? factNumbers({ facts: research.facts, summary: research.summary ?? "" }) : undefined;
+  const best = pickTitle([own, ...(script.titleOptions ?? []).map(cleanTitle)], { subject: subjectWords(research.subject, research.focus, script.topicChip), known });
+  const left = titleProblems(best);
+  console.log(`[title] "${best}"${best !== own ? ` instead of "${own}"` : ""}${left.length ? ` (still: ${left.join(", ")})` : ""}`);
+  return best;
+}
+
 /**
  * CONTENT RULES V3, after the AI answered (plain code, no AI call, so it is free):
  *   1. HOOK: scene 1 becomes the strongest of the AI's hook options (number first, short, names the subject).
@@ -701,7 +725,7 @@ export function isV3(input: Pick<ScriptInput, "format" | "politics">): boolean {
  *   5. THUMBNAIL words repeat the title's number.
  * `hookStrong` = false when even the best hook has no number or comparison (the caller asks once more).
  */
-export function applyV3(script: Script, research: Pick<Research, "subject" | "focus" | "visualPlan">): { script: Script; hookStrong: boolean; hookScore: number } {
+export function applyV3(script: Script, research: Pick<Research, "subject" | "focus" | "visualPlan"> & Partial<Pick<Research, "facts" | "summary">>): { script: Script; hookStrong: boolean; hookScore: number } {
   const subject = subjectWords(research.subject, research.focus);
   const out: Script = { ...script, scenes: script.scenes.map((sc) => ({ ...sc, parts: sc.parts.map((p) => ({ ...p })) })) };
 
@@ -748,7 +772,7 @@ export function applyV3(script: Script, research: Pick<Research, "subject" | "fo
   }
 
   // 4. Clean title and description.
-  out.title = stripLabels(out.title).replace(/\s*#[\p{L}\p{M}\p{N}_]+/gu, "").trim();
+  out.title = bestTitle(out, research);
   out.description = stripLabels(out.description)
     .split("\n")
     .map((l) => l.replace(/(^|\s)#[\p{L}\p{M}\p{N}_]+/gu, "").trimEnd())
@@ -815,6 +839,8 @@ export async function writeScript(input: ScriptInput): Promise<{ script: Script;
       if (left.length) console.warn(`Script (${input.language}): still ${left.join("; ")} (kept the better answer).`);
     }
     result.script = polished.script;
+  } else if (!input.politics && !isMockAI() && titleRulesOn()) {
+    result.script.title = bestTitle(result.script, input.research); // full videos
   }
   if (result.costs.length) console.log(`Script (${input.language}): written by ${[...new Set(result.costs.map((c) => c.provider))].join(", ")} (${result.costs.length} request(s)).`);
   // News graphics only for news / politics videos, and only the ones we can trust.
