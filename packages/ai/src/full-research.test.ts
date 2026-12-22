@@ -125,7 +125,7 @@ test("person first: a topic about a person with no photo is dropped and another 
   assert.equal(idea.title, "886 bird species live in Nepal");
   assert.deepEqual(checked, ["Kami Rita"]);
   assert.equal(costs.length, 2);
-  assert.match(prompts[1] ?? "", /Do NOT pick a topic about Kami Rita/);
+  assert.match(prompts[1] ?? "", /is about Kami Rita, and no free real photo.*Do NOT pick a topic about one person/);
 });
 
 test("person first: a person WITH a photo is kept, and the name goes into the notes", async () => {

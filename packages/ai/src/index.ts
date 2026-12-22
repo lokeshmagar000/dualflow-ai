@@ -15,3 +15,5 @@ export { claudeCheckPictures, type PictureForCheck } from "./vision";
 export { fixNumbers, numberFixPrompt, NumberFixSchema, type LineToFix } from "./numberfix";
 export { factNumbers, fullCardsFor } from "./script";
 export { fetchPersonPack, fetchTopicPack, topicSearchWords, personPackNotes, packHeadlines, newestAbout, cutText, type PersonPack } from "./person-facts";
+export { RECENT_TOPICS, repeatedTopic, topicRepeatDays, topicRepeatOn, usedSubjectsNote, type RecentTopic } from "./topic-repeat";
+export { personFromNotes, findTopicPerson, notesWithPerson } from "./topic-person";

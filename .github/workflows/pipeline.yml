@@ -144,8 +144,13 @@ jobs:
       PERSON_SHORTS: ${{ vars.PERSON_SHORTS }}
       # Person videos (full + shorts): PERSON_NO_PHOTO=go = make it even with no free photo of the person.
       PERSON_NO_PHOTO: ${{ vars.PERSON_NO_PHOTO }}
+      # PERSON_SHARE_ALIKE=on = also use CC BY-SA photos of the person (default off: owner decides).
+      PERSON_SHARE_ALIKE: ${{ vars.PERSON_SHARE_ALIKE }}
       # PERSON_FIRST=off = the person photo check runs only after the research (docs/person-first.md).
       PERSON_FIRST: ${{ vars.PERSON_FIRST }}
+      # TOPIC_REPEAT=off = the AI may pick a subject again; TOPIC_REPEAT_DAYS = days a subject is blocked (default 45).
+      TOPIC_REPEAT: ${{ vars.TOPIC_REPEAT }}
+      TOPIC_REPEAT_DAYS: ${{ vars.TOPIC_REPEAT_DAYS }}
       # FULL_RESEARCH=strict = a full video with no web search stops (as before 2026-12-21).
       FULL_RESEARCH: ${{ vars.FULL_RESEARCH }}
       # Seconds Gemini may take to answer with Google Search (default 150).
