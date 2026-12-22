@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pickThumbnailStyle, splitHeadline } from "./thumbstyle";
+import { aimX, pickThumbnailStyle, splitHeadline } from "./thumbstyle";
 
 test("the headline decides the style first", () => {
   assert.equal(pickThumbnailStyle({ headline: "3 hidden secrets", seed: "a" }), "number");
@@ -33,4 +33,19 @@ test("SMALL TEXT: the headline box stays low and inside the safe part of tall th
     assert.ok(tall.top + tall.height <= 1920 - 240, "tall words end above the 240 px that profile grids cut");
     assert.ok(tall.top >= 1920 * 0.6, "tall words sit under the photo");
   }
+});
+
+test("full photo: a wide photo in a tall frame is cropped around the subject, never past its edge", () => {
+  const wide = 1280 / 853;
+  const tall = 1080 / 1920;
+  assert.equal(aimX(50, wide, tall), 50);
+  assert.equal(aimX(undefined, wide, tall), 50, "no answer from the picture check = the middle, as before");
+  assert.equal(aimX(0, wide, tall), 0);
+  assert.equal(aimX(100, wide, tall), 100);
+  // The subject really lands in the middle of the frame.
+  const visible = tall / wide;
+  const left = (aimX(63, wide, tall) / 100) * (1 - visible);
+  assert.ok(Math.abs(left + visible / 2 - 0.63) < 0.01);
+  // A tall photo in a wide frame is only cut at the top and bottom.
+  assert.equal(aimX(10, tall, 1280 / 720), 50);
 });

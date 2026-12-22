@@ -24,6 +24,8 @@ export type Media = {
    * picture check. Captions move to the other part of the screen so they never cover it.
    */
   subjectZone?: "top" | "middle" | "bottom";
+  /** Where the subject is from left (0) to right (100), so a tall crop of a wide photo keeps it. */
+  subjectX?: number;
   /** CINEMATIC: the picture passed the AI picture check (false = tags only). Used by the quality check. */
   checked?: boolean;
 };
@@ -136,6 +138,10 @@ export type ThumbnailProps = {
    * (THUMB_TEXT=big in the worker).
    */
   compact?: boolean;
+  /** FULL PHOTO (owner, 2026-12-22): one sharp photo edge to edge, no blur bands (see ThumbnailFull.tsx). */
+  fullPhoto?: boolean;
+  /** FULL PHOTO: a light blur + half the dark shade behind the words (owner picked this, 2026-12-22). */
+  textBlur?: boolean;
 };
 
 export const FPS = 30;

@@ -825,6 +825,7 @@ const render: Step = async (data) => {
             ...(m.credit ? { credit: m.credit } : {}),
             ...(m.fit ? { fit: m.fit } : {}),
             ...(m.subjectZone ? { subjectZone: m.subjectZone } : {}),
+            ...(m.subjectX !== undefined ? { subjectX: m.subjectX } : {}),
           }
         : null;
 
@@ -1001,6 +1002,8 @@ const render: Step = async (data) => {
     console.log(`[render] ${language} thumbnail: ${mainSize} size, style ${thumbStyle}`);
     const thumbFile = path.join(job.dir, "thumbnail.jpg");
     const thumbCompact = (process.env.THUMB_TEXT ?? "").trim().toLowerCase() !== "big";
+    // FULL PHOTO (owner, 2026-12-22): one sharp photo edge to edge, no blur bands. THUMB_LOOK=old = the look before.
+    const thumbFull = (process.env.THUMB_LOOK ?? "").trim().toLowerCase() !== "old";
     await renderThumbnail(
       {
         format,
@@ -1017,6 +1020,7 @@ const render: Step = async (data) => {
         ...(subjectOn ? { safe: true } : {}),
         // SMALL TEXT (2026-12-11): smaller words, plain number, clean Nepali font. THUMB_TEXT=big = old look.
         ...(thumbCompact ? { compact: true } : {}),
+        ...(thumbFull ? { fullPhoto: true, textBlur: true } : {}),
       },
       thumbFile,
     );
@@ -1076,6 +1080,7 @@ const render: Step = async (data) => {
               ...(thumbSeries ? { series: thumbSeries } : {}),
               ...(subjectOn ? { safe: true } : {}),
               ...(thumbCompact ? { compact: true } : {}),
+              ...(thumbFull ? { fullPhoto: true, textBlur: true } : {}),
             },
             file,
           );

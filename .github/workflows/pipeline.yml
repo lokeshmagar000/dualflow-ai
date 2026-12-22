@@ -166,6 +166,8 @@ jobs:
       GEMINI_SEARCH_TIMEOUT_SECONDS: ${{ vars.GEMINI_SEARCH_TIMEOUT_SECONDS }}
       # THUMB_TEXT=big = the big thumbnail words and red number box from before 2026-12-11.
       THUMB_TEXT: ${{ vars.THUMB_TEXT }}
+      # THUMB_LOOK=old = photo in the middle, blur, sun rays and frame (before 2026-12-22). docs/thumbnail-full-photo.md
+      THUMB_LOOK: ${{ vars.THUMB_LOOK }}
       CHANNEL_NAME: ${{ vars.CHANNEL_NAME || 'DualFlow' }}
       # Look of the video: Word Pop subtitles and a 2-second intro with sound (README "Video look").
       SUBTITLE_STYLE: ${{ vars.SUBTITLE_STYLE || 'word-pop' }}

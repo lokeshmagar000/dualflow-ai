@@ -39,6 +39,8 @@ export type FoundMedia = {
   sharpness?: number;
   /** Where the main subject is in the picture (from the picture check), so captions avoid it. */
   subjectZone?: "top" | "middle" | "bottom";
+  /** Thumbnail photos: where the subject is from left (0) to right (100). */
+  subjectX?: number;
 };
 
 /** Which stock site to use, or null for colour backgrounds. */
@@ -171,6 +173,8 @@ export type Candidate = {
   sharpness?: number;
   /** From the picture check: where the main subject sits in the frame. */
   zone?: "top" | "middle" | "bottom";
+  /** 0-100 from the left (only asked for thumbnail photos). */
+  subjectX?: number;
 };
 
 /**
@@ -503,6 +507,7 @@ export async function findPhoto(
       .sort((a, b) => b.m - a.m || a.i - b.i);
     if (matched.some((x) => x.m >= 0.5)) list = matched.filter((x) => x.m >= 0.5).map((x) => x.p);
     // Where the checker saw the subject (top / middle / bottom), so a tall thumbnail can aim at it.
+    const xOf = new Map<number, number>();
     const zoneOf = new Map<number, NonNullable<Candidate["zone"]>>();
     if (check && visionCheckOn() && list.length) {
       // A thumbnail is seen tiny on a phone: the subject must be big, not a small detail in a busy scene.
@@ -519,7 +524,8 @@ export async function findPhoto(
         preview: p.preview,
       }));
       try {
-        const passed = await checkPictures(candidates, mustShow, check.topic);
+        const passed = await checkPictures(candidates, mustShow, check.topic, { askX: true });
+        for (const c of passed) if (c.subjectX !== undefined) xOf.set(c.id, c.subjectX);
         for (const c of passed) if (c.zone) zoneOf.set(c.id, c.zone);
         const ids = new Set(passed.map((c) => c.id));
         // Best first, as the checker ranked them.
@@ -544,6 +550,7 @@ export async function findPhoto(
       id: photo.id,
       ...(photo.credit ? { creditLine: photo.credit } : {}),
       ...(zone ? { subjectZone: zone } : {}),
+      ...(xOf.has(photo.id) ? { subjectX: xOf.get(photo.id)! } : {}),
     };
   } catch (err) {
     console.warn(`${provider}: no thumbnail photo for "${query}" (${(err as Error).message}).`);
@@ -583,7 +590,7 @@ export let visionRequests = 0;
 export type PictureChecker = (
   pictures: { mimeType: string; base64: string }[],
   instructions: string,
-) => Promise<{ pass: number[]; zones?: { n: number; zone: string }[]; cost: { provider: string; units: number; unitType: string; usd: number } }>;
+) => Promise<{ pass: number[]; zones?: { n: number; zone: string; x?: number }[]; cost: { provider: string; units: number; unitType: string; usd: number } }>;
 let otherChecker: { check: PictureChecker; first: boolean } | null = null;
 /** Money spent by the other checker (Claude), for the cost page. */
 export const visionCosts: { provider: string; units: number; unitType: string; usd: number }[] = [];
@@ -617,7 +624,7 @@ async function previewPart(url: string): Promise<{ inline_data: { mime_type: str
  * Ask Gemini which pictures clearly show `mustShow`. Returns the candidates that pass, best first.
  * `topic` = what the whole video is about (e.g. "Nepal's national flag"), so Gemini can be strict.
  */
-export async function checkPictures(candidates: Candidate[], mustShow: string, topic: string): Promise<Candidate[]> {
+export async function checkPictures(candidates: Candidate[], mustShow: string, topic: string, opts: { askX?: boolean } = {}): Promise<Candidate[]> {
   const withPictures: { c: Candidate; part: NonNullable<Awaited<ReturnType<typeof previewPart>>> }[] = [];
   for (const c of candidates) {
     if (!c.preview) continue;
@@ -655,7 +662,13 @@ Be STRICT. Say a picture passes ONLY if a viewer would instantly see that exact 
 Answer with the numbers of the pictures that pass, BEST FIRST (the most cinematic, sharp, real scene first:
 wildlife-documentary quality, good light, the subject clear and big).
 For every picture that passes, also say in "zones" where its main subject (a face, the animal, the
-landmark) is in the frame, from top to bottom: "top", "middle" or "bottom".`;
+landmark) is in the frame, from top to bottom: "top", "middle" or "bottom".${
+    opts.askX
+      ? `
+Also give "x" in "zones": where the middle of that subject (for an animal or a person: the FACE) is from left to right,
+as a whole number from 0 (left edge) to 100 (right edge).`
+      : ""
+  }`;
   parts.push({ text: instructions });
   const body = {
     contents: [{ role: "user", parts }],
@@ -667,7 +680,7 @@ landmark) is in the frame, from top to bottom: "top", "middle" or "bottom".`;
           pass: { type: "array", items: { type: "integer" } },
           zones: {
             type: "array",
-            items: { type: "object", properties: { n: { type: "integer" }, zone: { type: "string", enum: ["top", "middle", "bottom"] } }, required: ["n", "zone"] },
+            items: { type: "object", properties: { n: { type: "integer" }, zone: { type: "string", enum: ["top", "middle", "bottom"] }, ...(opts.askX ? { x: { type: "integer" } } : {}) }, required: ["n", "zone"] },
           },
           note: { type: "string" },
         },
@@ -675,12 +688,14 @@ landmark) is in the frame, from top to bottom: "top", "middle" or "bottom".`;
       },
     },
   };
-  const pick = (pass: number[], zones: { n: number; zone: string }[] = []) =>
+  const pick = (pass: number[], zones: { n: number; zone: string; x?: number }[] = []) =>
     pass
       .map((n) => {
         const c = withPictures[n - 1]?.c;
-        const zone = zones.find((z) => z.n === n)?.zone;
-        return c && (zone === "top" || zone === "middle" || zone === "bottom") ? { ...c, zone: zone as Candidate["zone"] } : c;
+        const place = zones.find((z) => z.n === n);
+        const zone = place?.zone;
+        const x = opts.askX && typeof place?.x === "number" && place.x >= 0 && place.x <= 100 ? { subjectX: place.x } : {};
+        return c && (zone === "top" || zone === "middle" || zone === "bottom") ? { ...c, zone: zone as Candidate["zone"], ...x } : c;
       })
       .filter((c): c is Candidate => Boolean(c));
   const askOther = async () => {
@@ -717,7 +732,7 @@ landmark) is in the frame, from top to bottom: "top", "middle" or "bottom".`;
         }
         const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
         const text = (data.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? "").join("");
-        const { pass, zones } = JSON.parse(text) as { pass: number[]; zones?: { n: number; zone: string }[] };
+        const { pass, zones } = JSON.parse(text) as { pass: number[]; zones?: { n: number; zone: string; x?: number }[] };
         visionRequests++;
         return pick(pass, zones ?? []);
       } catch (err) {
