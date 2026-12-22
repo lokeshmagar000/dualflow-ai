@@ -25,8 +25,10 @@ real photo of them (Wikipedia main photo, then Wikimedia Commons on their exact 
 
 - **Photo found:** the topic is used, and the research uses the same name.
 - **No photo:** the topic is dropped and the AI picks another one (log: `[person-first]`).
-- **Your own ideas:** the photo check still runs right after the research step and before the script.
-  No photo = the video stops with the reason "no real photo", and you can add "My pictures".
+- **Every other path** (your own ideas, waiting ideas, full videos you start, Retry), since 2026-12-22:
+  the research step first finds out if the title names one real person, then looks for the photo, and only
+  then uses AI requests. Names in English titles are looked up free on Wikipedia + Wikidata. A title in
+  Nepali costs one small AI request. No photo = the video stops with the reason, and you can add "My pictures".
 
 Old way: repository variable `PERSON_FIRST=off`.
 

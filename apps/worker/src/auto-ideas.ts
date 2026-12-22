@@ -39,7 +39,7 @@
 import { prisma, recordStoryMade, shortStoriesMadeSince } from "@dualflow/db";
 import { enqueue, isResting } from "@dualflow/queue";
 import { GEMINI_REQUESTS_PER_STORY, GROWTH_CATEGORY, JOB_NAMES, LANGUAGES } from "@dualflow/shared";
-import { aiProvider, currentQuotaDayStart, nextQuotaReset, suggestTopic, topicNotes } from "@dualflow/ai";
+import { aiProvider, currentQuotaDayStart, nextQuotaReset, RECENT_TOPICS, suggestTopic, topicNotes } from "@dualflow/ai";
 import { calendarNote, growthSettings, nextSeriesEpisode } from "./growth-topic";
 import { geminiDailyLimit } from "./budget";
 import { createPoliticsTopic, isPoliticsTurn, politicsSettings } from "./politics-topic";
@@ -220,13 +220,14 @@ async function main() {
       const recent = await prisma.topic.findMany({
         where: { workspaceId: workspace.id, source: { not: "UPLOAD" } },
         orderBy: { createdAt: "desc" },
-        take: 60,
-        select: { title: true },
+        take: RECENT_TOPICS,
+        select: { title: true, createdAt: true },
       });
       const brand = await prisma.brandProfile.findUnique({ where: { workspaceId: workspace.id } });
       const pick = await nextSeriesEpisode(workspace.id, await growthSettings(workspace.id));
       const { idea, costs } = await suggestTopic({
-        recentTitles: recent.map((t) => t.title),
+        recentTitles: recent.slice(0, 60).map((t) => t.title),
+        recent,
         niche: process.env.AUTO_TOPIC_NICHE || brand?.niche || undefined,
         series: pick ? { name: pick.series.nameEn, episode: pick.episode, brief: pick.series.brief } : undefined,
         extra: [calendarNote(), pick?.note].filter(Boolean).join("\n"),

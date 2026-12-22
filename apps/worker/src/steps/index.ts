@@ -10,7 +10,7 @@
  * Phase 1C: render makes the real .mp4 and thumbnail (Remotion + free Pexels clips).
  */
 import { prisma, Prisma } from "@dualflow/db";
-import { findHashtags, packHeadlines, researchTopic, writeScript, type Research, type TopicSource } from "@dualflow/ai";
+import { findHashtags, findTopicPerson, notesWithPerson, packHeadlines, personFromNotes, researchTopic, writeScript, type Research, type TopicSource } from "@dualflow/ai";
 import { limitHashtags, retentionRulesOn, subjectCheckRule, subjectRulesOn, namedQueries, wantClipNext, clipShare, contentRules, hookIsStrong, namesSubject, subjectWords, GROWTH_CATEGORY, growthSeries, seriesFollowText, seriesLabel, seriesPlaylist, seriesTitle, previousEpisodeLine, postTextDigits, nepaliDigits } from "@dualflow/shared";
 import { BRAND_COLORS, brandFor, politicsSeries, POLITICS_CATEGORY, sourceLine, JOB_NAMES, videoStyle, type JobName, type Language, type PipelineJobData } from "@dualflow/shared";
 import { AIQuotaError, nextQuotaReset } from "@dualflow/ai";
@@ -63,7 +63,7 @@ import { fetchFlag, findCommonsPhoto, type CommonsPhoto, type NewsCardInput, typ
 import { fullVideoExtras, makeShorts, personPhotosFor, sharedPictures, type SavedClip } from "./full";
 import { licenceOf, recentPictureIds, withPhotoCredits } from "./recent-pictures";
 import { findNewsPhoto, newsPhotoCheck, isNepalTopic, findPersonPhotos, personNameMatches } from "@dualflow/video";
-import { capNamedRepeats, chapterPlanOn, fullCardsOn, headlinesFromSources, personCheckNote, personGate, personRulesFor, personRulesOn, personShareAlikeOn, withoutPerson, type PersonCheck } from "@dualflow/shared";
+import { capNamedRepeats, chapterPlanOn, fullCardsOn, headlinesFromSources, personCheckNote, personFirstOn, personGate, personRulesFor, personRulesOn, personShareAlikeOn, withoutPerson, type PersonCheck } from "@dualflow/shared";
 import { StopError } from "../errors";
 import { pictureSpots, type MyPicture } from "./mypictures";
 
@@ -87,12 +87,15 @@ async function then(data: PipelineJobData, next: JobName) {
 const research: Step = async ({ storyId, run = 1 }) => {
   const story = await prisma.story.findUniqueOrThrow({ where: { id: storyId }, include: { topic: true } });
   await assertBudget(story.workspaceId);
+  // PERSON FIRST: every path (night shorts, full videos, your own ideas, Retry) starts here, so a person
+  // without a real photo stops the video before any research request.
+  const { person: topicPerson, check: earlyCheck } = await personBeforeResearch(story);
   await assertGeminiQuota(story.workspaceId, 2); // research = 2 requests
 
   const series = story.topic.category === POLITICS_CATEGORY ? politicsSeries(story.topic.series) : undefined;
   const { research, costs, sources, pack } = await researchTopic({
     title: story.topic.title,
-    notes: story.topic.notes,
+    notes: notesWithPerson(story.topic.notes, topicPerson),
     format: story.format,
     // Nepal Politics: neutral rules, the real news it came from, and at least 3 sources.
     politics: story.topic.category === POLITICS_CATEGORY
@@ -105,7 +108,8 @@ const research: Step = async ({ storyId, run = 1 }) => {
 
   // FULL VIDEO V2 (owner, 2026-12-14): a full video about one person needs REAL photos of that person.
   // Checked before any script or voice is paid for. No photo -> the video is not made (PERSON_NO_PHOTO=go = made anyway).
-  const personCheck = await checkPersonPhotos(story, research.person);
+  // Already checked before the research when it is the same person.
+  const personCheck = earlyCheck && (!research.person?.trim() || research.person.trim() === topicPerson) ? earlyCheck : await checkPersonPhotos(story, research.person);
 
   // Save the facts on the topic. Replacing old ones first makes a retry safe.
   await prisma.$transaction([
@@ -157,6 +161,29 @@ const research: Step = async ({ storyId, run = 1 }) => {
 };
 
 /**
+ * PERSON FIRST (PERSON_FIRST=off = not used): is the topic about one real person, and do we have a photo of them?
+ * Free (Wikipedia, Wikidata, Commons), except one small AI request for a title that is not in English.
+ * The name is saved in the topic's notes, so a retry does not ask again. Throws StopError when there is no photo.
+ */
+async function personBeforeResearch(story: {
+  id: string;
+  workspaceId: string;
+  topicId: string;
+  format: string;
+  topic: { title: string; notes: string | null; category: string | null; myPictures: Prisma.JsonValue | null };
+}): Promise<{ person: string; check: PersonCheck | null }> {
+  if (!personFirstOn() || !personRulesFor(story.format) || story.topic.category === POLITICS_CATEGORY) return { person: "", check: null };
+  const { person, costs } = await findTopicPerson(story.topic, () => assertGeminiQuota(story.workspaceId, 1).then(() => true, () => false));
+  await recordCosts(story.workspaceId, story.id, costs);
+  if (!person) return { person: "", check: null };
+  console.log(`[person-first] "${story.topic.title}" is about ${person}: looking for real photos before the research.`);
+  if (personFromNotes(story.topic.notes) !== person) {
+    await prisma.topic.update({ where: { id: story.topicId }, data: { notes: notesWithPerson(story.topic.notes, person) } });
+  }
+  return { person, check: await checkPersonPhotos(story, person) };
+}
+
+/**
  * FULL VIDEO V2: count the free real photos of the person (Wikipedia + Commons) and "My pictures".
  * Returns the check to save (null when it does not apply). Throws StopError when there is no photo,
  * so the story stops with a clear reason on the dashboard and no money is spent on it.
@@ -204,6 +231,9 @@ const script: Step = async (data) => {
   const saved = story.research as unknown as (Pick<Research, "summary" | "facts" | "thumbnailQuery"> & { focus?: string; broll?: Research["broll"]; chapters?: Research["chapters"]; grade?: string; subject?: string; heroShot?: Research["heroShot"] }) | null;
   const visualPlan = story.visualPlan as unknown as Research["visualPlan"] | null;
   if (!saved || !visualPlan) throw new Error("Research is missing for this story.");
+  // "Remake the Nepali video" writes a new script: a story from before the photo check is checked now.
+  const savedPerson = saved as { person?: string; personCheck?: PersonCheck | null };
+  if (personFirstOn() && savedPerson.person && !savedPerson.personCheck) await checkPersonPhotos(story, savedPerson.person);
 
   const personShort = isPersonShort(story);
   const { script, costs } = await writeScript({
