@@ -94,6 +94,13 @@ const WEAK_TOPIC = /\b(planets?|mercury|venus|mars|jupiter|saturn|uranus|neptune
 /** Topics with a Nepal link are always allowed ("the moon on Nepal's flag" is fine). */
 const NEPAL_LINK = /\b(nepal|nepali|nepalese|himalaya[ns]?|everest|kathmandu|sherpas?|gurkhas?|chitwan|lumbini|pokhara|kumari|annapurna|mustang|terai)\b|नेपाल|हिमाल|सगरमाथा/i;
 
+/** More Nepal names, for "is this about Nepal?" only (isWeakTopic keeps its own list). */
+const NEPAL_NAMES = /\b(sagarmatha|machh?apuchh?re|dhaulagiri|manaslu|makalu|kanchenjunga|lhotse|cho oyu|langtang|dolpo|rara|tilicho|phewa|gosaikunda|kali gandaki|koshi|karnali|bardiya?|bhaktapur|patan|lalitpur|janakpur|gorkhas?|gurkhali|newa(r|ri)?s?|tharus?|dashain|tihar|pashupatinath|boudh?anath|swayambhu(nath)?|yetis?|kami rita|tenzing|dhaka topi|dal bhat|khukuri)\b/i;
+
+export function hasNepalLink(text: string): boolean {
+  return NEPAL_LINK.test(text) || NEPAL_NAMES.test(text);
+}
+
 /** True for a space or weather topic with no Nepal link (V3 skips these for now). */
 export function isWeakTopic(text: string): boolean {
   return WEAK_TOPIC.test(text) && !NEPAL_LINK.test(text);

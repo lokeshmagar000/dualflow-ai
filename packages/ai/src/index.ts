@@ -16,5 +16,6 @@ export { ON_SCREEN_LINE, fixNumbers, numberFixPrompt, NumberFixSchema, type Line
 export { factNumbers, fullCardsFor } from "./script";
 export { fetchShortPack, shortSearches, usefulText, type ShortPack } from "./short-facts";
 export { fetchPersonPack, fetchTopicPack, topicSearchWords, personPackNotes, packHeadlines, newestAbout, cutText, type PersonPack } from "./person-facts";
+export { topicFocusOn, worldTopicThisWeek } from "./topic-focus";
 export { RECENT_TOPICS, repeatedTopic, topicRepeatDays, topicRepeatOn, usedSubjectsNote, type RecentTopic } from "./topic-repeat";
 export { personFromNotes, findTopicPerson, notesWithPerson } from "./topic-person";

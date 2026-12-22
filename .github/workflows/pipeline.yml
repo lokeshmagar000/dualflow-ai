@@ -151,6 +151,9 @@ jobs:
       # TOPIC_REPEAT=off = the AI may pick a subject again; TOPIC_REPEAT_DAYS = days a subject is blocked (default 45).
       TOPIC_REPEAT: ${{ vars.TOPIC_REPEAT }}
       TOPIC_REPEAT_DAYS: ${{ vars.TOPIC_REPEAT_DAYS }}
+      # TITLE_RULES=v1 = titles as before; TOPIC_FOCUS=off = no weekly limit for world topics (docs/titles-and-topics.md).
+      TITLE_RULES: ${{ vars.TITLE_RULES }}
+      TOPIC_FOCUS: ${{ vars.TOPIC_FOCUS }}
       # FIRST_SECONDS=off = pop text, follow pill and scene 2 as before 2026-12-22 (docs/first-seconds.md).
       FIRST_SECONDS: ${{ vars.FIRST_SECONDS }}
       # ON_SUBJECT=off = pictures and prompts as before; SCRIPT_SHAPES=off = always the same script shape (docs/on-subject.md).

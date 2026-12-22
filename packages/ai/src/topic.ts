@@ -15,9 +15,11 @@ import { isMockAI } from "./mock";
 import { withGeminiBackup } from "./provider";
 import { askGeminiJson } from "./gemini";
 import { notesWithPerson } from "./topic-person";
+import { topicFocusNote, topicFocusOn, worldTopicThisWeek } from "./topic-focus";
 import { repeatedTopic, topicRepeatOn, usedSubjectsNote, type RecentTopic } from "./topic-repeat";
 import {
   contentRules,
+  hasNepalLink,
   hookIsStrong,
   hookSaysSurpriseFirst,
   isDateHistoryTopic,
@@ -152,6 +154,8 @@ export async function suggestTopic(input: {
   niche?: string;
   /** Growth series episode this topic is for. */
   series?: TopicSeries;
+  /** true = this series asks for a world topic, so the "one world topic a week" check is skipped. */
+  worldAllowed?: boolean;
   /** More context, e.g. big days coming up. */
   extra?: string;
   /**
@@ -169,7 +173,10 @@ export async function suggestTopic(input: {
   }
 
   const recent = topicRepeatOn() ? (input.recent ?? []) : [];
-  const text = prompt(niche, input.recentTitles, input.series, [input.extra, usedSubjectsNote(recent)].filter(Boolean).join("\n"));
+  // TOPIC FOCUS: Nepal + a number first; a topic with no Nepal link at most once a week.
+  const focus = topicFocusOn() && !input.worldAllowed;
+  const world = focus ? worldTopicThisWeek(input.recent ?? []) : null;
+  const text = prompt(niche, input.recentTitles, input.series, [input.extra, usedSubjectsNote(recent), focus ? topicFocusNote(Boolean(world)) : ""].filter(Boolean).join("\n"));
   const ask = (t: string) =>
     withGeminiBackup(
       "Topic",
@@ -197,21 +204,24 @@ export async function suggestTopic(input: {
     costs.push(...answer.costs);
     const { idea } = answer;
 
-    // A repeated subject or a person without a photo is always asked again; a weak hook only once.
+    // A repeated subject or a person without a photo (or a 2nd world topic this week) is always asked again; a weak hook only once.
     const repeat = repeatedTopic(idea.title, recent);
     const person = (idea.person ?? "").trim();
     const noPhoto = !repeat && Boolean(person) && input.hasPersonPhotos !== undefined && !(await input.hasPersonPhotos(person));
+    const worldAgain = world !== null && !hasNepalLink(`${idea.title}\n${idea.hook ?? ""}`);
     const problem = repeat
       ? `repeats the subject "${repeat.subject}" of our recent video "${repeat.title}"`
       : noPhoto
         ? `is about ${person}, and no free real photo of them exists. Do NOT pick a topic about one person now: pick an animal, a place, nature or a record`
-        : v3
-          ? topicProblem(idea)
-          : "";
+        : worldAgain
+          ? `has no Nepal link, and this week already has a world topic ("${world!.title}"). Name Nepal or the Nepali place in the title`
+          : v3
+            ? topicProblem(idea)
+            : "";
     if (!problem) return { idea, costs };
 
     const weak = v3 && (isWeakTopic(idea.title) || (retentionRulesOn() && isDateHistoryTopic(`${idea.title}\n${idea.hook ?? ""}`)));
-    const badness = noPhoto ? NO_PHOTO : repeat ? REPEATED : weak ? 2 : 1;
+    const badness = noPhoto ? NO_PHOTO : repeat || worldAgain ? REPEATED : weak ? 2 : 1;
     if (!best || badness <= best.badness) best = { idea, badness };
     if (n > 1 && best.badness < REPEATED) break;
     console.warn(`Topic: "${idea.title}" ${problem}.${n < MAX_TOPIC_ASKS ? " Asking once more." : ""}`);
