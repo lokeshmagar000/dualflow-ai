@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyNumberFixes, linesWithWrongNumbers, trueCards } from "./numbers";
+import type { Research } from "@dualflow/ai";
+import { applyNumberFixes, checkShortFacts, fixScriptNumbers, linesWithWrongNumbers, trueCards } from "./numbers";
 
 const facts = ["In May 2026 Kami Rita Sherpa reached the summit of Everest for the 32nd time.", "Everest is 8,849 metres high."];
 const scenes = [
@@ -31,4 +32,67 @@ test("a rewritten line is used only when it passes the check; its pieces keep th
 
 test("number cards must show a number from the facts", () => {
   assert.deepEqual(trueCards([{ big: "32" }, { big: "8,849 m" }, { big: "45" }], facts).map((c) => c.big), ["32", "8,849 m"]);
+});
+
+/* SHORT FACTS (2026-12-22) */
+const pack = { pages: [{ ref: "W1", url: "https://en.wikipedia.org/wiki/G", title: "Glaciers of Nepal - Wikipedia", text: "Nepal has 3,808 glaciers. They cover 3,902 km2. The ice shrank 24% since 1977." }] };
+const planFor = (claims: string[]) => ({
+  summary: "Nepal has 27,000 glaciers. The ice shrank 24%.",
+  facts: claims.map((claim) => ({ claim, sourceUrl: "" })),
+  visualPlan: [{ idea: "27,000 glaciers feed rivers" }] as unknown as Research["visualPlan"],
+});
+
+test("short facts: a fact with a number in no page is removed, and the script must avoid that number", () => {
+  const r = checkShortFacts(planFor(["Nepal has 27,000 glaciers", "Nepal has 3,808 glaciers", "They cover 3,902 km2", "The ice shrank 24%"]), pack, "Nepal's 27,000 Glaciers");
+  assert.equal(r.checked, true);
+  assert.equal(r.research.facts.length, 3);
+  assert.deepEqual(r.avoid, ["27000"]);
+  assert.equal(r.research.summary, "The ice shrank 24%.");
+});
+
+test("short facts: too few facts in the pages = nothing is removed and it is marked not checked", () => {
+  const input = planFor(["Nepal has 27,000 glaciers", "Nepal has 3,808 glaciers"]);
+  const r = checkShortFacts(input, pack, "x");
+  assert.equal(r.checked, false);
+  assert.equal(r.research, input);
+  assert.deepEqual(r.avoid, []);
+});
+
+test("short facts: title, headline and hook are fixed in the same single request; a text still wrong stays", async () => {
+  const realFetch = globalThis.fetch;
+  const env = { ...process.env };
+  Object.assign(process.env, { AI_PROVIDER: "gemini", GEMINI_API_KEY: "test-key" });
+  delete process.env.AI_MODE;
+  delete process.env.ANTHROPIC_API_KEY;
+  let calls = 0;
+  const lines = [
+    { order: 1, parts: ["Nepal has 3,808 glaciers."] },
+    { order: 1001, parts: ["Nepal's 3,808 Glaciers"] },
+    { order: 1002, parts: ["28,000 GLACIERS"] },
+    { order: 1003, parts: ["3,808", "rivers of ice"] },
+  ];
+  globalThis.fetch = (async () => {
+    calls++;
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ lines }) }] } }] }));
+  }) as typeof fetch;
+  try {
+    const script = {
+      scenes: [{ order: 1, text: "Nepal has 27,000 glaciers.", parts: [] }],
+      cards: [],
+      title: "Nepal's 27,000 Glaciers",
+      thumbnailHeadline: "27,000 GLACIERS",
+      hookLines: ["27,000", "rivers of ice"],
+      description: "Ice in Nepal.",
+    };
+    await fixScriptNumbers(script, "en", ["Nepal has 3,808 glaciers"], script);
+    assert.equal(calls, 1);
+    assert.equal(script.scenes[0]!.text, "Nepal has 3,808 glaciers.");
+    assert.equal(script.title, "Nepal's 3,808 Glaciers");
+    assert.equal(script.thumbnailHeadline, "27,000 GLACIERS");
+    assert.deepEqual(script.hookLines, ["3,808", "rivers of ice"]);
+    assert.equal(script.description, "Ice in Nepal.");
+  } finally {
+    globalThis.fetch = realFetch;
+    process.env = env;
+  }
 });

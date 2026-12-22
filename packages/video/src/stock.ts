@@ -563,9 +563,14 @@ export async function findPhoto(
  * ---------------------------------------------------------------------------------------- */
 
 const VISION_API = "https://generativelanguage.googleapis.com/v1beta/models";
-const VISION_MODELS = [
-  ...new Set([process.env.GEMINI_VISION_MODEL || "gemini-flash-latest", "gemini-flash-lite-latest"]),
-];
+/**
+ * Flash-Lite looks first (2026-12-22): each Gemini model has its own free daily limit, and Flash's small one is needed
+ * for the scripts. Flash is only the backup. GEMINI_VISION_MODEL=gemini-flash-latest = Flash first, as before.
+ */
+export function visionModels(env: Record<string, string | undefined> = process.env): string[] {
+  return [...new Set([env.GEMINI_VISION_MODEL || "gemini-flash-lite-latest", "gemini-flash-lite-latest", "gemini-flash-latest"])];
+}
+const VISION_MODELS = visionModels();
 /** Free Gemini is sometimes busy (503) or allows only a few requests a minute (429): wait and try again. */
 const VISION_WAITS_MS = [0, 8_000, 20_000, 40_000];
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -696,7 +701,9 @@ landmark) is in the frame, from top to bottom: "top", "middle" or "bottom".`;
   }
   for (const wait of process.env.GEMINI_API_KEY ? VISION_WAITS_MS : []) {
     if (wait) await sleep(wait);
-    for (const model of VISION_MODELS) {
+    // Flash-Lite first: one "too many a minute" answer must not spend a Flash request, so Flash waits for the second round.
+    const models = wait === 0 && /lite/.test(VISION_MODELS[0]!) ? VISION_MODELS.slice(0, 1) : VISION_MODELS;
+    for (const model of models) {
       try {
         const res = await fetch(`${VISION_API}/${encodeURIComponent(model)}:generateContent`, {
           method: "POST",

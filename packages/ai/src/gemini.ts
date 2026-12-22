@@ -146,6 +146,8 @@ export async function askGemini(opts: {
     if (res.status === 503 || res.status === 429) {
       // Busy or out of quota: try the next option. Say why, so a search that never works shows in the log.
       if (search) console.warn(`Gemini: ${model} with search answered ${res.status} (${res.status === 429 ? "no free search left" : "busy"}), trying the next option.`);
+      // Said for normal requests too: a weaker backup model writing the script used to be invisible in the log.
+      else console.warn(`Gemini: ${model} answered ${res.status} (${res.status === 429 ? "no free requests left" : "busy"}), trying the next model.`);
       continue;
     }
     // Wrong key, wrong model name or a bad request: retrying will not fix it.
