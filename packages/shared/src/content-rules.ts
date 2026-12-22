@@ -552,6 +552,14 @@ export function firstSecondsOn(env: Env = envOf()): boolean {
   return retentionRulesOn(env) && (env.FIRST_SECONDS ?? "").trim().toLowerCase() !== "off";
 }
 
+/**
+ * SHORT FACTS (owner's OK, 2026-12-22): a normal short is planned from free real pages (Wikipedia + Google News), and a
+ * number those pages do not have is kept out of the video. SHORT_FACTS=off = before. Needs RETENTION_RULES.
+ */
+export function shortFactsOn(env: Env = envOf()): boolean {
+  return retentionRulesOn(env) && (env.SHORT_FACTS ?? "").trim().toLowerCase() !== "off";
+}
+
 /** How long a short should be now (seconds). */
 export const RETENTION_SECONDS = { min: 25, max: 30 } as const;
 

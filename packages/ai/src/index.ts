@@ -12,8 +12,9 @@ export { suggestPoliticsTopic, PoliticsIdeaSchema, dayMonth, type TopicSource } 
 export { fetchNepalPoliticsNews, parseNewsRss, dedupeNews, type NewsItem } from "./news";
 export { scriptText, trustedNewsCards, trustedPeople, devanagariShare } from "./script";
 export { claudeCheckPictures, type PictureForCheck } from "./vision";
-export { fixNumbers, numberFixPrompt, NumberFixSchema, type LineToFix } from "./numberfix";
+export { ON_SCREEN_LINE, fixNumbers, numberFixPrompt, NumberFixSchema, type LineToFix } from "./numberfix";
 export { factNumbers, fullCardsFor } from "./script";
+export { fetchShortPack, shortSearches, usefulText, type ShortPack } from "./short-facts";
 export { fetchPersonPack, fetchTopicPack, topicSearchWords, personPackNotes, packHeadlines, newestAbout, cutText, type PersonPack } from "./person-facts";
 export { RECENT_TOPICS, repeatedTopic, topicRepeatDays, topicRepeatOn, usedSubjectsNote, type RecentTopic } from "./topic-repeat";
 export { personFromNotes, findTopicPerson, notesWithPerson } from "./topic-person";

@@ -313,6 +313,8 @@ type ScriptInput = {
   headlines?: { title: string; publisher: string }[];
   /** PERSON SHORTS: a short about one real person (gets 1-3 documentary cards, like a full video). */
   personShort?: boolean;
+  /** SHORT FACTS: numbers from the topic or the plan that no real page confirms. The script must not say them. */
+  avoidNumbers?: string[];
 };
 
 /** The same prompt is used by Claude and by Gemini. */
@@ -405,7 +407,7 @@ ${factsText}
 Scenes:
 ${scenesText}
 ${chaptersText}${hooksText}
-${LANGUAGE_REMINDER[language]}${input.extraNote ? `\n\n${input.extraNote}` : ""}`,
+${LANGUAGE_REMINDER[language]}${input.avoidNumbers?.length ? `\n\nNOT CONFIRMED by any page: ${input.avoidNumbers.join(", ")}. Never use these numbers anywhere (narration, title, description, hook, cards), even if the topic or a scene has them. Use a number from the facts, or say it without one.` : ""}${input.extraNote ? `\n\n${input.extraNote}` : ""}`,
   };
 }
 
@@ -805,6 +807,7 @@ export async function writeScript(input: ScriptInput): Promise<{ script: Script;
     }
     result.script = polished.script;
   }
+  if (result.costs.length) console.log(`Script (${input.language}): written by ${[...new Set(result.costs.map((c) => c.provider))].join(", ")} (${result.costs.length} request(s)).`);
   // News graphics only for news / politics videos, and only the ones we can trust.
   result.script.newsCards =
     (input.politics || fullCardsFor(input)) && !isMockAI()

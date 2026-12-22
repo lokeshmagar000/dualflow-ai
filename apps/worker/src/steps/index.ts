@@ -58,7 +58,7 @@ import { planStory } from "../publishing";
 import { planShots, type ScenePart } from "./shots";
 import { cinemaOn, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, planCamera, qcSummary, qualityCheck, shotTypeOf } from "@dualflow/video";
 import { devanagariShare } from "@dualflow/ai";
-import { fixScriptNumbers } from "./numbers";
+import { checkShortFacts, fixScriptNumbers, trueCards } from "./numbers";
 import { fetchFlag, findCommonsPhoto, type CommonsPhoto, type NewsCardInput, type V2NewsCard, type V2Props } from "@dualflow/video";
 import { fullVideoExtras, makeShorts, personPhotosFor, sharedPictures, type SavedClip } from "./full";
 import { licenceOf, recentPictureIds, withPhotoCredits } from "./recent-pictures";
@@ -93,7 +93,7 @@ const research: Step = async ({ storyId, run = 1 }) => {
   await assertGeminiQuota(story.workspaceId, 2); // research = 2 requests
 
   const series = story.topic.category === POLITICS_CATEGORY ? politicsSeries(story.topic.series) : undefined;
-  const { research, costs, sources, pack } = await researchTopic({
+  const { research: planned, costs, sources, pack, shortPack } = await researchTopic({
     title: story.topic.title,
     notes: notesWithPerson(story.topic.notes, topicPerson),
     format: story.format,
@@ -105,6 +105,9 @@ const research: Step = async ({ storyId, run = 1 }) => {
     allowExtraRequest: () => assertGeminiQuota(story.workspaceId, 1).then(() => true, () => false),
   });
   await recordCosts(story.workspaceId, story.id, costs);
+  // SHORT FACTS (SHORT_FACTS=off = not used): a number that none of the real pages has does not reach the script.
+  const shortCheck = shortPack ? checkShortFacts(planned, shortPack, story.topic.title) : null;
+  const research = shortCheck?.research ?? planned;
 
   // FULL VIDEO V2 (owner, 2026-12-14): a full video about one person needs REAL photos of that person.
   // Checked before any script or voice is paid for. No photo -> the video is not made (PERSON_NO_PHOTO=go = made anyway).
@@ -152,6 +155,9 @@ const research: Step = async ({ storyId, run = 1 }) => {
           personHeadlines: packHeadlines(pack),
           // The web pages the research used (shown as "Source:" in politics videos).
           sources: sources.slice(0, 12),
+          // SHORT FACTS: were the facts checked against real pages, and which numbers must not be said.
+          factsChecked: shortCheck?.checked ?? false,
+          avoidNumbers: shortCheck?.avoid ?? [],
         } as unknown as Prisma.InputJsonValue,
       },
     }),
@@ -217,6 +223,9 @@ function isPersonShort(story: { format: string; research: Prisma.JsonValue | nul
   return Boolean(((story.research as { person?: string } | null)?.person ?? "").trim());
 }
 
+/** Free requests left alone by the number fix of a normal short: the other language (script + one retry) and a spare. */
+const GEMINI_REQUESTS_KEPT = 3;
+
 const script: Step = async (data) => {
   const variant = await prisma.variant.findUniqueOrThrow({
     where: { id: data.variantId },
@@ -256,6 +265,7 @@ const script: Step = async (data) => {
     },
     politics: story.topic.category === POLITICS_CATEGORY,
     personShort,
+    avoidNumbers: (saved as { avoidNumbers?: string[] }).avoidNumbers,
     // Real headlines: politics = the news the topic came from; a full video = the news pages its web search found;
     // a person short = the newest Google News headlines about the person.
     headlines: personShort
@@ -272,6 +282,18 @@ const script: Step = async (data) => {
   if ((story.format === "LONG" && chapterPlanOn()) || personShort) {
     const fixCosts = await fixScriptNumbers(script, variant.language as Language, saved.facts.map((f) => f.claim));
     if (fixCosts.length) await recordCosts(story.workspaceId, story.id, fixCosts);
+  } else if ((saved as { factsChecked?: boolean }).factsChecked) {
+    // SHORT FACTS: at most 1 more request, only when a wrong number is still there, and only when enough free
+    // requests stay for the rest of the night. Otherwise the numbers are only reported (log + QC).
+    const claims = saved.facts.map((f) => f.claim);
+    const mayAsk = await assertGeminiQuota(story.workspaceId, 1 + GEMINI_REQUESTS_KEPT).then(() => true, () => false);
+    if (mayAsk) {
+      const fixCosts = await fixScriptNumbers(script, variant.language as Language, claims, script);
+      if (fixCosts.length) await recordCosts(story.workspaceId, story.id, fixCosts);
+    } else {
+      script.cards = trueCards(script.cards, claims); // free: a card on screen must be true
+      console.warn(`[numbers] ${variant.language}: lines not fixed, the free AI requests are needed for the other scripts.`);
+    }
   }
 
   // Trending hashtags for this language (Google search through Gemini, 1 more free request).

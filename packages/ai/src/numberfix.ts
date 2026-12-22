@@ -27,6 +27,9 @@ export const NumberFixSchema = z.object({
     .describe("One entry per line you were given"),
 });
 
+/** Lines with this number or higher are on-screen texts (title, headline...), not narration (SHORT_FACTS). */
+export const ON_SCREEN_LINE = 1001;
+
 /** A narration line with a number that is not in the facts. */
 export type LineToFix = { order: number; parts: string[]; numbers: string[] };
 
@@ -38,7 +41,7 @@ export function numberFixPrompt(language: Language, facts: string[], lines: Line
 Rewrite ONLY these lines so every number is one from the facts, or say it without a number ("many times", "for years").
 - Keep the meaning, the tone and about the same length (the voice timing must not change much).
 - Keep the SAME number of pieces, in the same order; each piece keeps its subject (it has its own picture).
-- Write in ${lang}. Never add a new claim.
+- Write in ${lang}. Never add a new claim.${lines.some((l) => l.order >= ON_SCREEN_LINE) ? `\n- Scenes ${ON_SCREEN_LINE} and above are READ on screen (title, headline), not spoken: write their numbers as digits and keep them as short as they are.` : ""}
 
 Checked facts:
 ${facts.map((f) => `- ${f}`).join("\n")}

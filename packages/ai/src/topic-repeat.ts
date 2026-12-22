@@ -79,6 +79,11 @@ function specialWords(title: string): Set<string> {
   );
 }
 
+/** The words that name a title's subject ("Nepal's 800 Butterfly Species" -> ["butterfly"]), used to check research pages. */
+export function topicKeywords(title: string): string[] {
+  return [...specialWords(title)];
+}
+
 const isSpeciesCount = (title: string) => /\bspecies\b/i.test(title) || /\b(more|times more|percent of|% of) .*\b(birds|butterflies|orchids|ferns|plants|mammals)\b/i.test(title);
 
 /** The recent video this title repeats, and what is repeated. Null = a new subject. */

@@ -1,6 +1,7 @@
 /** FIX LIST (2026-12-10): the 4-second beat (zoom + text pop). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { visionModels } from "./stock";
 import { BEAT_MS, planBeat } from "./v2build";
 
 const words = [
@@ -120,4 +121,9 @@ test("FIRST 8 SECONDS: the follow pill waits for the end; FIRST_SECONDS=off is t
     if (saved === undefined) delete process.env.FIRST_SECONDS;
     else process.env.FIRST_SECONDS = saved;
   }
+});
+
+test("picture check: Flash-Lite first, Flash only as the backup; GEMINI_VISION_MODEL brings the old order back", () => {
+  assert.deepEqual(visionModels({}), ["gemini-flash-lite-latest", "gemini-flash-latest"]);
+  assert.deepEqual(visionModels({ GEMINI_VISION_MODEL: "gemini-flash-latest" }), ["gemini-flash-latest", "gemini-flash-lite-latest"]);
 });

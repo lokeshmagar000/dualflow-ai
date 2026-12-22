@@ -25,7 +25,7 @@ export type PersonPack = {
 const UA = { "user-agent": "NamasteFactsBot/1.1 (https://github.com/lokeshmagar000/dualflow-ai; educational short videos)" };
 
 /** The plain text of an English Wikipedia article (follows redirects). Null when there is no such page. */
-async function wikipediaText(person: string, maxChars: number): Promise<{ title: string; text: string } | null> {
+export async function wikipediaText(person: string, maxChars: number): Promise<{ title: string; text: string } | null> {
   const q = new URLSearchParams({
     action: "query",
     format: "json",
@@ -145,23 +145,30 @@ export function topicSearchWords(topic: string): string {
   return words || topic.trim();
 }
 
-/** The best English Wikipedia article title for a topic, or null. */
-async function wikipediaSearch(query: string): Promise<string | null> {
-  const q = new URLSearchParams({ action: "query", format: "json", list: "search", srsearch: query, srlimit: "1", origin: "*" });
+/** The best English Wikipedia article titles for a topic, best first. */
+export async function wikipediaSearch(query: string, max = 1): Promise<string[]> {
+  const q = new URLSearchParams({ action: "query", format: "json", list: "search", srsearch: query, srlimit: String(max), origin: "*" });
   const res = await fetch(`https://en.wikipedia.org/w/api.php?${q}`, { headers: UA, signal: AbortSignal.timeout(20_000) });
   if (!res.ok) throw new Error(`Wikipedia search said ${res.status}`);
   const data = (await res.json()) as { query?: { search?: { title?: string }[] } };
-  return data.query?.search?.[0]?.title ?? null;
+  return (data.query?.search ?? []).map((s) => s.title ?? "").filter(Boolean);
 }
 
 /** Newest Google News headlines for a topic (no name filter: the words are the search). */
-async function topicNews(query: string, max: number): Promise<NewsItem[]> {
+export async function topicNews(query: string, max: number): Promise<NewsItem[]> {
   const url = `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-NP&gl=NP&ceid=NP:en`;
   const res = await fetch(url, { headers: { "user-agent": "Mozilla/5.0 (news reader)" }, signal: AbortSignal.timeout(15_000) });
   if (!res.ok) throw new Error(`Google News said ${res.status}`);
-  return parseNewsRss(await res.text())
-    .sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime())
-    .slice(0, max);
+  return newestFirst(parseNewsRss(await res.text())).slice(0, max);
+}
+
+export function newestFirst(items: NewsItem[]): NewsItem[] {
+  return [...items].sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime());
+}
+
+/** The link of an English Wikipedia article. */
+export function wikiUrl(title: string): string {
+  return `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}`;
 }
 
 /**
@@ -172,7 +179,7 @@ export async function fetchTopicPack(topic: string, opts: { person?: string; max
   if (opts.person?.trim()) return fetchPersonPack(opts.person, opts);
   const words = topicSearchWords(topic);
   if (!words) return null;
-  const title = await wikipediaSearch(words).catch((err: Error) => {
+  const title = await wikipediaSearch(words).then((t) => t[0] ?? null).catch((err: Error) => {
     console.warn(`[facts] Wikipedia search for "${words}" failed (${err.message}).`);
     return null;
   });

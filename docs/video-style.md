@@ -17,7 +17,7 @@ Since this change, every new Short is made in **Style V2** (see the style guide 
 | --- | --- | --- |
 | `VIDEO_STYLE` | `v2` | `classic` = the older style (logo intro, title box, like & follow card) |
 | `STOCK_VISION_CHECK` | `on` | `off` = no picture check (only stock tags are used) |
-| `GEMINI_VISION_MODEL` | `gemini-flash-latest` | Model for the picture check (Flash-Lite is the backup) |
+| `GEMINI_VISION_MODEL` | `gemini-flash-lite-latest` | Model for the picture check (Flash is the backup) |
 | `MUSIC_VOLUME` | `0.28` | Music loudness when nobody talks (0 to 1) |
 | `SCENE_GAP_MS` | `120` (V2), `400` (classic) | Silence between two lines |
 | `GEMINI_TTS_STYLE` | energetic storyteller (V2) | How the Gemini voice speaks |
