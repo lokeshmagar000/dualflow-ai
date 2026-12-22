@@ -23,6 +23,7 @@ import {
   isDateHistoryTopic,
   isWeakTopic,
   LOSING_EXAMPLES,
+  onSubjectOn,
   retentionRulesOn,
   RETENTION_LOSERS,
   RETENTION_WINNERS,
@@ -107,7 +108,10 @@ So:
 /** The system prompt for the current content rules. */
 function systemPrompt() {
   if (contentRules() !== "v3") return SYSTEM;
-  return retentionRulesOn() ? `${SYSTEM}\n${RETENTION_RULES_TEXT}` : `${SYSTEM}\n${V3_RULES}`;
+  if (!retentionRulesOn()) return `${SYSTEM}\n${V3_RULES}`;
+  // ON SUBJECT (ON_SUBJECT=off = without this line): the AI kept picking the examples themselves.
+  const fresh = onSubjectOn() ? "\n- Every subject named above as an example or a winner is ALREADY USED. Copy the style, never the subject or its number." : "";
+  return `${SYSTEM}\n${RETENTION_RULES_TEXT}${fresh}`;
 }
 
 /** A growth-plan series episode the topic must fit (packages/shared/src/growth.ts). */

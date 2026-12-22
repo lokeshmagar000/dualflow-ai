@@ -11,9 +11,10 @@ import { claudeCost, type CostLine } from "./cost";
 import { isMockAI, mockResearch } from "./mock";
 import { claudeKeySet, geminiKeySet, withGeminiBackup } from "./provider";
 import { askGemini, askGeminiJson } from "./gemini";
-import { chapterPlanOn, contentRules, fullResearchStrict, hookShortsOn, NEUTRAL_RULES, personRulesOn, personShortsOn, pivotAndEndingRules, retentionRulesOn, shortFactsOn, subjectRulesOn, videoStyle } from "@dualflow/shared";
+import { chapterPlanOn, contentRules, fullResearchStrict, hookShortsOn, NEUTRAL_RULES, onSubjectOn, personRulesOn, personShortsOn, pivotAndEndingRules, retentionRulesOn, shortFactsOn, subjectRulesOn, videoStyle } from "@dualflow/shared";
 import { fetchPersonPack, fetchTopicPack, personPackNotes, type PersonPack } from "./person-facts";
 import { fetchShortPack, shortPackNotes, usedPages, withRealLinks, type ShortPack } from "./short-facts";
+import { subjectPlanRules } from "./subject-prompts";
 import { personFromNotes } from "./topic-person";
 import type { TopicSource } from "./politics";
 
@@ -104,7 +105,7 @@ export const ResearchSchema = z.object({
     )
     .default([])
     .describe(
-      "6-10 extra ON-TOPIC pictures that mix things around the subject: its people, places, daily life, culture, nature, a map of the country. Used between the main pictures so the video never stays on one thing",
+      "6-10 extra ON-TOPIC pictures, chosen as the picture rules in the prompt say. Used between the main pictures so the video never stays on one view",
     ),
   focus: z
     .string()
@@ -496,7 +497,9 @@ function planPrompt(input: ResearchInput, notes: string) {
     : videoStyle() === "v2"
       ? contentRules() === "v3" && !input.politics
         ? retentionRulesOn()
-          ? RETENTION_PLAN_RULES
+          ? onSubjectOn() && !(personShortsOn() && personFromNotes(input.notes))
+            ? subjectPlanRules(input.title)
+            : RETENTION_PLAN_RULES
           : V3_PLAN_RULES(input.title)
         : V2_PLAN_RULES
       : CLASSIC_PLAN_RULES;
