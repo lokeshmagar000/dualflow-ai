@@ -153,6 +153,9 @@ jobs:
       TOPIC_REPEAT_DAYS: ${{ vars.TOPIC_REPEAT_DAYS }}
       # FIRST_SECONDS=off = pop text, follow pill and scene 2 as before 2026-12-22 (docs/first-seconds.md).
       FIRST_SECONDS: ${{ vars.FIRST_SECONDS }}
+      # ON_SUBJECT=off = pictures and prompts as before; SCRIPT_SHAPES=off = always the same script shape (docs/on-subject.md).
+      ON_SUBJECT: ${{ vars.ON_SUBJECT }}
+      SCRIPT_SHAPES: ${{ vars.SCRIPT_SHAPES }}
       # SHORT_FACTS=off = normal shorts are researched as before 2026-12-22 (docs/short-facts.md).
       SHORT_FACTS: ${{ vars.SHORT_FACTS }}
       # GEMINI_VISION_MODEL=gemini-flash-latest = Flash checks the pictures first, as before 2026-12-22.

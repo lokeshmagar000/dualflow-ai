@@ -403,7 +403,7 @@ export const PIVOT_STYLES: PivotStyle[] = [
 ];
 
 /** Small, stable hash of a text (the same topic always gets the same style, in Nepali and English). */
-function hashOf(text: string): number {
+export function hashOf(text: string): number {
   let h = 2166136261;
   for (const ch of text.normalize("NFC")) h = Math.imul(h ^ ch.codePointAt(0)!, 16777619) >>> 0;
   return h;

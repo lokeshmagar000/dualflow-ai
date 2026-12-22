@@ -21,6 +21,7 @@ import {
   pivotAndEndingRules,
   retentionProblems,
   firstSecondsOn,
+  onSubjectOn,
   retentionRulesOn,
   RETENTION_TARGET_WORDS,
   scriptProblems,
@@ -31,6 +32,7 @@ import {
   videoStyle,
   type Language,
 } from "@dualflow/shared";
+import { SUBJECT_META_RULES, subjectPartsRules, subjectScriptRules } from "./subject-prompts";
 import { claude, currentModel, fallbackOptions } from "./client";
 import { claudeCost, type CostLine } from "./cost";
 import type { Research } from "./research";
@@ -330,6 +332,9 @@ function scriptPrompt(input: ScriptInput): { system: string; prompt: string } {
   const v3 = isV3(input);
   // FIX LIST (2026-12-10): 25-30 s, surprise first, question at the end (V3 shorts only).
   const fix = v3 && retentionRulesOn();
+  // ON SUBJECT (ON_SUBJECT=off = the older blocks): one picture rule and no example facts. A person short keeps its own
+  // rules, because its pictures must NOT name the person (stock sites have no real people).
+  const clean = fix && onSubjectOn() && !input.personShort;
   const subject = research.subject?.trim() || research.focus?.trim() || input.title;
   const length =
     input.format === "SHORT"
@@ -362,16 +367,20 @@ Rules (the picture changes with every scene, so the words must fit the picture):
 - Each entry says ONLY that scene's "say" idea, and talks about what is "on screen" at that moment.
   Never talk about the next scene's thing early, and never go back to an earlier one.
 - Each entry: one or two short sentences, at most ${MAX_SCENE_WORDS[language]} words.
-${long ? LONG_SCRIPT_RULES : fix ? `${RETENTION_SCRIPT_RULES}${firstSecondsOn() ? `\n${SECOND_LINE_RULES}` : ""}` : v3 ? V3_SCRIPT_RULES(input.title) : videoStyle() === "v2" ? V2_SCRIPT_RULES : CLASSIC_SCRIPT_RULES}
+${long ? LONG_SCRIPT_RULES : fix ? `${clean ? subjectScriptRules(input.title) : RETENTION_SCRIPT_RULES}${firstSecondsOn() ? `\n${SECOND_LINE_RULES}` : ""}` : v3 ? V3_SCRIPT_RULES(input.title) : videoStyle() === "v2" ? V2_SCRIPT_RULES : CLASSIC_SCRIPT_RULES}
 - Plain spoken words only: no emojis, hashtags, brackets, stage directions or "Scene 1:" labels.
 
-${v3 ? `${V3_PARTS_RULES(subject)}
+${clean ? `${subjectPartsRules(subject)}
+
+${SUBJECT_META_RULES}
+
+` : v3 ? `${V3_PARTS_RULES(subject)}
 
 ${fix ? RETENTION_META_RULES : V3_META_RULES}
 
 Ignore the older picture rules below where they disagree with the two blocks above.
 
-` : ""}Pictures inside a line ("parts"):
+` : ""}${clean ? "" : `Pictures inside a line ("parts"):
 - Cut each line into 1-3 parts, word for word, so that the picture can change the moment
   the narrator names a new thing. In Style V2 cut every line of more than 6 words into 2-3 parts, and give
   each part a DIFFERENT picture: when a line keeps talking about one thing (for example Nepal's flag),
@@ -387,7 +396,7 @@ Ignore the older picture rules below where they disagree with the two blocks abo
 - mustShow says exactly what that picture must show (a picture check rejects wrong pictures).
 ${videoStyle() === "v2" ? "" : '- The call to action is one part, visualQuery "smartphone like button".'}
 
-On-screen text (target language):
+`}On-screen text (target language):
 - hookLines: 1-2 short lines for the first frame (a promise or shock, 2-4 words each). hookHighlight: the line with the surprise.
 - topicChip: 2-3 words naming the topic.
 - emphasis: 1-2 key words per scene, copied exactly as written in the narration.
@@ -779,7 +788,7 @@ export function retryNote(problems: string[]): string {
     if (p === WEAK_HOOK) say.push("Scene 1 and every hookOption MUST say the big number or comparison from the facts in the first 4 words.");
     else if (p.startsWith("worn-out line")) say.push(`Your last answer used a worn-out line (${p.replace("worn-out line: ", "")}). Write the middle scene in fresh words that fit THIS subject.`);
     else if (p.includes("repeats the title")) say.push('Your last line repeated the title. End with ONE new vivid detail or a short question that flows back into the hook; never start it with "That\'s why".');
-    else if (p.includes("surprise first")) say.push('Scene 1 must SAY THE SURPRISE in its first 4 words (a number, a record or a comparison, e.g. "9% of Earth\'s birds live here."). Never start with "Discover", "Learn", "Meet" or "Did you know".');
+    else if (p.includes("surprise first")) say.push('Scene 1 must SAY THE SURPRISE in its first 4 words (a number, a record or a comparison). Never start with "Discover", "Learn", "Meet" or "Did you know".');
     else if (p.startsWith("too long")) say.push(`Your script was ${p.replace("too long ", "")}: it must take only 25-30 seconds. Keep ONE fact and its payoff, cut every side fact, and use shorter sentences.`);
     else if (p.includes("short question")) say.push('The LAST scene must be ONE short question people can answer in about 3 words, ending with "?" (e.g. "Which one would you visit?").');
   }

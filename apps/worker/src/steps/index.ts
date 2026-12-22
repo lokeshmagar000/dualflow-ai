@@ -63,7 +63,7 @@ import { fetchFlag, findCommonsPhoto, type CommonsPhoto, type NewsCardInput, typ
 import { fullVideoExtras, makeShorts, personPhotosFor, sharedPictures, type SavedClip } from "./full";
 import { licenceOf, recentPictureIds, withPhotoCredits } from "./recent-pictures";
 import { findNewsPhoto, newsPhotoCheck, isNepalTopic, findPersonPhotos, personNameMatches } from "@dualflow/video";
-import { capNamedRepeats, chapterPlanOn, fullCardsOn, headlinesFromSources, personCheckNote, personFirstOn, personGate, personRulesFor, personRulesOn, personShareAlikeOn, withoutPerson, type PersonCheck } from "@dualflow/shared";
+import { capNamedRepeats, chapterPlanOn, heldTooLong, isComparisonSubject, onSubjectOn, pickScriptShape, subjectViews, fullCardsOn, headlinesFromSources, personCheckNote, personFirstOn, personGate, personRulesFor, personRulesOn, personShareAlikeOn, withoutPerson, type PersonCheck } from "@dualflow/shared";
 import { StopError } from "../errors";
 import { pictureSpots, type MyPicture } from "./mypictures";
 
@@ -105,6 +105,7 @@ const research: Step = async ({ storyId, run = 1 }) => {
     allowExtraRequest: () => assertGeminiQuota(story.workspaceId, 1).then(() => true, () => false),
   });
   await recordCosts(story.workspaceId, story.id, costs);
+  if (onSubjectOn() && story.format === "SHORT" && story.topic.category !== POLITICS_CATEGORY) console.log(`[shape] "${story.topic.title}": ${pickScriptShape(story.topic.title).id}`);
   // SHORT FACTS (SHORT_FACTS=off = not used): a number that none of the real pages has does not reach the script.
   const shortCheck = shortPack ? checkShortFacts(planned, shortPack, story.topic.title) : null;
   const research = shortCheck?.research ?? planned;
@@ -599,7 +600,28 @@ const render: Step = async (data) => {
         ? shared.find(key, (dir, used2) => findCheckedMedia(queries, mustShow, focus, format, dir, `m-${key}`, used2, Math.max(seconds, 4), opts), job.dir, name)
         : findCheckedMedia(queries, mustShow, focus, format, job.dir, name, used, seconds, opts);
     };
-    const find = async (key: string, queriesRaw: string[], mustShowPerson: string, name: string, seconds: number) => {
+    // ON SUBJECT (ON_SUBJECT=off = before): a line with no picture of the subject gets ANOTHER VIEW OF THE SUBJECT, not
+    // any picture that fits its words. Not for a person (their own photos) or a comparison (both sides are right).
+    const keepSubject = onSubjectOn() && subjectList.length > 0 && !person && !isComparisonSubject(subject);
+    let views = keepSubject ? subjectViews(subject, v3Research?.heroShot?.query, broll, nepalStory) : [];
+    let nextView = 0;
+    let at = 0; // the shot we are looking for now
+    const anotherView = async (name: string, seconds: number): Promise<FoundMedia | null> => {
+      while (views.length) {
+        const view = views[nextView % views.length]!;
+        const found = await findOnce(`subject-${nextView}`, [view], `${subject}, clearly visible as the main subject`, name, seconds);
+        if (found) {
+          console.log(`[pictures] ${language} shot ${at + 1}: another view of the subject ("${view}")`);
+          nextView++;
+          return found;
+        }
+        // Nothing new for these words: never ask for them again (each search costs a picture check).
+        views = views.filter((v) => v !== view);
+      }
+      return null;
+    };
+    /** `own` = the line NAMES this real thing, so its own picture is right even without the subject. */
+    const find = async (key: string, queriesRaw: string[], mustShowPerson: string, name: string, seconds: number, own = false): Promise<FoundMedia | null> => {
       const queries = [...new Set(queriesRaw.map(noPerson).filter(Boolean))];
       const mustShowRaw = noPerson(mustShowPerson) || mustShowPerson;
       if (queries.length === 0) return null;
@@ -608,7 +630,14 @@ const render: Step = async (data) => {
       // A line about something else (yaks, a herder) can never show the subject too: when no picture
       // passed WITH the subject, look once more for what the line itself says (instead of every
       // later search failing the same way and the video repeating an earlier picture).
-      if (found || mustShow === mustShowRaw) return found;
+      if (found) return found;
+      if (keepSubject && !own) {
+        const view = await anotherView(name, seconds);
+        if (view) return view;
+        // The picture before stays a little longer. Too long = the line's own picture, as before.
+        if (!heldTooLong(shots, media, at)) return null;
+      }
+      if (mustShow === mustShowRaw) return found;
       return findOnce(`${key}-own`, queries, mustShowRaw, name, seconds);
     };
     const hero = v3Render && v3Research?.heroShot?.query?.trim() ? v3Research.heroShot : null;
@@ -650,6 +679,7 @@ const render: Step = async (data) => {
       return shared ? shared.find(key, (dir) => search(dir, `m-${key}`), job.dir, name) : search(job.dir, name);
     };
     for (const [i, shot] of shots.entries()) {
+      at = i;
       const p = plan[shot.order - 1];
       const seconds = (shot.endMs - shot.startMs) / 1000;
       // PERSON SHORTS: frame 1 (under the hook) = the person's REAL photo (your own picture for this line still wins).
@@ -720,7 +750,7 @@ const render: Step = async (data) => {
       // its exact name first, so the viewer sees THAT thing while the voice says it.
       const named = subjectOn && shot.part === 0 ? (p as { named?: string } | undefined)?.named?.trim() ?? "" : "";
       if (named) {
-        const exact = await find(`p${shot.order}-named`, namedQueries(named, [], "", nepalStory), `${named} itself (exactly this one, the real thing)`, `shot-${i + 1}`, seconds);
+        const exact = await find(`p${shot.order}-named`, namedQueries(named, [], "", nepalStory), `${named} itself (exactly this one, the real thing)`, `shot-${i + 1}`, seconds, true);
         if (exact) {
           console.log(`[render] ${language} shot ${i + 1}: the named "${named}"`);
           media.push(exact);
@@ -757,6 +787,7 @@ const render: Step = async (data) => {
     if (cine) {
       for (let i = 0; i < media.length; i++) {
         if (media[i] || !broll.length) continue;
+        at = i;
         const seconds = (shots[i]!.endMs - shots[i]!.startMs) / 1000;
         for (let tries = 0; tries < Math.min(2, broll.length) && !media[i]; tries++) {
           const bi = nextBroll++ % broll.length;
