@@ -18,7 +18,7 @@
 import { useMemo } from "react";
 import { AbsoluteFill, Audio, Easing, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { FPS } from "../types";
-import { plain, type TransitionKind, type V2Card, type V2Props } from "../v2types";
+import { BEAT_TEXT_MS, plain, type TransitionKind, type V2Card, type V2Props } from "../v2types";
 import { GRADE_LOOK, captionTop } from "../cinema";
 import { Background, Brand, CINEMA, CINEMA_FONT, HEADLINE_FONT, useFonts } from "./common";
 import { LOGO } from "./Logo";
@@ -143,7 +143,7 @@ export function VideoV2(props: V2Props) {
         </Sequence>
       ))}
       {props.beat?.text ? (
-        <Sequence from={ms(props.beat.atMs)} durationInFrames={ms(1700)}>
+        <Sequence from={ms(props.beat.textAtMs ?? props.beat.atMs)} durationInFrames={ms(BEAT_TEXT_MS)}>
           <BeatPop text={props.beat.text} language={props.language} />
         </Sequence>
       ) : null}

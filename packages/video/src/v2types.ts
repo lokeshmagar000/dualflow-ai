@@ -146,10 +146,16 @@ export type V2Props = {
    * zooms in and (when there is one) a short text pops big on screen. null = no beat (the old video).
    * Always send it (Remotion fills a missing prop from Root.tsx's example).
    */
-  beat?: { atMs: number; text: string } | null;
+  beat?: V2Beat | null;
   /** FIX LIST (owner's Sherpa sample): a short text that pops when the payoff line starts ("Carried by Sherpas"). null = none. */
   payoffPop?: { atMs: number; text: string } | null;
 };
+
+/** The zoom at `atMs`, and its text (popping at `textAtMs` when the voice says it later than the zoom). */
+export type V2Beat = { atMs: number; text: string; textAtMs?: number };
+
+/** How long the pop text stays on screen (also used to keep it away from number cards). */
+export const BEAT_TEXT_MS = 1700;
 
 /** Lower case, no punctuation: used to match key words. */
 export const plain = (w: string) => w.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");

@@ -83,7 +83,9 @@ function RollingNumber({ big, language }: { big: string; language: "ne" | "en" }
   const frame = useCurrentFrame();
   const size = big.length > 9 ? 150 : 190;
   const font = /[०-९]/.test(big) ? '"Mukta", "Baloo 2", "Noto Sans Devanagari", sans-serif' : captionFont(language);
-  const chars = [...toAscii(big)];
+  // Digits one by one, but a Nepali word stays WHOLE: its vowel signs belong to the letter before them
+  // ("सेमी" cut into single characters showed dotted circles).
+  const chars = toAscii(big).match(/[\u0900-\u097F]+|[^]/gu) ?? [];
   let digitNo = 0;
   return (
     <div style={{ display: "flex", alignItems: "flex-end", fontFamily: font, fontWeight: 800, fontSize: size, lineHeight: 1, letterSpacing: -2 }}>

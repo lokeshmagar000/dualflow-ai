@@ -50,3 +50,74 @@ test("the payoff text pops when the payoff line starts, never early or on top of
   assert.equal(planPayoffPop({ payoffText: "x", payoff: { startMs: 5000, endMs: 7000 }, cards: [] }), null);
   assert.equal(planPayoffPop({ payoffText: "x", payoff, cards: [{ startMs: 21500, endMs: 23500 }] }), null);
 });
+
+import { planSpokenBeat, prepareV2 } from "./v2build";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+/** The bamboo short of 19 Dec: "GIANT GRASS" was drawn on top of the "91 cm" card. */
+const bamboo = [
+  { text: "91", startMs: 0, endMs: 400 },
+  { text: "Bamboo", startMs: 3900, endMs: 4300 },
+  { text: "is", startMs: 4300, endMs: 4400 },
+  { text: "a", startMs: 4400, endMs: 4500 },
+  { text: "giant", startMs: 4900, endMs: 5200 },
+  { text: "grass,", startMs: 5200, endMs: 5600 },
+];
+
+test("FIRST 8 SECONDS: the pop text waits until the voice says it", () => {
+  assert.deepEqual(planSpokenBeat({ durationMs: 27000, popText: "Giant Grass", words: bamboo, emphasis: [], cards: [] }), { atMs: 4000, text: "giant grass", textAtMs: 4900 });
+  const ne = [{ text: "हिमाली", startMs: 4000, endMs: 4500 }, { text: "जङ्गल।", startMs: 4500, endMs: 5000 }];
+  assert.deepEqual(planSpokenBeat({ durationMs: 27000, popText: "हिमाली जङ्गल", words: ne, emphasis: [], cards: [] }), { atMs: 4000, text: "हिमाली जङ्गल", textAtMs: 4000 });
+});
+
+test("FIRST 8 SECONDS: never on top of a card, also one that started before 3.3 s", () => {
+  const cards = [{ startMs: 2700, endMs: 5000 }];
+  assert.deepEqual(planSpokenBeat({ durationMs: 27000, popText: "giant grass", words: bamboo, emphasis: ["bamboo"], cards }), { atMs: 4000, text: "" });
+});
+
+test("FIRST 8 SECONDS: words the voice does not say never pop; a spoken key word can", () => {
+  const base = { durationMs: 27000, popText: "Tectonic collision", words: bamboo, cards: [] };
+  assert.deepEqual(planSpokenBeat({ ...base, emphasis: [] }), { atMs: 4000, text: "" });
+  assert.deepEqual(planSpokenBeat({ ...base, emphasis: ["grass"] }), { atMs: 4000, text: "grass", textAtMs: 5200 });
+  assert.equal(planSpokenBeat({ ...base, emphasis: [], durationMs: 6000 }), null);
+});
+
+async function short(extra: { purpose?: string; wide?: boolean } = {}) {
+  const dir = await mkdtemp(path.join(tmpdir(), "beat-"));
+  return prepareV2({
+    job: { dir, url: (n: string) => `http://x/${n}` },
+    language: "en", audioFile: "http://x/v.wav", durationMs: 25000, words: bamboo,
+    lines: [
+      { order: 1, purpose: "hook", startMs: 0, endMs: 3500 },
+      { order: 2, purpose: "point", startMs: 3900, endMs: 8000 },
+      { order: 3, purpose: extra.purpose ?? "point", startMs: 9000, endMs: 14000 },
+      { order: 4, purpose: "payoff", startMs: 14500, endMs: 20000 },
+      { order: 5, purpose: "loop_back", startMs: 21000, endMs: 25000 },
+    ],
+    shots: [{ startMs: 0, endMs: 25000, media: null }],
+    text: { hookLines: ["91 cm daily"], hookHighlight: 0, topicChip: "Bamboo", emphasis: [], cards: [{ order: 1, kind: "number", big: "91", small: "cm" }], followText: "Follow", popText: "Giant grass" },
+    fallbackHook: "x", brand: "b", brandTag: "", beat: true, wide: extra.wide,
+  });
+}
+
+test("FIRST 8 SECONDS: the follow pill waits for the end; FIRST_SECONDS=off is the old video", async () => {
+  const saved = process.env.FIRST_SECONDS;
+  try {
+    delete process.env.FIRST_SECONDS;
+    const now = await short();
+    assert.equal(now.follow?.atMs, 25000 - 2600);
+    assert.equal(now.beat?.text ? now.cards.some((c) => c.startMs < now.beat!.textAtMs! + 1700 && c.endMs > now.beat!.textAtMs!) : false, false);
+    // An open_loop line still carries the pill, and a wide video has no beat: both unchanged.
+    assert.equal((await short({ purpose: "open_loop" })).follow?.atMs, 9000);
+    assert.equal((await short({ wide: true })).follow?.atMs, 9000);
+    process.env.FIRST_SECONDS = "off";
+    const old = await short();
+    assert.equal(old.follow?.atMs, 9000);
+    assert.deepEqual(old.beat, { atMs: 4000, text: "Giant grass" });
+  } finally {
+    if (saved === undefined) delete process.env.FIRST_SECONDS;
+    else process.env.FIRST_SECONDS = saved;
+  }
+});

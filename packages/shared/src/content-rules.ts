@@ -543,6 +543,15 @@ export function retentionRulesOn(env: Env = envOf()): boolean {
   return contentRules(env) === "v3" && (env.RETENTION_RULES ?? "").trim().toLowerCase() !== "off";
 }
 
+/**
+ * FIRST 8 SECONDS (owner's OK, 2026-12-22): on the videos we checked, most viewers left at 0:04-0:08, right after the hook.
+ * On = the pop text never covers a number card and only shows words the voice is saying, the follow pill
+ * waits for the end, and scene 2 must add something new. FIRST_SECONDS=off = before. Needs RETENTION_RULES.
+ */
+export function firstSecondsOn(env: Env = envOf()): boolean {
+  return retentionRulesOn(env) && (env.FIRST_SECONDS ?? "").trim().toLowerCase() !== "off";
+}
+
 /** How long a short should be now (seconds). */
 export const RETENTION_SECONDS = { min: 25, max: 30 } as const;
 
