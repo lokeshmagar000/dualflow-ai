@@ -34,6 +34,7 @@ import type { Media, ThumbnailProps } from "../types";
 import { pickThumbnailStyle, splitHeadline, type ThumbnailStyle } from "../thumbstyle";
 import { Brand } from "./common";
 import { LOGO, SparkIcon } from "./Logo";
+import { ThumbnailFull } from "./ThumbnailFull";
 
 /** The design system's colours. */
 export const THUMB = {
@@ -45,14 +46,14 @@ export const THUMB = {
 };
 
 /** Headline font (big words) and label font (ribbon, small text): two fonts that go together. */
-const HEADLINE = { en: '"Anton", "Baloo 2", sans-serif', ne: '"Mukta", "Noto Sans Devanagari", sans-serif' } as const;
+export const HEADLINE = { en: '"Anton", "Baloo 2", sans-serif', ne: '"Mukta", "Noto Sans Devanagari", sans-serif' } as const;
 const HEADLINE_WEIGHT = { en: 400, ne: 800 } as const;
 const LABEL = { en: '"League Spartan", "Baloo 2", sans-serif', ne: '"Noto Sans Devanagari", "Baloo 2", sans-serif' } as const;
 const LINE_HEIGHT = { en: 1.0, ne: 1.18 } as const;
 /** SMALL TEXT: the Nepali headline font. Noto Sans Devanagari is built for screens: open shapes,
  * correct half-letters and conjuncts, readable at small sizes. Taller line height keeps the matras
  * (ि ी ु ू ृ) from touching the next line. */
-const CLEAN_NE = { font: '"Noto Sans Devanagari", "Mukta", sans-serif', weight: 800, lineHeight: 1.34 } as const;
+export const CLEAN_NE = { font: '"Noto Sans Devanagari", "Mukta", sans-serif', weight: 800, lineHeight: 1.34 } as const;
 /** SMALL TEXT: biggest headline size (before 175 wide / 230 tall) and the plain number size (no box). */
 const COMPACT_MAX = { wide: 112, tall: 150 } as const;
 const COMPACT_NUMBER = { wide: 150, tall: 210 } as const;
@@ -61,7 +62,7 @@ const COMPACT_NUMBER = { wide: 150, tall: 210 } as const;
 export const KEY_SCALE = 1.25;
 
 /** Wait for the fonts, then say "ready" so the text can be measured with the real letters. */
-function useFontsReady(): boolean {
+export function useFontsReady(): boolean {
   const [handle] = useState(() => delayRender("Loading thumbnail fonts"));
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -82,7 +83,7 @@ function useFontsReady(): boolean {
 }
 
 /** Width of a text at font size 100, measured with the real font (canvas). */
-function measurer(font: string, weight: number, upper: boolean) {
+export function measurer(font: string, weight: number, upper: boolean) {
   const ctx = typeof document !== "undefined" ? document.createElement("canvas").getContext("2d") : null;
   return (text: string) => {
     const t = upper ? text.toUpperCase() : text;
@@ -131,7 +132,12 @@ export function fitHeadline(
   return { size: 30, lines: [...before.map((i) => ({ words: [i] })), { words: [key] }] };
 }
 
+/** FULL PHOTO look (2026-12-22) when there is a photo; otherwise the 5 styles below, as before. */
 export function Thumbnail(props: ThumbnailProps) {
+  return props.fullPhoto && props.media ? <ThumbnailFull {...props} media={props.media} /> : <StyledThumbnail {...props} />;
+}
+
+function StyledThumbnail(props: ThumbnailProps) {
   const ready = useFontsReady();
   const { width, height } = useVideoConfig();
   const wide = width > height;
@@ -345,7 +351,7 @@ export function compactBox(o: {
 }
 
 /** Big white (or yellow) words with a thick black outline and a hard black shadow. */
-function BigText({ text, size, color, outline }: { text: string; size: number; color: string; outline?: number }) {
+export function BigText({ text, size, color, outline }: { text: string; size: number; color: string; outline?: number }) {
   // outline = stroke width as a part of the font size. SMALL TEXT uses a thinner one (Devanagari
   // conjuncts fill up and blur under a thick stroke).
   const stroke = outline === undefined ? Math.max(5, size * 0.085) : Math.max(3, size * outline);
