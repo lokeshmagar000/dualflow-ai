@@ -20,6 +20,7 @@ import {
   pickBestHook,
   pivotAndEndingRules,
   retentionProblems,
+  firstSecondsOn,
   retentionRulesOn,
   RETENTION_TARGET_WORDS,
   scriptProblems,
@@ -107,7 +108,7 @@ export const ScriptSchema = z.object({
   popText: z
     .string()
     .default("")
-    .describe("SHORTS: 1-3 words, target language, that pop big on screen at second 4: the key word of the 'why' (e.g. 'Himalayan forests', 'हिमाली जङ्गल'). Empty for full videos"),
+    .describe("SHORTS: 1-3 words, target language, that pop big on screen around second 4: strong words of scene 2 (e.g. 'Himalayan forests', 'हिमाली जङ्गल'). Empty for full videos"),
   commentQuestion: z
     .string()
     .default("")
@@ -251,6 +252,15 @@ const RETENTION_SCRIPT_RULES = `- Scene 1 is the hook: one sentence under 8 word
 - At most 3 numbers in the WHOLE short. Plain words a 12-year-old knows (explain science with an everyday picture, not a term).
 - No filler ("interestingly", "let's find out"). Each fact only once. Energetic, curious, spoken style.`;
 
+/**
+ * FIRST 8 SECONDS (2026-12-22): viewers leave while scene 2 is spoken, because it often says the hook again in
+ * other words. No example facts here on purpose: the AI copies them. FIRST_SECONDS=off = not in the prompt.
+ */
+const SECOND_LINE_RULES = `- SCENE 2 decides if the viewer stays (seconds 3-8). Its FIRST sentence is at most 9 words and gives something NEW:
+  the reason, a contrast, a danger, or somebody (a person, an animal, the mountain) DOING something the viewer can picture.
+  WRONG: the hook's claim again in other words, a second number about the same thing, a definition, an "official" height or date.
+  Test: cover the hook. If scene 2 tells the viewer the same thing, write it again.`;
+
 /** Fix list: the caption is 2 lines + question + max 3 hashtags (no labels, no 10+ hashtags). */
 const RETENTION_META_RULES = `Title, description, hashtags and thumbnail (they must match the video exactly):
 - title: the hook's surprise with the number and the subject, like a headline: "9% of Earth's birds live in Nepal" (under 70 characters).
@@ -350,7 +360,7 @@ Rules (the picture changes with every scene, so the words must fit the picture):
 - Each entry says ONLY that scene's "say" idea, and talks about what is "on screen" at that moment.
   Never talk about the next scene's thing early, and never go back to an earlier one.
 - Each entry: one or two short sentences, at most ${MAX_SCENE_WORDS[language]} words.
-${long ? LONG_SCRIPT_RULES : fix ? RETENTION_SCRIPT_RULES : v3 ? V3_SCRIPT_RULES(input.title) : videoStyle() === "v2" ? V2_SCRIPT_RULES : CLASSIC_SCRIPT_RULES}
+${long ? LONG_SCRIPT_RULES : fix ? `${RETENTION_SCRIPT_RULES}${firstSecondsOn() ? `\n${SECOND_LINE_RULES}` : ""}` : v3 ? V3_SCRIPT_RULES(input.title) : videoStyle() === "v2" ? V2_SCRIPT_RULES : CLASSIC_SCRIPT_RULES}
 - Plain spoken words only: no emojis, hashtags, brackets, stage directions or "Scene 1:" labels.
 
 ${v3 ? `${V3_PARTS_RULES(subject)}
@@ -383,7 +393,7 @@ On-screen text (target language):
   on that scene: kind "number" (counts up), "year" (digits roll), "date" (calendar flips), "time" (clock turns).${subjectRulesOn() ? CARD_TIMING_RULES : ""}
 ${subjectRulesOn() ? `- title: name the subject (${subject}) in its first words, in the target language, and keep the big number when the story has one.\n` : ""}- followText: ${long ? 'a short "Subscribe for more" message.' : 'a short "Follow for Part 2" message.'}
 - commentQuestion: one easy question about this topic for the pinned comment (answerable in 1-3 words).
-${fix ? "- popText: 1-3 words that pop big on screen at second 4 (the key word of the 'why' scene, target language).\n" : ""}
+${fix ? (firstSecondsOn() ? "- popText: 1-3 words copied EXACTLY, letter for letter, from the first sentence of scene 2 (its strongest words). They pop big while the voice says them.\n" : "- popText: 1-3 words that pop big on screen at second 4 (the key word of the 'why' scene, target language).\n") : ""}
 ${input.politics ? NEWS_CARD_RULES(input) : fullCardsFor(input) ? FULL_CARD_RULES(input) : "- newsCards and people: leave empty."}
 
 Summary:

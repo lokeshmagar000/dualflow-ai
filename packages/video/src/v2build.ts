@@ -14,10 +14,10 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { ambienceFor } from "./cinema";
-import { subjectRulesOn } from "@dualflow/shared";
+import { firstSecondsOn, subjectRulesOn } from "@dualflow/shared";
 import { ambience, ding, heartbeat, hit, impact, musicBed, newsBed, newsSting, pop, riser, toWav, whoosh } from "./sfx";
 import type { Media, VideoWord } from "./types";
-import { plain, type CameraMove, type Grade, type TransitionKind, type V2Card, type V2CardKind, type V2NewsCard, type V2Props } from "./v2types";
+import { BEAT_TEXT_MS, plain, type CameraMove, type Grade, type TransitionKind, type V2Beat, type V2Card, type V2CardKind, type V2NewsCard, type V2Props } from "./v2types";
 
 /** The on-screen text the script step saves for each video (Variant.style). */
 export type V2Text = {
@@ -151,6 +151,9 @@ export type V2Input = {
   beat?: boolean;
 };
 
+/** How long the follow pill stays on screen (VideoV2.tsx FollowPill). */
+const FOLLOW_MS = 2600;
+
 /** When the 4-second beat happens (ms). */
 export const BEAT_MS = 4000;
 
@@ -175,6 +178,47 @@ export function planBeat(opts: {
   const key = new Set(opts.emphasis.map(plain));
   const word = opts.words.find((w) => w.startMs >= 3200 && w.startMs <= 6500 && key.has(plain(w.text)));
   return { atMs, text: word ? word.text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu, "") : "" };
+}
+
+/** Pop words are searched in this part of the video (ms): scene 2, right after the hook text has gone. */
+const POP_FROM_MS = 3000;
+const POP_TO_MS = 7000;
+
+/**
+ * FIRST 8 SECONDS (2026-12-22): the zoom stays at 4 s, but the text follows the voice.
+ *   - It pops WHEN ITS WORDS ARE SPOKEN. Before, "TECTONIC COLLISION" popped while the voice said "Mount Everest...".
+ *   - popText the voice does not say there is not shown; a key word spoken there is used instead, else zoom only.
+ *   - Never while a number card is on screen. planBeat only looked at cards that START near 4 s, so a card that
+ *     came at 2.7 s was still there and "GIANT GRASS" was drawn on top of "91 cm".
+ */
+export function planSpokenBeat(opts: {
+  durationMs: number;
+  popText?: string;
+  words: VideoWord[];
+  emphasis: string[];
+  cards: { startMs: number; endMs: number }[];
+}): V2Beat | null {
+  if (opts.durationMs < 7000) return null;
+  const zoomOnly = { atMs: BEAT_MS, text: "" };
+  const near = opts.words.filter((w) => w.startMs >= POP_FROM_MS && w.startMs <= POP_TO_MS && plain(w.text));
+  const free = (atMs: number) => !opts.cards.some((c) => c.startMs < atMs + BEAT_TEXT_MS && c.endMs > atMs);
+  const show = (said: VideoWord[]) => ({
+    atMs: BEAT_MS,
+    // The words as the voice says them, without the comma or full stop around them.
+    text: said.map((w) => w.text).join(" ").replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{M}\p{N}%]+$/gu, ""),
+    textAtMs: said[0]!.startMs,
+  });
+
+  // 1. The script's popText, when the voice really says these words in a row.
+  const wanted = (opts.popText ?? "").normalize("NFC").split(/\s+/).map(plain).filter(Boolean).slice(0, 3);
+  for (let i = 0; wanted.length && i + wanted.length <= near.length; i++) {
+    const said = near.slice(i, i + wanted.length);
+    if (said.every((w, k) => plain(w.text) === wanted[k]) && free(said[0]!.startMs)) return show(said);
+  }
+  // 2. A key word of the scene that is spoken there.
+  const key = new Set(opts.emphasis.map(plain));
+  const word = near.find((w) => key.has(plain(w.text)) && free(w.startMs));
+  return word ? show([word]) : zoomOnly;
 }
 
 const DEFAULT_FOLLOW = { en: "Follow for Part 2", ne: "भाग २ का लागि फलो गर्नुहोस्" };
@@ -258,14 +302,25 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
     }
   }
 
+  const timedNews = input.news ? timeNewsCards(input.news.cards, lines, cards, words) : [];
   // FIX LIST: the 4-second beat (zoom + text pop) with a whoosh and a pop sound.
-  const beat = input.beat && !input.wide && !isNews ? planBeat({ durationMs: input.durationMs, popText: t.popText, words, emphasis, cards }) : null;
+  const beat: V2Beat | null = input.beat && !input.wide && !isNews
+    ? firstSecondsOn()
+      ? planSpokenBeat({ durationMs: input.durationMs, popText: t.popText, words, emphasis, cards: [...cards, ...timedNews] })
+      : planBeat({ durationMs: input.durationMs, popText: t.popText, words, emphasis, cards })
+    : null;
   if (beat) {
     sfx.push({ atMs: beat.atMs - 120, src: job.url("whoosh.wav"), volume: cine ? 0.2 : 0.3 });
-    if (beat.text) sfx.push({ atMs: beat.atMs, src: job.url("pop.wav"), volume: cine ? 0.24 : 0.32 });
+    if (beat.text) sfx.push({ atMs: beat.textAtMs ?? beat.atMs, src: job.url("pop.wav"), volume: cine ? 0.24 : 0.32 });
   }
   // Owner's Sherpa sample: the payoff gets its own big text ("Carried by Sherpas"), unless a card is on screen then.
-  const payoffPop = beat ? planPayoffPop({ payoffText: t.payoffText, payoff, cards }) : null;
+  // The pop text can now come later than 4 s, so it counts as a card here: never two big texts at once.
+  const popped = beat?.text && beat.textAtMs !== undefined ? [{ startMs: beat.textAtMs, endMs: beat.textAtMs + BEAT_TEXT_MS }] : [];
+  const payoffPop = beat ? planPayoffPop({ payoffText: t.payoffText, payoff, cards: [...cards, ...popped] }) : null;
+  // FIRST 8 SECONDS: a short without an "open_loop" line showed the follow pill at 40% of the video, before the
+  // payoff. Now it waits for the last seconds, when the viewer has seen what the video gives.
+  const followAtEnd = Boolean(beat) && firstSecondsOn() && !lines.some((l) => l.purpose === "open_loop");
+  const followAtMs = followAtEnd ? Math.max(0, input.durationMs - FOLLOW_MS) : (loop?.startMs ?? 0);
 
 
 
@@ -275,7 +330,7 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
     .filter((c) => c.title && c.startMs >= 2800)
     .map((c, i) => ({ ...c, n: i + 1 }));
   const clear = <T extends { startMs: number; endMs: number }>(list: T[]) => keepClearOf(list, chapters.map((c) => ({ startMs: c.startMs, endMs: c.startMs + CHAPTER_MS })));
-  const newsCards = input.news ? clear(timeNewsCards(input.news.cards, lines, cards, words)) : [];
+  const newsCards = clear(timedNews);
 
   return {
     language,
@@ -302,8 +357,8 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
     follow:
       input.follow !== undefined
         ? input.follow
-        : !isNews && loop && loop.startMs > 3000
-          ? { atMs: loop.startMs, text: t.followText || DEFAULT_FOLLOW[language] }
+        : !isNews && loop && followAtMs > 3000
+          ? { atMs: followAtMs, text: t.followText || DEFAULT_FOLLOW[language] }
           : null,
     wide: Boolean(input.wide),
     chapters,
