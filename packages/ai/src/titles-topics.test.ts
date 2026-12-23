@@ -5,7 +5,7 @@ import { hasNepalLink, pickTitle, TITLE_MAX, titleLength, titleProblems, titleRu
 import type { Research } from "./research";
 import { bestTitle, writeScript } from "./script";
 import { suggestTopic } from "./topic";
-import { topicFocusOn, worldTopicThisWeek } from "./topic-focus";
+import { hasBigNumberOrRecord, topicFocusOn, worldTopicThisWeek } from "./topic-focus";
 
 const realFetch = globalThis.fetch;
 const savedEnv = { ...process.env };
@@ -116,4 +116,20 @@ test("topic picker: a second world topic in 7 days is rejected, a first one or a
   fakeGemini([octopus]);
   process.env.TOPIC_FOCUS = "off";
   assert.equal((await suggestTopic({ recentTitles: [], recent: world })).costs.length, 1);
+});
+
+test("night of 22 Dec: a year is not the title's number, and 3 words are not a title", () => {
+  const year = "1979 Swayambhunath Stupa UNESCO Site in Nepal";
+  const eyes = "Swayambhunath's eyes watch all four directions";
+  assert.ok(titleProblems(year).includes("starts with a year"));
+  assert.equal(pickTitle([year, eyes], { subject: ["swayambhunath"] }), eyes);
+  assert.equal(pickTitle(["१९७९ मा युनेस्कोले जोगाएको स्वयम्भूनाथ", "स्वयम्भूनाथका आँखाले चारै दिशा हेर्छन्"]), "स्वयम्भूनाथका आँखाले चारै दिशा हेर्छन्");
+  assert.equal(pickTitle(["355 बाघ नेपालमा", "नेपालमा अहिले 355 पाटेबाघ छन्"]), "नेपालमा अहिले 355 पाटेबाघ छन्");
+});
+
+test("topic idea: a big number or a record is needed, a year is not enough", () => {
+  assert.equal(hasBigNumberOrRecord("Why the stupa stares at everyone\nIt has watched since 1979."), false);
+  assert.equal(hasBigNumberOrRecord("Nepal has 355 tigers"), true);
+  assert.equal(hasBigNumberOrRecord("Eight of the highest peaks"), true);
+  assert.equal(hasBigNumberOrRecord("The world's only flag that is not a rectangle"), true);
 });

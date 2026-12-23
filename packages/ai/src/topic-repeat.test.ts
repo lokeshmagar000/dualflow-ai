@@ -145,3 +145,10 @@ test("verbs and general words are not a subject (night of 2026-12-23)", () => {
   assert.equal(repeatedTopic("Why wild elephants return to Nepal", recent), null);
   assert.equal(repeatedTopic("Nepal's snow leopards hunt at night", recent)?.subject, "snow leopards");
 });
+
+test("night of 22 Dec: two known subjects with one shared verb are not a repeat; the thing after 'than' is not the subject", () => {
+  const old = (title: string) => [{ title, createdAt: new Date() }];
+  assert.equal(repeatedTopic("Tigers roam Nepal's plains", old("Snow leopards roam Nepal's peaks")), null); // two known subjects
+  assert.equal(repeatedTopic("Nepal's elephant polo cup", old("Why clouds weigh more than a million elephants")), null);
+  assert.ok(repeatedTopic("Nepal's 355 tigers", old("Why Nepal shelters over two hundred royal Bengal tigers")));
+});

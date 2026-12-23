@@ -5,7 +5,7 @@
  * world science got 12-290. So a topic with no Nepal link may come at most once a week, checked by code.
  * Your own ideas are never blocked.
  */
-import { contentRules, hasNepalLink } from "@dualflow/shared";
+import { contentRules, hasNepalLink, hasNumber, surpriseNumbers } from "@dualflow/shared";
 import type { RecentTopic } from "./topic-repeat";
 
 const WORLD_DAYS = 7;
@@ -17,6 +17,14 @@ export function topicFocusOn(env: Record<string, string | undefined> = process.e
 /** The world topic made in the last 7 days, or null. */
 export function worldTopicThisWeek(recent: RecentTopic[], now = new Date()): RecentTopic | null {
   return recent.find((t) => now.getTime() - t.createdAt.getTime() < WORLD_DAYS * 86_400_000 && !hasNepalLink(t.title)) ?? null;
+}
+
+const RECORD = /\b(only|than|times|deepest|highest|tallest|biggest|largest|smallest|oldest|longest|fastest|youngest|rarest|world'?s (most|first)|half|double|twice|triple)\b/i;
+
+/** True when the idea has a number that is not just a year, or has a record or a comparison. */
+export function hasBigNumberOrRecord(text: string): boolean {
+  const words = text.replace(/[0-9०-९][0-9०-९,.]*/g, " ");
+  return surpriseNumbers(text).length > 0 || RECORD.test(text) || hasNumber(words);
 }
 
 /** Lines for the topic prompt. */
