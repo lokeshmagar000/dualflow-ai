@@ -98,7 +98,7 @@ test("caption: 2 lines + question + 3 hashtags for shorts; full videos keep the 
     description: "Nepal had 100 rhinos left. Now 752.\nRangers guard them day and night in Chitwan.\nHow did Nepal do it?\n\n📷 Photos: Unsplash: Ram K",
     hashtags: ["rhino", "chitwan", "nepal", "shorts", "NamasteFacts"],
   };
-  const env = {};
+  const env = { SOCIAL_TAGS: "off" }; // the fix-list caption; the 5-tag one is in social-tags.test.ts
   assert.equal(
     captionText(v, { language: "en", format: "SHORT", env }),
     "Nepal had 100 rhinos left. Now 752.\nRangers guard them day and night in Chitwan.\n\nHow did Nepal do it?\n\n#rhino #nepal #NamasteFacts",
@@ -106,7 +106,7 @@ test("caption: 2 lines + question + 3 hashtags for shorts; full videos keep the 
   // Full video, or RETENTION_RULES=off: unchanged.
   const old = captionText(v);
   assert.equal(captionText(v, { language: "en", format: "LONG", env }), old);
-  assert.equal(captionText(v, { language: "en", format: "SHORT", env: { RETENTION_RULES: "off" } }), old);
+  assert.equal(captionText(v, { language: "en", format: "SHORT", env: { ...env, RETENTION_RULES: "off" } }), old);
   assert.doesNotMatch(captionText(v, { language: "en", format: "SHORT", env }), /TITLE:|📷/);
 });
 
@@ -147,7 +147,7 @@ test("owner's Sherpa sample: an everyday-life comparison hook passes; a slow bio
 test("the Sherpa sample caption: TITLE: never leaks, 3 tags, question kept", () => {
   const c = captionText(
     { title: "TITLE: The Sherpa Who Guides Where Maps End", description: "He made the first winter K2 summit in 2021.\nWho is your Himalayan hero?", hashtags: ["sherpa", "nepal", "himalaya", "shorts", "NamasteFacts"] },
-    { language: "en", format: "SHORT", env: {} },
+    { language: "en", format: "SHORT", env: { SOCIAL_TAGS: "off" } },
   );
   assert.equal(c, "The Sherpa Who Guides Where Maps End\nHe made the first winter K2 summit in 2021.\n\nWho is your Himalayan hero?\n\n#sherpa #nepal #NamasteFacts");
 });
