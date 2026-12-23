@@ -246,7 +246,10 @@ const script: Step = async (data) => {
   if (personFirstOn() && savedPerson.person && !savedPerson.personCheck) await checkPersonPhotos(story, savedPerson.person);
 
   const personShort = isPersonShort(story);
+  // This script + one longer version, with the usual requests kept for the other language.
+  const mayAskLonger = await assertGeminiQuota(story.workspaceId, 2 + GEMINI_REQUESTS_KEPT).then(() => true, () => false);
   const { script, costs } = await writeScript({
+    mayAskLonger,
     language: variant.language as Language,
     title: story.topic.title,
     format: story.format,

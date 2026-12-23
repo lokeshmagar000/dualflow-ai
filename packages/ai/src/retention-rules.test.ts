@@ -17,7 +17,7 @@ import {
   spokenWordCount,
 } from "@dualflow/shared";
 import { topicProblem } from "./topic";
-import { retryNote, v3Problems, type Script } from "./script";
+import { retryNote, v3Problems, writeScript, type Script } from "./script";
 
 test("RETENTION_RULES: on by default; off, or CONTENT_RULES=v2, turns it off", () => {
   assert.equal(retentionRulesOn({}), true);
@@ -58,6 +58,7 @@ test("length: too many words for 25-30 seconds is a problem; the owner's model s
   assert.deepEqual(retentionProblems({ lines: long, language: "en" }).map((p) => p.split(" (")[0]), ["too long"]);
   assert.deepEqual(retentionProblems({ lines: ["Discover Nepal's birds.", "They are pretty."], language: "en" }), [
     "the hook does not say the surprise first",
+    "too short (6 words, at least 50)",
     "the last line is not a short question",
   ]);
 });
@@ -76,7 +77,7 @@ test("script check: the fix-list problems join the V3 problems in ONE retry note
   const off = v3Problems({ script: s, hookStrong: true });
   const on = v3Problems({ script: s, hookStrong: true }, { language: "en" });
   assert.equal(off.length, 0);
-  assert.deepEqual(on, ["the hook does not say the surprise first", "the last line is not a short question"]);
+  assert.deepEqual(on, ["the hook does not say the surprise first", "too short (14 words, at least 50)", "the last line is not a short question"]);
   const note = retryNote(on);
   assert.match(note, /SAY THE SURPRISE/);
   assert.match(note, /short question/);
@@ -155,4 +156,54 @@ test("full video research must stand on web pages (FULL VIDEO V2)", async () => 
   const { checkWebSearch } = await import("./research");
   assert.throws(() => checkWebSearch(0), /no web pages/);
   assert.doesNotThrow(() => checkWebSearch(3));
+});
+
+/* TOO SHORT (2026-12-23): three of four night videos were 15-20 s. */
+const shortLines = ["355 wild tigers thrive in Nepal.", "Southern Nepal offers rich river valleys.", "Abundant prey allows males to grow massive.", "Two Chitwan males topped 270 kilograms.", "Would you track one?"];
+const longer = ["355 wild tigers thrive in Nepal.", "Southern Nepal gives them rich river valleys. Deer, wild boar and tall grass are all in one place.", "So much food changes their bodies. Males here grow bigger than tigers in most other forests.", "Two males caught in Chitwan topped 270 kilograms. No heavier wild tiger has ever been reported.", "Would you track one?"];
+
+test("too short: five one-sentence lines are a problem, a 25 s script is not", () => {
+  assert.match(retentionProblems({ lines: shortLines, language: "en" }).join(), /^too short \(\d+ words, at least 50\)$/);
+  assert.deepEqual(retentionProblems({ lines: longer, language: "en" }), []);
+  assert.match(retryNote(["too short (30 words, at least 50)"]), /30 words.*FROM THE FACTS/);
+});
+
+/** writeScript with a fake Gemini. `answers`: the lines of each answer in turn; null = busy. */
+async function write(answers: (string[] | null)[], mayAskLonger: boolean) {
+  const realFetch = globalThis.fetch;
+  const env = { ...process.env };
+  Object.assign(process.env, { AI_PROVIDER: "gemini", GEMINI_API_KEY: "test-key", GEMINI_FALLBACK_MODEL: "" });
+  for (const k of ["ANTHROPIC_API_KEY", "AI_MODE", "RETENTION_RULES", "CONTENT_RULES", "VIDEO_STYLE"]) delete process.env[k];
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    const lines = answers[calls++];
+    if (!lines) return new Response("busy", { status: 503 });
+    const answer = {
+      title: "355 tigers in Nepal", description: "Tigers", hashtags: ["tiger"], thumbnailHeadline: "355 TIGERS", titleOptions: [], hookOptions: [],
+      scenes: lines.map((text, i) => ({ order: i + 1, text, parts: [] })),
+      hookLines: ["355 tigers"], hookHighlight: 0, topicChip: "Tigers", emphasis: [], cards: [], followText: "", commentQuestion: "", popText: "", payoffText: "",
+      newsCards: [], people: [], chapterTitles: [], shortHooks: [],
+    };
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(answer) }] } }] }));
+  }) as typeof fetch;
+  try {
+    const research = {
+      summary: "Nepal has 355 tigers.", facts: [{ claim: "Nepal has 355 tigers", sourceUrl: "" }, { claim: "Two males exceeded 270 kilograms", sourceUrl: "" }],
+      visualPlan: lines5.map((purpose) => ({ purpose, idea: "tigers", visualQuery: "tiger", backupQuery: "", altQuery: "", newsPhoto: "", mustShow: "", proves: "", shot: "" })),
+      focus: "", broll: [], chapters: [], thumbnailQuery: "", grade: "", subject: "tigers", heroShot: { query: "", mustShow: "" }, person: "",
+    } as unknown as Parameters<typeof writeScript>[0]["research"];
+    const r = await writeScript({ language: "en", title: "355 tigers", format: "SHORT", research, mayAskLonger });
+    return { calls, words: spokenWordCount(r.script.scenes.map((s) => s.text)), requests: r.costs.length };
+  } finally {
+    globalThis.fetch = realFetch;
+    process.env = env;
+  }
+}
+const lines5 = ["hook", "point", "example", "payoff", "loop_back"];
+
+test("too short: asked once more only when requests are left; a busy AI keeps the first script", async () => {
+  const short = spokenWordCount(shortLines);
+  assert.deepEqual(await write([shortLines, longer], true), { calls: 2, words: spokenWordCount(longer), requests: 2 });
+  assert.deepEqual(await write([shortLines, longer], false), { calls: 1, words: short, requests: 1 });
+  assert.deepEqual(await write([shortLines, null], true), { calls: 2, words: short, requests: 1 });
 });
