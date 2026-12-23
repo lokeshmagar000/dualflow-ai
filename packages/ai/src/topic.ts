@@ -15,7 +15,7 @@ import { isMockAI } from "./mock";
 import { withGeminiBackup } from "./provider";
 import { askGeminiJson } from "./gemini";
 import { notesWithPerson } from "./topic-person";
-import { topicFocusNote, topicFocusOn, worldTopicThisWeek } from "./topic-focus";
+import { hasBigNumberOrRecord, topicFocusNote, topicFocusOn, worldTopicThisWeek } from "./topic-focus";
 import { repeatedTopic, topicRepeatOn, usedSubjectsNote, type RecentTopic } from "./topic-repeat";
 import {
   contentRules,
@@ -239,6 +239,8 @@ const NO_PHOTO = 8;
 export function topicProblem(idea: Pick<TopicIdea, "title" | "hook" | "notes">): string {
   if (isWeakTopic(idea.title)) return "is a space or weather topic (our weakest kind)";
   if (!hookIsStrong(idea.hook ?? "")) return "has no big number or comparison in its hook";
+  // A hook like "it stares at everyone" let a year become the video's number (night of 2026-12-22).
+  if (topicFocusOn() && !hasBigNumberOrRecord(`${idea.title}\n${idea.hook ?? ""}`)) return "has no big number, record or comparison (a year does not count)";
   if (retentionRulesOn()) {
     // Fix list (2026-12-10): date-history topics lose; the hook must say the surprise in its first words.
     if (isDateHistoryTopic(`${idea.title}\n${idea.hook ?? ""}`)) return "is a date-history topic (a year is not a surprise; our weakest kind)";

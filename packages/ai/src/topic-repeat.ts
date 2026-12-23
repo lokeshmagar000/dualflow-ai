@@ -38,6 +38,9 @@ const SUBJECTS: [name: string, words: RegExp][] = [
   ["Nepal's flag", /\bflag\b/i],
   ["rhinos", /\brhinos?(ceros(es)?)?\b/i],
   ["snow leopards", /\bsnow leopards?\b/i],
+  ["tigers", /\btigers?\b/i],
+  ["elephants", /\belephants?\b/i],
+  ["Swayambhunath", /\bswayambhu(nath)?\b|\bmonkey temple\b/i],
   ["red pandas", /\bred pandas?\b/i],
   ["honeybees", /\b(honey ?)?bees?\b/i],
   ["spiders", /\bspiders?\b/i],
@@ -59,18 +62,22 @@ const GENERAL = new Set(
     "break breaks rule bloom blooms color colors stop stops wear wears make makes fit fits sit sits above below inside entire tiny every single strand " +
     "highest tallest largest biggest smallest deepest steepest longest oldest higher taller larger bigger smaller deeper longer older " +
     "more most less than over under almost only half double twice times year years day days meter meters high hundred thousand million " +
+    "wild wildest royal lowland famous rare giant ancient shelter shelters protect protects save saves guard guards hide hides stare stares watch watches " +
     "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen twenty thirty forty fifty sixty seventy eighty ninety " +
     "that this with from into their they have been your what when where which while the and for are has its how why who does can"
   ).split(" "),
 );
 
+/** "Clouds weigh more than a million elephants" is about clouds: what comes after "than" is only the comparison. */
+const withoutComparison = (title: string) => title.replace(/\bthan\b.*$/i, "");
+
 function subjectsOf(title: string): string[] {
-  return SUBJECTS.filter(([, words]) => words.test(title)).map(([name]) => name);
+  return SUBJECTS.filter(([, words]) => words.test(withoutComparison(title))).map(([name]) => name);
 }
 
 /** Special words of a title, without "'s" and the plural s: "Nepal's Sky Caves" -> ["cave"]. */
 function specialWords(title: string): Set<string> {
-  const words = title.toLowerCase().replace(/[’']s\b/g, "").match(/[\p{L}\p{M}]+/gu) ?? [];
+  const words = withoutComparison(title).toLowerCase().replace(/[’']s\b/g, "").match(/[\p{L}\p{M}]+/gu) ?? [];
   return new Set(
     words
       .filter((w) => w.length >= 4 && !GENERAL.has(w))
@@ -96,6 +103,8 @@ export function repeatedTopic(title: string, recent: RecentTopic[], opts: { now?
     if (!inside(old, opts.days ?? topicRepeatDays())) continue;
     const same = subjectsOf(old.title).find((s) => subjects.includes(s));
     if (same) return { subject: same, title: old.title };
+    // Both titles have a known subject and they differ (tigers / snow leopards): a shared verb is not a repeat.
+    if (subjects.length && subjectsOf(old.title).length) continue;
     const word = [...specialWords(old.title)].find((w) => special.has(w));
     if (word) return { subject: word, title: old.title };
   }

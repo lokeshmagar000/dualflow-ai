@@ -20,6 +20,7 @@ export const TITLE_MAX = 50;
 /** The title lines of the script prompt. No example facts on purpose: the AI copies them. */
 export const TITLE_PROMPT = `- title: the video's one surprise as a short headline, at most ${TITLE_MAX} characters.
   The exact number, in digits, and the subject's name both come in the first words. No number in the facts = the record or comparison first.
+  A year is not a surprise: never open with one. Write a full thought, at least 4 words.
   Say WHAT is surprising. Never open with "Why", "How", "Discover" or "Did you know" (or the same in Nepali).
   No clickbait the video does not answer, no hashtags or emojis in the title, never a label like "TITLE:".
 - titleOptions: 3 more titles for the same surprise and the same number, each built differently:
@@ -33,14 +34,24 @@ export function titleLength(title: string): number {
   return [...title.normalize("NFC").replace(/\p{M}/gu, "").trim()].length;
 }
 
+/** The numbers of a text that can surprise: a bare year ("1979", "२०७९") is a date, not a big number. */
+export function surpriseNumbers(text: string): string[] {
+  return numbersOf(text).filter((n) => !/^(1[89]|20)[0-9]{2}$/.test(n));
+}
+
+const wordCount = (title: string) => title.trim().split(/\s+/).filter(Boolean).length;
+const isYearFirst = (title: string) => numbersOf(title.trim().split(/\s+/)[0] ?? "").length > 0 && !surpriseNumbers(title.trim().split(/\s+/)[0]!).length;
+
 /** What breaks the title rules (empty = fine). Used for the score and the log. */
 export function titleProblems(title: string): string[] {
   const out: string[] = [];
   const length = titleLength(title);
   if (length > TITLE_MAX) out.push(`${length} characters (over ${TITLE_MAX})`);
   if (length < 10) out.push("too short");
+  if (wordCount(title) < 4) out.push("not a full thought");
   if (WEAK_OPENER.test(title)) out.push("weak opener");
-  if (numbersOf(title).length && !numbersOf(title.trim().split(/\s+/).slice(0, 4).join(" ")).length) out.push("number too late");
+  if (isYearFirst(title)) out.push("starts with a year");
+  if (surpriseNumbers(title).length && !surpriseNumbers(title.trim().split(/\s+/).slice(0, 4).join(" ")).length) out.push("number too late");
   return out;
 }
 
@@ -58,7 +69,9 @@ export function scoreTitle(title: string, ctx: TitleContext = {}): number {
   if (length <= TITLE_MAX) score += 3;
   else if (length > TITLE_MAX + 15) score -= 3;
   if (length < 10) score -= 10;
-  if (numbers.length) score += titleProblems(title).includes("number too late") ? 1 : 4;
+  if (wordCount(title) < 4) score -= 3;
+  if (isYearFirst(title)) score -= 5;
+  if (surpriseNumbers(title).length) score += titleProblems(title).includes("number too late") ? 1 : 4;
   if (hasComparison(title)) score += 1;
   if (ctx.subject?.length && namesSubject(title, ctx.subject)) score += 2;
   if (WEAK_OPENER.test(title)) score -= 6;
