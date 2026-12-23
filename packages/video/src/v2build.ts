@@ -14,7 +14,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { ambienceFor } from "./cinema";
-import { firstSecondsOn, subjectRulesOn } from "@dualflow/shared";
+import { firstSecondsOn, nepaliDigits, subjectRulesOn } from "@dualflow/shared";
 import { ambience, ding, heartbeat, hit, impact, musicBed, newsBed, newsSting, pop, riser, toWav, whoosh } from "./sfx";
 import type { Media, VideoWord } from "./types";
 import { BEAT_TEXT_MS, plain, type CameraMove, type Grade, type TransitionKind, type V2Beat, type V2Card, type V2CardKind, type V2NewsCard, type V2Props } from "./v2types";
@@ -247,6 +247,8 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
   const payoff = lines.find((l) => l.purpose === "payoff") ?? lines.at(-2);
   const loop = lines.find((l) => l.purpose === "open_loop") ?? lines[Math.floor(lines.length * 0.4)];
   const wanted = (t.cards?.length ? t.cards : t.numberCard ? [t.numberCard] : []).filter((c) => c.order > 0 && c.big);
+  // Owner's rule (2026-12-15): a Nepali video shows ०-९. The script sometimes writes "355" on a card.
+  const shownDigits = (text: string) => (language === "ne" ? nepaliDigits(text) : text);
   const used = new Set<number>();
   const cards: V2Card[] = [];
   for (const c of wanted.slice(0, input.maxCards ?? 3)) {
@@ -259,7 +261,7 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
     if (startMs > line.endMs + 400) continue;
     used.add(line.order);
     const kind = subjectOn ? cardKindAuto(c.big, (c as { kind?: string }).kind) : cardKind(c.big, (c as { kind?: string }).kind);
-    cards.push({ startMs, endMs: Math.max(line.endMs + 300, startMs + (kind === "number" ? 2200 : 2800)), big: c.big, small: c.small ?? "", kind });
+    cards.push({ startMs, endMs: Math.max(line.endMs + 300, startMs + (kind === "number" ? 2200 : 2800)), big: shownDigits(c.big), small: shownDigits(c.small ?? ""), kind });
   }
   // Cards must not overlap: cut the earlier one short.
   cards.sort((a, b) => a.startMs - b.startMs);

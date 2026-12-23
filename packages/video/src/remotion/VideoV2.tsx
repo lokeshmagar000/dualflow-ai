@@ -18,7 +18,7 @@
 import { useMemo } from "react";
 import { AbsoluteFill, Audio, Easing, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { FPS } from "../types";
-import { BEAT_TEXT_MS, plain, type TransitionKind, type V2Card, type V2Props } from "../v2types";
+import { BEAT_TEXT_MS, bigTextTimes, PAYOFF_POP_MS, plain, type TransitionKind, type V2Card, type V2Props } from "../v2types";
 import { GRADE_LOOK, captionTop } from "../cinema";
 import { Background, Brand, CINEMA, CINEMA_FONT, HEADLINE_FONT, useFonts } from "./common";
 import { LOGO } from "./Logo";
@@ -148,7 +148,7 @@ export function VideoV2(props: V2Props) {
         </Sequence>
       ) : null}
       {props.payoffPop?.text ? (
-        <Sequence from={ms(props.payoffPop.atMs)} durationInFrames={ms(2000)}>
+        <Sequence from={ms(props.payoffPop.atMs)} durationInFrames={ms(PAYOFF_POP_MS)}>
           <BeatPop text={props.payoffPop.text} language={props.language} />
         </Sequence>
       ) : null}
@@ -312,6 +312,7 @@ function CineCaptions({ props, emphasis }: { props: V2Props; emphasis: Set<strin
   const { fps } = useVideoConfig();
   const layout = useLayout();
   const pages = useMemo(() => buildPages(props.words), [props.words]);
+  const bigTexts = useMemo(() => bigTextTimes(props), [props]);
   // The big reveal: from the flash transition, for about 4 seconds.
   const reveal = props.shots.find((s) => s.transition === "flash");
   const nowMs = (frame / fps) * 1000;
@@ -322,7 +323,9 @@ function CineCaptions({ props, emphasis }: { props: V2Props; emphasis: Set<strin
   });
   if (!page || nowMs < HOOK_HOLD * 1000 - 200) return null;
   const shot = [...props.shots].reverse().find((s) => s.startMs <= page.startMs);
-  const top = captionTop(shot?.media?.subjectZone, layout.wide);
+  // Checked for the whole page, so the words never jump while they are being read.
+  const topBusy = bigTexts.some((b) => b.startMs < page.endMs + 400 && b.endMs > page.startMs - 60);
+  const top = captionTop(shot?.media?.subjectZone, layout.wide, topBusy);
   const en = props.language === "en";
   const size = (en ? 86 : 92) * layout.capScale;
   return (

@@ -156,6 +156,19 @@ export type V2Beat = { atMs: number; text: string; textAtMs?: number };
 
 /** How long the pop text stays on screen (also used to keep it away from number cards). */
 export const BEAT_TEXT_MS = 1700;
+/** How long the payoff text stays on screen. */
+export const PAYOFF_POP_MS = 2000;
+
+/** When a big text (number card, 4-second pop, payoff pop) is on the upper part of the screen. */
+export function bigTextTimes(p: Pick<V2Props, "cards" | "beat" | "payoffPop">): { startMs: number; endMs: number }[] {
+  const out = p.cards.map((c) => ({ startMs: c.startMs, endMs: c.endMs }));
+  if (p.beat?.text) {
+    const at = p.beat.textAtMs ?? p.beat.atMs;
+    out.push({ startMs: at, endMs: at + BEAT_TEXT_MS });
+  }
+  if (p.payoffPop?.text) out.push({ startMs: p.payoffPop.atMs, endMs: p.payoffPop.atMs + PAYOFF_POP_MS });
+  return out;
+}
 
 /** Lower case, no punctuation: used to match key words. */
 export const plain = (w: string) => w.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");

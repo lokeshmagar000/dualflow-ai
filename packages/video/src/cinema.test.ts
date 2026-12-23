@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { captionTop, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, numbersIn, planCamera, qualityCheck, shotTypeOf, spokenNumbers, unsupportedNumbers } from "./cinema";
+import { bigTextTimes } from "./v2types";
 import { pickFile, sharpnessOf } from "./stock";
 
 test("shot types: the AI's answer, else a guess from the words", () => {
@@ -173,4 +174,21 @@ test("Nepali number words are read too, so the Nepali video's numbers get checke
   // The check: the Nepali line says 181, the facts say 208 -> flagged; a matching fact -> fine.
   assert.deepEqual(unsupportedNumbers(["एक सय एक्कासी प्रजातिका स्तनधारी"], ["Nepal has 208 mammal species."]), ["181"]);
   assert.deepEqual(unsupportedNumbers(["एक सय एक्कासी प्रजातिका स्तनधारी"], ["Nepal is home to 181 mammal species."]), []);
+});
+
+test("captions stay low while a big number or pop text is at the top (night of 2026-12-23)", () => {
+  assert.equal(captionTop("bottom", false, true), "60%");
+  assert.equal(captionTop("bottom", true, true), "72%");
+  assert.equal(captionTop("middle", false, true), "66%");
+  const times = bigTextTimes({
+    cards: [{ startMs: 2700, endMs: 5500, big: "1979", small: "UNESCO" }],
+    beat: { atMs: 4000, text: "STEPS", textAtMs: 6500 },
+    payoffPop: { atMs: 13000, text: "UNITY" },
+  });
+  assert.deepEqual(times.map((t) => t.startMs), [2700, 6500, 13000]);
+});
+
+test("number check: both spellings of 70 are known", () => {
+  assert.deepEqual(unsupportedNumbers(["चितवनका दुई बाघ दुई सय सत्तर किलोग्राम नाघे।"], ["Two male tigers exceeded 270 kilograms."]), []);
+  assert.deepEqual(unsupportedNumbers(["दुई सय सत्तरी किलोग्राम"], ["It weighed 200 kilograms."]), ["270"]);
 });

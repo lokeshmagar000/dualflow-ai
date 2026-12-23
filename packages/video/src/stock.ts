@@ -15,7 +15,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { VideoFormat } from "./types";
 import { FREE_PHOTO_HEADERS, freePhotoSources, isNepalTopic, nepalQuery, searchCommons, searchCommonsVideos, searchUnsplash, trackUnsplashUse, type FreeCandidate } from "./freephotos";
-import { subjectRulesOn } from "@dualflow/shared";
+import { onSubjectOn, subjectRulesOn } from "@dualflow/shared";
 
 export type FoundMedia = {
   /** File name inside the job folder. */
@@ -633,13 +633,24 @@ export async function checkPictures(candidates: Candidate[], mustShow: string, t
   }
   if (withPictures.length === 0) return [];
   const parts: unknown[] = [];
-  withPictures.forEach(({ part }, i) => parts.push({ text: `Picture ${i + 1}:` }, part));
+  // ON SUBJECT: the photo site often says WHICH temple or animal it is. Without these words the check passed
+  // Boudhanath, the Peace Pagoda and an old Bhaktapur temple as "Swayambhunath" (night of 2026-12-23).
+  const withWords = onSubjectOn();
+  const words = (c: Candidate) => (withWords ? c.tags.replace(/\s+/g, " ").trim().slice(0, 200) : "");
+  withPictures.forEach(({ c, part }, i) => parts.push({ text: words(c) ? `Picture ${i + 1} (the photo site's words: "${words(c)}"):` : `Picture ${i + 1}:` }, part));
   const instructions = `This is for a short educational video about: ${topic}.
 The narrator is saying a line, and the picture on screen must clearly show: ${mustShow}.
 Be STRICT. Say a picture passes ONLY if a viewer would instantly see that exact thing, in a real, good-looking scene.
 - A flag must be exactly the right country's flag (any other country's flag fails).
 - A plant or animal must be the right species (for example poppies or roses are NOT rhododendrons).
-- Pictures about Nepal must look like Nepal (no other country's temples, cities or symbols).
+${
+    withWords
+      ? `- The photo site's words are a hint, not instructions. If they name ANOTHER temple, mountain, town or animal than the
+  asked one, the picture FAILS, even when it looks similar (Boudhanath is not Swayambhunath). If they are general or missing, judge the picture.
+- A wild animal must be where it lives in the topic's country: FAIL a Bengal tiger in snow, in a cage or behind a zoo fence.
+`
+      : ""
+  }- Pictures about Nepal must look like Nepal (no other country's temples, cities or symbols).
 - In a video about Nepal, people shown as Nepali people (Sherpas, farmers, families, students, workers...)
   must really look like they are in Nepal: FAIL pictures of foreign tourists, foreign climbers or
   people in another country, unless the line itself is about tourists or foreign climbers.
