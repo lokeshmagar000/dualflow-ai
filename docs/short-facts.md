@@ -19,6 +19,14 @@ the script, and it is skipped when fewer than 4 free requests are left.
 **Limits:** Wikipedia can be old or wrong too. A number passes when it is anywhere in the pages, also when it counts something
 else. Small numbers (0-12) are not checked. If fewer than 3 facts pass, all are kept and the log says NOT CHECKED.
 
+## Fixed after the first night (2026-12-23)
+
+- "shelter", "royal", "wild" and "stare" are no longer read as a topic's subject. They sent the tiger video to pages about
+  ShelterBox and a queen, and blocked good topics as "repeated".
+- The Wikipedia page whose title fits the subject best is read first (Swayambhunath, not Boudha Stupa).
+- The topic title's number must be in the facts, not only somewhere on a page. If not, the script is told not to say it.
+- When Gemini is busy and the research step runs again, the notes already written are used again (no second request).
+
 Person shorts, full videos and news keep their own research. Code: `packages/ai/src/short-facts.ts`,
 `checkShortFacts` (apps/worker/src/steps/numbers.ts), `visionModels` (packages/video/src/stock.ts).
 

@@ -96,3 +96,10 @@ test("short facts: title, headline and hook are fixed in the same single request
     process.env = env;
   }
 });
+
+test("short facts: the topic's own number is avoided when only a page (not a fact) has it, for something else", () => {
+  const tigers = { pages: [{ ref: "W1", url: "u", title: "Bengal tiger - Wikipedia", text: "Nepal had 355 tigers in 2022. Males weigh about 200 kg. Chitwan covers 952 km2." }] };
+  const r = checkShortFacts(planFor(["Nepal had 355 tigers", "The count was made in 2022", "Chitwan covers 952 km2"]), tigers, "Why Nepal shelters over two hundred tigers");
+  assert.equal(r.checked, true);
+  assert.ok(r.avoid.includes("200"), r.avoid.join(", "));
+});

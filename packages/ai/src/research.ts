@@ -10,7 +10,7 @@ import { claude, currentModel, fallbackOptions, webSearchTool } from "./client";
 import { claudeCost, type CostLine } from "./cost";
 import { isMockAI, mockResearch } from "./mock";
 import { claudeKeySet, geminiKeySet, withGeminiBackup } from "./provider";
-import { askGemini, askGeminiJson } from "./gemini";
+import { askGemini, askGeminiJson, type GeminiResult } from "./gemini";
 import { chapterPlanOn, contentRules, fullResearchStrict, hookShortsOn, NEUTRAL_RULES, onSubjectOn, personRulesOn, personShortsOn, pivotAndEndingRules, retentionRulesOn, shortFactsOn, subjectRulesOn, videoStyle } from "@dualflow/shared";
 import { fetchPersonPack, fetchTopicPack, personPackNotes, type PersonPack } from "./person-facts";
 import { fetchShortPack, shortPackNotes, usedPages, withRealLinks, type ShortPack } from "./short-facts";
@@ -519,13 +519,34 @@ ${notes}
 }
 
 /**
+ * Notes already written in this run. When Gemini is busy at call 2, the whole step runs again; on 2026-12-23 that
+ * asked for the same notes 8 times for 2 stories. The key is the full question, so another topic never gets them.
+ */
+const notesDone = new Map<string, GeminiResult>();
+type NotesAsk = { system: string; prompt: string; search: boolean };
+
+/** Ask for the notes, or use the ones an earlier failed try already got. */
+async function notesOnce(ask: NotesAsk): Promise<GeminiResult> {
+  const key = JSON.stringify(ask);
+  const saved = notesDone.get(key);
+  if (saved) {
+    console.log("[research] Using the notes from the earlier try (no new AI request).");
+    return saved; // its cost is still new: a try that failed never saved its costs
+  }
+  const notes = await askGemini(ask);
+  notesDone.set(key, notes);
+  return notes;
+}
+
+/**
  * FREE research with Gemini: call 1 searches Google and writes notes,
  * call 2 turns the notes into facts + the visual plan (as checked JSON).
  * Set GEMINI_SEARCH=off if your free key does not allow Google Search.
  */
 async function researchWithGemini(input: ResearchInput): Promise<ResearchResult> {
   const search = (process.env.GEMINI_SEARCH ?? "on").toLowerCase() !== "off";
-  const notes = await askGemini({ system: systemFor(input), prompt: notesPrompt(input), search });
+  const ask: NotesAsk = { system: systemFor(input), prompt: notesPrompt(input), search };
+  const notes = await notesOnce(ask);
   const sourceList = notes.sources.map((s) => `- ${s.title}: ${s.url}`).join("\n");
   const allNotes = sourceList ? `${notes.text}\n\nSources found by search:\n${sourceList}` : notes.text;
 
@@ -534,11 +555,13 @@ async function researchWithGemini(input: ResearchInput): Promise<ResearchResult>
   if (shortPack) {
     const checkedNotes = `${shortPackNotes(shortPack, input.title)}\n\n<notes_from_memory>\n${allNotes}\n</notes_from_memory>`;
     const plan = await planWithGemini(input, checkedNotes);
+    notesDone.delete(JSON.stringify(ask)); // finished: a later remake asks again
     const facts = withRealLinks(plan.research.facts, shortPack);
     return { research: { ...plan.research, facts }, costs: [notes.cost, ...plan.costs], sources: usedPages(facts, shortPack), notes: checkedNotes, shortPack };
   }
 
   const plan = await planWithGemini(input, allNotes);
+  notesDone.delete(JSON.stringify(ask));
   return { research: plan.research, costs: [notes.cost, ...plan.costs], sources: notes.sources, notes: allNotes };
 }
 
