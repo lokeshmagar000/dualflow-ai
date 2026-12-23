@@ -13,7 +13,9 @@ In 1965 only 100 rhinos lived in Chitwan.
 
 Would you visit Chitwan?
 
-#rhino #nepal #NamasteFacts
+📲 Follow us: YouTube @namastefacts.official · Instagram @namastefacts.official · TikTok @namaste.facts · Facebook @namastefactsofficial
+
+#rhino #nepal #NamasteFacts #NamasteFactsOfficial #chitwan
 
 Sources: Ram K (Unsplash), Hari B (CC BY 4.0, Wikimedia Commons), DNPWC rhino count 2021, wwfnepal
 
@@ -21,8 +23,8 @@ Sources: Ram K (Unsplash), Hari B (CC BY 4.0, Wikimedia Commons), DNPWC rhino co
 ```
 
 1. **Title** (first line): paste in the Title box.
-2. **Description**: paste in the Description box.
-3. **Hashtags** (the line starting with `#`): shorts get at most 3, as before.
+2. **Description**: paste in the Description box. Its last line names our own accounts, this language only (see [social-tags.md](social-tags.md)).
+3. **Hashtags** (the line starting with `#`): always 5 (since 2026-12-23).
 4. **Sources** (since 2026-12-13): ONE line, names only, separated by commas, with every credit in this
    one place (`स्रोत: ...` in Nepali). **No links**, because Facebook's free plan refuses text with a URL.
    A web address becomes its name (`wwfnepal.org` -> `wwfnepal`). Wikimedia Commons CC BY photos keep

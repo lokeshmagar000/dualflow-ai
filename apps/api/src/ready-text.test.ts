@@ -91,13 +91,13 @@ test("title and description get their own files (2026-12-10 owner ask): Title bo
   const description = files.find((f) => f.suffix === "-description.txt")!.text;
   // Title file: exactly one line, the title.
   assert.equal(title, `${ne.title}\n`);
-  // Description file: no title, the fact, the question, the one required credit, max 3 hashtags; no sources.
+  // Description file: no title, the fact, the question, the one required credit, max 5 hashtags; no sources.
   assert.ok(!description.includes("एक सयभन्दा बढी"), "the description must not repeat the title");
   assert.match(description, /२०८ प्रजातिका/);
   assert.match(description, /मन पर्छ\?/);
   assert.match(description, /📷 फोटो\/भिडियो: Ninara31 \(CC BY 2\.0\), Wikimedia Commons/);
   assert.doesNotMatch(description, /स्रोत|DNPWC/);
-  assert.ok((description.match(/#/g) ?? []).length <= 3);
+  assert.ok((description.match(/#/g) ?? []).length <= 5);
   // The caption = the title + the description (nothing lost, nothing extra).
   assert.equal(captionOf(files).replace(/\s+/g, " "), `${ne.title}\n${description}`.replace(/\s+/g, " "));
 });
@@ -142,7 +142,9 @@ test("sources as NAMES only (2026-12-13): one comma line, all credits together, 
   const text = zipTextFiles({ ...video, description: desc, language: "en", format: "LONG" }, facts, {})[0]!.text;
   assert.equal(
     text,
-    "Nepal had 100 rhinos left. Now 752.\n\nSnow leopards in Nepal.\nWould you see one?\n\n#rhino #nepal #shorts #NamasteFacts\n\n" +
+    "Nepal had 100 rhinos left. Now 752.\n\nSnow leopards in Nepal.\nWould you see one?\n\n" +
+      "📲 Follow us: YouTube @namastefacts.official · Instagram @namastefacts.official · TikTok @namaste.facts · Facebook @namastefactsofficial\n\n" +
+      "#rhino #nepal #NamasteFacts #NamasteFactsOfficial #NepalFacts\n\n" +
       "Sources: Ram K (Unsplash), Sita M (Unsplash), Hari B (CC BY 4.0, Wikimedia Commons), Gita T (Wikimedia Commons), Kathmandu Post, wwfnepal, Om P (Pexels), The Kathmandu Post, Wikipedia\n\n" +
       "💬 Did you know this?\n",
   );
@@ -195,9 +197,9 @@ test("TEXT_HEADINGS=on: the 2026-12-11 file with TITLE / DESCRIPTION / HASHTAGS 
   assert.match(description, /208 प्रजातिका/); // English digits in the text (owner, 2026-12-15)
   assert.match(description, /📷 फोटो\/भिडियो: Ninara31/);
   assert.doesNotMatch(description, /#|स्रोत/);
-  // Hashtags: max 3 on a short.
+  // Hashtags: max 5 (2026-12-23).
   const hashtags = text.slice(at[2]!, at[3]!);
-  assert.ok((hashtags.match(/#/g) ?? []).length <= 3 && (hashtags.match(/#/g) ?? []).length >= 1);
+  assert.ok((hashtags.match(/#/g) ?? []).length <= 5 && (hashtags.match(/#/g) ?? []).length >= 1);
   // Sources: the saved credit + source lines and the fact web page, once each.
   const sourcesPart = text.slice(at[3]!);
   assert.match(sourcesPart, /स्रोत: DNPWC/);

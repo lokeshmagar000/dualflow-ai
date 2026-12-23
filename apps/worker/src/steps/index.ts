@@ -11,7 +11,7 @@
  */
 import { prisma, Prisma } from "@dualflow/db";
 import { findHashtags, findTopicPerson, notesWithPerson, packHeadlines, personFromNotes, researchTopic, writeScript, type Research, type TopicSource } from "@dualflow/ai";
-import { limitHashtags, retentionRulesOn, subjectCheckRule, subjectRulesOn, namedQueries, wantClipNext, clipShare, contentRules, hookIsStrong, namesSubject, subjectWords, GROWTH_CATEGORY, growthSeries, seriesFollowText, seriesLabel, seriesPlaylist, seriesTitle, previousEpisodeLine, postTextDigits, nepaliDigits } from "@dualflow/shared";
+import { followLine, limitHashtags, postHashtags, socialTagsOn, retentionRulesOn, subjectCheckRule, subjectRulesOn, namedQueries, wantClipNext, clipShare, contentRules, hookIsStrong, namesSubject, subjectWords, GROWTH_CATEGORY, growthSeries, seriesFollowText, seriesLabel, seriesPlaylist, seriesTitle, previousEpisodeLine, postTextDigits, nepaliDigits } from "@dualflow/shared";
 import { BRAND_COLORS, brandFor, politicsSeries, POLITICS_CATEGORY, sourceLine, JOB_NAMES, videoStyle, type JobName, type Language, type PipelineJobData } from "@dualflow/shared";
 import { AIQuotaError, nextQuotaReset } from "@dualflow/ai";
 import {
@@ -302,7 +302,7 @@ const script: Step = async (data) => {
 
   // Trending hashtags for this language (Google search through Gemini, 1 more free request).
   // If today's free limit is nearly used up, skip the search: the script's own hashtags are used.
-  // FIX LIST (2026-12-10): a V3 short keeps only 3 hashtags (subject, #nepal, brand), so the trending search is
+  // FIX LIST (2026-12-10): a V3 short keeps only a few hashtags (subject, #nepal, our channel), so the trending search is
   // skipped (it saves 1 free Gemini request); the script's own subject tags are enough.
   const fixShort = contentRules() === "v3" && retentionRulesOn() && story.format === "SHORT" && story.topic.category !== POLITICS_CATEGORY;
   const searchAllowed = fixShort ? false : await assertGeminiQuota(story.workspaceId, 1).then(() => true, () => false);
@@ -320,7 +320,9 @@ const script: Step = async (data) => {
         : undefined,
   });
   await recordCosts(story.workspaceId, story.id, tags.costs);
-  if (fixShort) tags.hashtags = limitHashtags(tags.hashtags, { language: variant.language as Language, brand: brandFor(variant.language as Language).hashtags });
+  // Owner ask 2026-12-23: 5 hashtags, two of them our own channel. SOCIAL_TAGS=off = the 3 of the fix list.
+  if (socialTagsOn()) tags.hashtags = postHashtags(tags.hashtags, variant.language as Language);
+  else if (fixShort) tags.hashtags = limitHashtags(tags.hashtags, { language: variant.language as Language, brand: brandFor(variant.language as Language).hashtags });
 
   // Growth series ("Nepal Fact #12"): same title style, a "Follow for #13" pill, playlist line.
   const ep = seriesEpisodeOf(story.topic, variant.language as Language);
@@ -332,6 +334,9 @@ const script: Step = async (data) => {
   // V3 shorts: link to the previous episode of the same series (text only, in the description and the pinned comment).
   const previousEpisode = ep && story.format === "SHORT" && contentRules() === "v3" ? await previousEpisodeOf(story, variant.language as Language) : null;
   if (previousEpisode) script.description = `${script.description.trim()}\n${previousEpisodeLine(variant.language as Language, previousEpisode)}`;
+
+  // Our own handles, saved too so the dashboard's Upload buttons post them (the copy text adds its own line).
+  if (socialTagsOn()) script.description = `${script.description.trim()}\n\n${followLine(variant.language as Language)}`;
 
   // Owner's rule 2026-12-15: the POSTED text (title, description, hashtags) uses English digits 0-9, also on
   // the Nepali channel ("नेपाल फ्याक्ट #13"). Only these 3 fields change: the scenes (voice, subtitles), the
