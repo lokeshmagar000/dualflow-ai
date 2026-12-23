@@ -139,12 +139,16 @@ test("person check: the saved name is used again, and a site that fails never st
   assert.equal((await findTopicPerson({ title: "Kami Rita Sherpa" }, no)).person, "");
 });
 
-test("night of 22 Dec: another animal with the same verb is not a repeat; the thing after 'than' is not the subject", () => {
+test("verbs and general words are not a subject (night of 2026-12-23)", () => {
+  const recent = [{ title: "Why Nepal shelters over 300 wild snow leopards", createdAt: new Date() }];
+  assert.equal(repeatedTopic("Why Nepal shelters over two hundred royal Bengal tigers", recent), null);
+  assert.equal(repeatedTopic("Why wild elephants return to Nepal", recent), null);
+  assert.equal(repeatedTopic("Nepal's snow leopards hunt at night", recent)?.subject, "snow leopards");
+});
+
+test("night of 22 Dec: two known subjects with one shared verb are not a repeat; the thing after 'than' is not the subject", () => {
   const old = (title: string) => [{ title, createdAt: new Date() }];
-  const leopards = old("Why Nepal shelters over 300 wild snow leopards");
-  assert.equal(repeatedTopic("Why Nepal shelters over two hundred royal Bengal tigers", leopards), null);
-  assert.equal(repeatedTopic("Why Nepal shelters over seven thousand wild Asian elephants", leopards), null);
-  assert.ok(repeatedTopic("Nepal's 400 snow leopards", leopards));
+  assert.equal(repeatedTopic("Tigers roam Nepal's plains", old("Snow leopards roam Nepal's peaks")), null); // two known subjects
   assert.equal(repeatedTopic("Nepal's elephant polo cup", old("Why clouds weigh more than a million elephants")), null);
   assert.ok(repeatedTopic("Nepal's 355 tigers", old("Why Nepal shelters over two hundred royal Bengal tigers")));
 });

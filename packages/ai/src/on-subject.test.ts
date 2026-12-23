@@ -84,9 +84,10 @@ test("ON_SUBJECT=off, and a person short, keep the older blocks", async () => {
 
 test("research prompt: the same shape as the script, no broll about other things", async () => {
   const run = () => researchTopic({ title: "Ferns of Nepal", format: "SHORT" });
-  const plan = (await promptsOf(run))[1]!;
+  // The plan is the last request: after a failed try the notes are not asked for again.
+  const plan = (await promptsOf(run)).at(-1)!;
   assert.ok(plan.includes(pickScriptShape("Ferns of Nepal", {}).flow));
   assert.doesNotMatch(plan, /VARIETY: the viewer|Earth's birds|Example for rhinos/);
   process.env.ON_SUBJECT = "off";
-  assert.match((await promptsOf(run))[1]!, /VARIETY: the viewer/);
+  assert.match((await promptsOf(run)).at(-1)!, /VARIETY: the viewer/);
 });

@@ -71,7 +71,10 @@ export function checkShortFacts<R extends Pick<Research, "facts" | "summary" | "
     console.warn(`[facts] Only ${kept.length} of ${research.facts.length} facts are in the pages: too few, so all are kept NOT CHECKED.`);
     return { research, avoid: [], checked: false };
   }
-  const avoid = unsupportedNumbers([topicTitle, research.summary, ...research.visualPlan.map((s) => s.idea), ...dropped.map((f) => f.claim)], pages);
+  const notInPages = unsupportedNumbers([topicTitle, research.summary, ...research.visualPlan.map((s) => s.idea), ...dropped.map((f) => f.claim)], pages);
+  // The topic's own number must be in the FACTS: a page can have "200" about something else (2026-12-23, tigers).
+  const notInFacts = unsupportedNumbers([topicTitle], kept.map((f) => f.claim));
+  const avoid = [...new Set([...notInPages, ...notInFacts])];
   for (const f of dropped) console.log(`[facts] Removed (its number is in none of the pages): ${f.claim}`);
   if (avoid.length) console.log(`[facts] Numbers the script must not say: ${avoid.join(", ")}`);
   const sentences = research.summary.split(/(?<=[.!?])\s+/);

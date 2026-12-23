@@ -60,6 +60,19 @@ export function namesTopic(text: string, title: string): boolean {
   return general.filter((w) => lower.includes(stem(w))).length >= 2;
 }
 
+/**
+ * How well a Wikipedia title fits the topic, higher = better: the share of its words that are the topic's subject,
+ * then how long the matched word is. For the Swayambhunath Stupa, "Swayambhunath" beats "Stupa" (general)
+ * and "Boudha Stupa" (another temple). 0 = the title does not name the subject.
+ */
+export function titleFit(pageTitle: string, topic: string): number {
+  const words = pageTitle.toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? [];
+  const subject = subjectWords(topic);
+  const matched = words.filter((w) => subject.some((s) => w.startsWith(stem(s))));
+  if (!matched.length) return 0;
+  return matched.length / words.length + Math.max(...matched.map((w) => w.length)) / 1000;
+}
+
 /** The start of the article + the later sentences that have a number AND name the subject or Nepal. */
 export function usefulText(text: string, title: string, max = MAX_CHARS): string {
   if (text.length <= max) return text.trim();
@@ -90,8 +103,8 @@ export async function fetchShortPack(title: string): Promise<ShortPack | null> {
       console.warn(`[facts] Wikipedia search for "${words}" failed (${err.message}).`);
       return [] as string[];
     });
-    // A page with the subject in its title comes before a page that only mentions it.
-    titles.sort((a, b) => Number(namesTopic(b, title)) - Number(namesTopic(a, title)));
+    // The page ABOUT the subject comes before a page that only mentions it (equal = Wikipedia's own order).
+    titles.sort((a, b) => titleFit(b, title) - titleFit(a, title));
     for (const t of titles) {
       if (tried.has(t)) continue;
       tried.add(t);

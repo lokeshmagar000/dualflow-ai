@@ -3,7 +3,7 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { shortFactsOn } from "@dualflow/shared";
 import { researchTopic } from "./research";
-import { namesTopic, shortSearches, usefulText } from "./short-facts";
+import { namesTopic, shortSearches, titleFit, usefulText } from "./short-facts";
 
 const realFetch = globalThis.fetch;
 const savedEnv = { ...process.env };
@@ -116,4 +116,39 @@ test("a known person keeps the person pack only", async () => {
   const r = await researchTopic({ title: "32 times on Everest", notes: "The video is about: Kami Rita.", format: "SHORT" });
   assert.ok(!r.shortPack);
   assert.doesNotMatch(web.prompts[1]!, /REAL PAGES/);
+});
+
+test("night of 2026-12-23: the search is about the tiger, not about shelters or the royal family", () => {
+  const tigers = "Why Nepal shelters over two hundred royal Bengal tigers";
+  assert.equal(shortSearches(tigers).at(-1), "bengal tiger Nepal");
+  assert.equal(namesTopic("ShelterBox delivers emergency aid to families displaced by Nepal floods", tigers), false);
+  assert.equal(namesTopic("Himani Shah is a former crown princess of the royal family", tigers), false);
+  assert.equal(namesTopic("Nepal counts its tigers again", tigers), true);
+});
+
+test("the page about the subject comes first, not another stupa or the general word", () => {
+  const topic = "Why Kathmandu's Swayambhunath Stupa stares at everyone";
+  const order = ["Boudha Stupa", "Stupa", "Kathmandu", "Swayambhunath"].sort((a, b) => titleFit(b, topic) - titleFit(a, topic));
+  assert.deepEqual(order, ["Swayambhunath", "Stupa", "Boudha Stupa", "Kathmandu"]);
+});
+
+test("busy at the plan: the next try uses the same notes and does not ask for them again", async () => {
+  useGemini();
+  const web = fakeWeb(ARTICLES);
+  const working = globalThis.fetch;
+  let aiCalls = 0;
+  let busy = true;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    if (!String(url).includes("generativelanguage")) return working(url, init);
+    aiCalls++;
+    return busy && String(init?.body).includes("responseJsonSchema") ? new Response("busy", { status: 503 }) : working(url, init);
+  }) as typeof fetch;
+  const input = { title: "Nepal has 27,000 glaciers melting", format: "SHORT" as const, languages: ["en" as const] };
+  await assert.rejects(researchTopic(input), /busy/);
+  busy = false;
+  const before = aiCalls;
+  const { costs } = await researchTopic(input);
+  assert.equal(aiCalls - before, 1); // only the plan
+  assert.equal(costs.length, 2); // both requests are still on the costs page
+  assert.equal(web.prompts.length, 2);
 });
