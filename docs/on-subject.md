@@ -25,3 +25,11 @@ Code: `packages/shared/src/on-subject.ts`, `packages/ai/src/subject-prompts.ts`,
 
 - `ON_SUBJECT=off` = pictures, prompts and shape as before (`RETENTION_RULES=off` turns it off too).
 - `SCRIPT_SHAPES=off` = always the "why" shape.
+
+## Fixed after watching the first night's videos (2026-12-23)
+
+- The picture check now also reads the photo site's own words (title, tags). Boudhanath, the Peace Pagoda and an old Bhaktapur
+  temple had passed as Swayambhunath, and a tiger in snow as a Terai tiger. No extra AI request. `ON_SUBJECT=off` = as before.
+- Captions stay low while a number card or pop text is at the top (they were drawn over "1979").
+- Number cards in a Nepali video show ०-९.
+- The number check knows "सत्तर" as well as "सत्तरी" (a correct 270 kg was reported as 200).

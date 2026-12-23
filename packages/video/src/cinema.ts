@@ -163,8 +163,11 @@ export function hasYear(text: string): boolean {
  * Where the captions go so they never cover the subject (Shorts, 1080x1920):
  * subject at the bottom -> captions high; subject in the middle -> captions low (still above the
  * platform buttons); subject at the top or unknown -> the usual place.
+ * `topBusy` = a big number or pop text is up there now: the captions stay low, so two texts are never on top of
+ * each other (2026-12-23: "PROTECTS SWAYAMBHUNATH STUPA" was drawn over "1979").
  */
-export function captionTop(zone: "top" | "middle" | "bottom" | undefined, wide: boolean): string {
+export function captionTop(zone: "top" | "middle" | "bottom" | undefined, wide: boolean, topBusy = false): string {
+  if (topBusy && zone === "bottom") zone = undefined;
   if (wide) return zone === "bottom" ? "26%" : "72%";
   if (zone === "bottom") return "30%";
   if (zone === "middle") return "66%";
@@ -237,7 +240,7 @@ const NE_UNITS: Record<string, number> = {};
   "एकतीस", "बत्तीस", "तेत्तीस", "चौंतीस", "पैंतीस", "छत्तीस", "सैंतीस", "अठतीस|अड्तीस", "उनन्चालीस", "चालीस",
   "एकचालीस", "बयालीस", "त्रिचालीस", "चवालीस", "पैंतालीस", "छयालीस", "सतचालीस", "अठचालीस", "उनन्पचास|उनन्चास", "पचास",
   "एकाउन्न", "बाउन्न", "त्रिपन्न", "चवन्न", "पचपन्न", "छपन्न", "सन्ताउन्न", "अन्ठाउन्न", "उनन्साठी", "साठी|साठ",
-  "एकसट्ठी", "बयसट्ठी|बैसट्ठी", "त्रिसट्ठी", "चौसट्ठी", "पैंसट्ठी", "छयसट्ठी", "सतसट्ठी", "अठसट्ठी", "उनन्सत्तरी", "सत्तरी",
+  "एकसट्ठी", "बयसट्ठी|बैसट्ठी", "त्रिसट्ठी", "चौसट्ठी", "पैंसट्ठी", "छयसट्ठी", "सतसट्ठी", "अठसट्ठी", "उनन्सत्तरी", "सत्तरी|सत्तर",
   "एकहत्तर", "बहत्तर", "त्रिहत्तर", "चौहत्तर", "पचहत्तर", "छयहत्तर", "सतहत्तर", "अठहत्तर", "उनासी|उन्नासी", "असी|अस्सी",
   "एकासी|एक्कासी", "बयासी", "त्रियासी", "चौरासी", "पचासी", "छयासी", "सतासी", "अठासी", "उनान्नब्बे|उनानब्बे", "नब्बे",
   "एकानब्बे", "बयानब्बे", "त्रियानब्बे", "चौरानब्बे", "पन्चानब्बे|पञ्चानब्बे", "छयानब्बे", "सन्तानब्बे", "अन्ठानब्बे", "उनान्सय",
