@@ -59,6 +59,8 @@ const GENERAL = new Set(
     "break breaks rule bloom blooms color colors stop stops wear wears make makes fit fits sit sits above below inside entire tiny every single strand " +
     "highest tallest largest biggest smallest deepest steepest longest oldest higher taller larger bigger smaller deeper longer older " +
     "more most less than over under almost only half double twice times year years day days meter meters high hundred thousand million " +
+    // 2026-12-23: these blocked good topics ("shelter", "wild") and sent the research to pages about ShelterBox and a queen.
+    "shelter shelters wild wildest royal stare stares watch watches hide hides protect protects survive survives thrive thrives lowland " +
     "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen twenty thirty forty fifty sixty seventy eighty ninety " +
     "that this with from into their they have been your what when where which while the and for are has its how why who does can"
   ).split(" "),

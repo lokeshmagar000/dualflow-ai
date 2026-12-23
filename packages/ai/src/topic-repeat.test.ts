@@ -138,3 +138,10 @@ test("person check: the saved name is used again, and a site that fails never st
   assert.equal((await findTopicPerson({ title: "x", notes }, no)).person, "Kami Rita");
   assert.equal((await findTopicPerson({ title: "Kami Rita Sherpa" }, no)).person, "");
 });
+
+test("verbs and general words are not a subject (night of 2026-12-23)", () => {
+  const recent = [{ title: "Why Nepal shelters over 300 wild snow leopards", createdAt: new Date() }];
+  assert.equal(repeatedTopic("Why Nepal shelters over two hundred royal Bengal tigers", recent), null);
+  assert.equal(repeatedTopic("Why wild elephants return to Nepal", recent), null);
+  assert.equal(repeatedTopic("Nepal's snow leopards hunt at night", recent)?.subject, "snow leopards");
+});
