@@ -575,6 +575,13 @@ export const RETENTION_SECONDS = { min: 25, max: 30 } as const;
  * English about 2.35 words/s, Nepali about 1.8 words/s, with the short pauses between lines.
  */
 export const RETENTION_MAX_WORDS: Record<Language, number> = { en: 72, ne: 55 };
+/**
+ * Fewer words than this = clearly under 25 s. On 2026-12-23 three of four night shorts were only 15-20 s long.
+ * A little under the asked range, so a good script a few words short is left alone.
+ */
+export const RETENTION_MIN_WORDS: Record<Language, number> = { en: 50, ne: 40 };
+/** Words for each line between the hook and the question, so the total lands in the range below. */
+export const RETENTION_LINE_WORDS: Record<Language, string> = { en: "14-19", ne: "11-15" };
 /** The word range the writer is asked for (a little under the maximum, so most scripts fit at once). */
 export const RETENTION_TARGET_WORDS: Record<Language, string> = { en: "55-70", ne: "42-55" };
 
@@ -667,12 +674,16 @@ export function isDateHistoryTopic(text: string): boolean {
   return historyWords.test(t) && !hasRecord && nums.every((n) => years.includes(n));
 }
 
+/** The start of the "too short" problem. Alone it is worth a retry only when enough free AI requests are left. */
+export const TOO_SHORT = "too short";
+
 /** What the fix list still finds wrong in a short's narration (empty = fine). */
 export function retentionProblems(opts: { lines: string[]; language: Language }): string[] {
   const out: string[] = [];
   if (!hookSaysSurpriseFirst(opts.lines[0] ?? "")) out.push("the hook does not say the surprise first");
   const words = spokenWordCount(opts.lines);
   if (words > RETENTION_MAX_WORDS[opts.language]) out.push(`too long (${words} words, max ${RETENTION_MAX_WORDS[opts.language]})`);
+  if (words < RETENTION_MIN_WORDS[opts.language]) out.push(`${TOO_SHORT} (${words} words, at least ${RETENTION_MIN_WORDS[opts.language]})`);
   if (!endsWithShortQuestion(opts.lines.at(-1) ?? "")) out.push("the last line is not a short question");
   return out;
 }

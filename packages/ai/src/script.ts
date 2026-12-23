@@ -23,7 +23,9 @@ import {
   firstSecondsOn,
   onSubjectOn,
   retentionRulesOn,
+  RETENTION_LINE_WORDS,
   RETENTION_TARGET_WORDS,
+  TOO_SHORT,
   scriptProblems,
   stripLabels,
   subjectWords,
@@ -327,6 +329,8 @@ type ScriptInput = {
   personShort?: boolean;
   /** SHORT FACTS: numbers from the topic or the plan that no real page confirms. The script must not say them. */
   avoidNumbers?: string[];
+  /** May a script that is ONLY too short be asked again (1 more AI request)? The worker says yes when enough free requests are left. */
+  mayAskLonger?: boolean;
 };
 
 /** The same prompt is used by Claude and by Gemini. */
@@ -349,7 +353,8 @@ function scriptPrompt(input: ScriptInput): { system: string; prompt: string } {
   const length =
     input.format === "SHORT"
       ? fix
-        ? `The whole script must take about 25-30 seconds to speak: about ${RETENTION_TARGET_WORDS[language]} ${language === "ne" ? "Nepali" : "English"} words IN TOTAL. Shorter is better than longer.`
+        ? `The whole script must take about 25-30 seconds to speak: about ${RETENTION_TARGET_WORDS[language]} ${language === "ne" ? "Nepali" : "English"} words IN TOTAL.
+Under 25 seconds is too short: write ${RETENTION_LINE_WORDS[language]} words for EACH scene between the hook and the last question (two short sentences: the point, then a detail from the facts that shows it). Never fill with empty words.`
         : videoStyle() === "v2"
         ? "The whole script must take about 30-45 seconds to speak."
         : "The whole script must take about 40-55 seconds to speak."
@@ -814,6 +819,7 @@ export function retryNote(problems: string[]): string {
     else if (p.includes("repeats the title")) say.push('Your last line repeated the title. End with ONE new vivid detail or a short question that flows back into the hook; never start it with "That\'s why".');
     else if (p.includes("surprise first")) say.push('Scene 1 must SAY THE SURPRISE in its first 4 words (a number, a record or a comparison). Never start with "Discover", "Learn", "Meet" or "Did you know".');
     else if (p.startsWith("too long")) say.push(`Your script was ${p.replace("too long ", "")}: it must take only 25-30 seconds. Keep ONE fact and its payoff, cut every side fact, and use shorter sentences.`);
+    else if (p.startsWith(TOO_SHORT)) say.push(`Your script was ${p.replace(`${TOO_SHORT} `, "")}: it must take 25-30 seconds. Give each middle scene a second short sentence with one more detail FROM THE FACTS. No new numbers, no empty words, and keep the hook short.`);
     else if (p.includes("short question")) say.push('The LAST scene must be ONE short question people can answer in about 3 words, ending with "?" (e.g. "Which one would you visit?").');
   }
   return `Fix these in your new answer:\n- ${say.join("\n- ")}`;
@@ -825,11 +831,20 @@ export async function writeScript(input: ScriptInput): Promise<{ script: Script;
     const fix = retentionRulesOn() ? { language: input.language } : undefined;
     let polished = applyV3(result.script, input.research);
     const problems = v3Problems(polished, fix);
-    if (problems.length) {
+    // Only too short: a video that is a few seconds short is better than a night video lost to the free limit.
+    const onlyShort = problems.length > 0 && problems.every((p) => p.startsWith(TOO_SHORT));
+    if (onlyShort && !input.mayAskLonger) {
+      console.warn(`Script (${input.language}): ${problems.join("; ")}. Kept: the free AI requests are needed for the other scripts.`);
+    } else if (problems.length) {
       // A weak hook, a worn-out middle line or an ending that repeats the title: ask ONCE more with every
       // reason in one note (one extra AI call at most, so the free Gemini limit is not used up).
       console.warn(`Script (${input.language}): ${problems.join("; ")}. Asking once more.`);
-      const again = await writeScriptOnce({ ...input, extraNote: retryNote(problems) });
+      const again = await writeScriptOnce({ ...input, extraNote: retryNote(problems) }).catch((err: Error) => {
+        // Only a short script and the AI is busy now: use the script we have instead of starting the step again.
+        if (!onlyShort) throw err;
+        console.warn(`Script (${input.language}): no longer version (${err.message.slice(0, 120)}). Kept the first one.`);
+        return { script: result.script, costs: [] as CostLine[] };
+      });
       const second = applyV3(again.script, input.research);
       result.costs.push(...again.costs);
       // Keep the answer with fewer problems (a tie: the stronger hook).
