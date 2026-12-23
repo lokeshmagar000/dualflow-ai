@@ -6,6 +6,10 @@
  * time with new words: "more than Europe", "over 800", "over 700". So the SUBJECT is now checked by code:
  *   - the same subject may not come back within 45 days (TOPIC_REPEAT_DAYS),
  *   - "Nepal has N species of ..." is one kind of video: at most one a week, whatever the animal or plant.
+ *
+ * 2026-12-23: tigers came back after 18 days. The check named the wrong old video (snow leopards, because of the word
+ * "wild"), so the AI kept offering tigers, and after 3 rejected ideas the last one was used anyway. Now the same
+ * subject is looked for in ALL recent videos before single words, and a spare topic replaces a repeat (spare-topics.ts).
  */
 export type RecentTopic = { title: string; createdAt: Date };
 
@@ -64,6 +68,8 @@ const GENERAL = new Set(
     "more most less than over under almost only half double twice times year years day days meter meters high hundred thousand million " +
     // 2026-12-23: these blocked good topics ("shelter", "wild") and sent the research to pages about ShelterBox and a queen.
     "shelter shelters wild wildest royal stare stares watch watches hide hides protect protects survive survives thrive thrives lowland " +
+    // 2026-12-23, found by replaying all our real titles: these matched topics that have nothing in common.
+    "actually about never almost back altitude giant giants celebrate celebrates doubled tripled population " +
     "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen twenty thirty forty fifty sixty seventy eighty ninety " +
     "that this with from into their they have been your what when where which while the and for are has its how why who does can"
   ).split(" "),
@@ -94,18 +100,31 @@ export function topicKeywords(title: string): string[] {
 
 const isSpeciesCount = (title: string) => /\bspecies\b/i.test(title) || /\b(more|times more|percent of|% of) .*\b(birds|butterflies|orchids|ferns|plants|mammals)\b/i.test(title);
 
-/** The recent video this title repeats, and what is repeated. Null = a new subject. */
-export function repeatedTopic(title: string, recent: RecentTopic[], opts: { now?: Date; days?: number } = {}): { subject: string; title: string } | null {
+/**
+ * The recent video this title repeats, and what is repeated. Null = a new subject.
+ * `hook` = the idea's first sentence: it names the subject when the title hides it ("Nepal's striped comeback").
+ */
+export function repeatedTopic(
+  title: string,
+  recent: RecentTopic[],
+  opts: { now?: Date; days?: number; hook?: string } = {},
+): { subject: string; title: string } | null {
   const now = (opts.now ?? new Date()).getTime();
   const inside = (t: RecentTopic, days: number) => now - t.createdAt.getTime() < days * DAY;
-  const subjects = subjectsOf(title);
+  const titleSubjects = subjectsOf(title);
+  const subjects = titleSubjects.length ? titleSubjects : subjectsOf(opts.hook ?? "");
   const special = specialWords(title);
-  for (const old of recent) {
-    if (!inside(old, opts.days ?? topicRepeatDays())) continue;
-    const same = subjectsOf(old.title).find((s) => subjects.includes(s));
+  const blocked = recent.filter((t) => inside(t, opts.days ?? topicRepeatDays())).map((t) => ({ title: t.title, subjects: subjectsOf(t.title) }));
+
+  // 1. The same known subject, in every recent video. This goes first: the AI must hear the real reason ("tigers").
+  for (const old of blocked) {
+    const same = old.subjects.find((s) => subjects.includes(s));
     if (same) return { subject: same, title: old.title };
+  }
+  // 2. The same special word, for subjects that are not in the list.
+  for (const old of blocked) {
     // Both titles have a known subject and they differ (tigers / snow leopards): a shared verb is not a repeat.
-    if (subjects.length && subjectsOf(old.title).length) continue;
+    if (subjects.length && old.subjects.length) continue;
     const word = [...specialWords(old.title)].find((w) => special.has(w));
     if (word) return { subject: word, title: old.title };
   }
