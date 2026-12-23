@@ -16,6 +16,7 @@ import { withGeminiBackup } from "./provider";
 import { askGeminiJson } from "./gemini";
 import { notesWithPerson } from "./topic-person";
 import { hasBigNumberOrRecord, topicFocusNote, topicFocusOn, worldTopicThisWeek } from "./topic-focus";
+import { spareTopic } from "./spare-topics";
 import { repeatedTopic, topicRepeatOn, usedSubjectsNote, type RecentTopic } from "./topic-repeat";
 import {
   contentRules,
@@ -205,7 +206,7 @@ export async function suggestTopic(input: {
     const { idea } = answer;
 
     // A repeated subject or a person without a photo (or a 2nd world topic this week) is always asked again; a weak hook only once.
-    const repeat = repeatedTopic(idea.title, recent);
+    const repeat = repeatedTopic(idea.title, recent, { hook: idea.hook });
     const person = (idea.person ?? "").trim();
     const noPhoto = !repeat && Boolean(person) && input.hasPersonPhotos !== undefined && !(await input.hasPersonPhotos(person));
     const worldAgain = world !== null && !hasNepalLink(`${idea.title}\n${idea.hook ?? ""}`);
@@ -227,7 +228,15 @@ export async function suggestTopic(input: {
     console.warn(`Topic: "${idea.title}" ${problem}.${n < MAX_TOPIC_ASKS ? " Asking once more." : ""}`);
     rejected.push(`Your idea "${idea.title}" was rejected: it ${problem}.`);
   }
-  if (best!.badness >= REPEATED) console.warn(`Topic: no better idea after ${MAX_TOPIC_ASKS} tries, so "${best!.idea.title}" is used.`);
+  if (best!.badness >= REPEATED) {
+    // Every idea was a repeat (or a person without a photo): never make it. A spare topic costs no AI request.
+    const spare = topicRepeatOn() ? spareTopic(recent) : null;
+    if (spare) {
+      console.warn(`Topic: no new idea from the AI, so the spare topic "${spare.title}" is used.`);
+      return { idea: spare, costs };
+    }
+    console.warn(`Topic: no better idea and no spare topic left, so "${best!.idea.title}" is used.`);
+  }
   return { idea: best!.idea, costs };
 }
 

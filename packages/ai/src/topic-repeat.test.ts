@@ -6,7 +6,8 @@ import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { repeatedTopic, topicRepeatDays, topicRepeatOn, usedSubjectsNote } from "./topic-repeat";
 import { findTopicPerson, nameCandidates, notesWithPerson, personFromNotes } from "./topic-person";
-import { suggestTopic } from "./topic";
+import { suggestTopic, topicProblem } from "./topic";
+import { SPARE_TOPICS, spareTopic } from "./spare-topics";
 
 const realFetch = globalThis.fetch;
 const savedEnv = { ...process.env };
@@ -151,4 +152,58 @@ test("night of 22 Dec: two known subjects with one shared verb are not a repeat;
   assert.equal(repeatedTopic("Tigers roam Nepal's plains", old("Snow leopards roam Nepal's peaks")), null); // two known subjects
   assert.equal(repeatedTopic("Nepal's elephant polo cup", old("Why clouds weigh more than a million elephants")), null);
   assert.ok(repeatedTopic("Nepal's 355 tigers", old("Why Nepal shelters over two hundred royal Bengal tigers")));
+});
+
+// The real titles of December, newest first, as the night of 23 December saw them.
+const decemberTitles = () => [
+  { title: "Why Nepal shelters over 300 wild snow leopards", createdAt: ago(14) },
+  { title: "How Nepal tripled its wild tiger population", createdAt: ago(16) },
+];
+
+test("tigers (night of 23 Dec): the real old video is named, not the snow leopard one", () => {
+  const recent = decemberTitles();
+  const tripled = "How Nepal tripled its wild tiger population";
+  for (const title of ["Why Nepal shelters over two hundred royal Bengal tigers", "Why Nepal packs over two hundred wild tiger species into lowland jungles"]) {
+    assert.deepEqual(repeatedTopic(title, recent, { now }), { subject: "tigers", title: tripled });
+  }
+  // "shelter" and "wild" alone are still no repeat.
+  assert.equal(repeatedTopic("Why Nepal shelters over seven thousand wild Asian elephants", recent, { now }), null);
+  // The title hides the subject, the hook names it.
+  assert.equal(repeatedTopic("Nepal's striped comeback", recent, { now, hook: "355 wild tigers live here." })?.subject, "tigers");
+  // The title's own subject wins over an animal that the hook only mentions.
+  assert.equal(repeatedTopic("Nepal's elephants never forget", recent, { now, hook: "Even tigers step aside." }), null);
+});
+
+test("filler words are not a subject (real pairs of titles from December)", () => {
+  for (const [title, before] of [
+    ["Why glass is actually a slow-moving liquid", "Why sharks are actually older than trees"],
+    ["Why the Gurkha Khukuri never sheathes without drawing blood", "Why Sherpas never get altitude sickness like normal climbers"],
+    ["How Sanu Sherpa climbed Earth's fourteen giants twice", "Why banana plants are actually giant herbs, not trees"],
+  ] as const) assert.equal(repeatedTopic(title, old(before, 3), { now }), null, title);
+});
+
+test("topic picker: 3 repeats in a row are never made, a spare topic is", async () => {
+  useGemini();
+  const tigers = { title: "Why Nepal shelters over two hundred royal Bengal tigers", notes: "n", hook: "355 wild tigers live here.", person: "" };
+  const recent = [{ title: "How Nepal tripled its wild tiger population", createdAt: new Date() }];
+  const prompts = answers([tigers]);
+  const { idea, costs } = await suggestTopic({ recentTitles: recent.map((t) => t.title), recent });
+  assert.equal(idea.title, SPARE_TOPICS[0]!.title);
+  assert.equal(costs.length, 3); // the spare topic costs no request
+  assert.match(prompts[0]!, /Subjects already used[^"]*tigers/);
+
+  // Gemini fails after a repeated idea: the repeat is not kept either.
+  let calls = 0;
+  globalThis.fetch = (async () => (++calls === 1 ? gemini(tigers) : new Response("{}", { status: 400 }))) as typeof fetch;
+  assert.equal((await suggestTopic({ recentTitles: [], recent })).idea.title, SPARE_TOPICS[0]!.title);
+});
+
+test("spare topics: each is a new subject that follows our own topic rules, and is used once", () => {
+  const made: { title: string; createdAt: Date }[] = [];
+  for (const topic of SPARE_TOPICS) {
+    assert.equal(topicProblem(topic), "", topic.title);
+    assert.equal(spareTopic(made, { now })?.title, topic.title);
+    made.unshift({ title: topic.title, createdAt: ago(1) });
+  }
+  assert.equal(spareTopic(made, { now }), null);
 });
