@@ -21,6 +21,7 @@ export const TITLE_MAX = 50;
 export const TITLE_PROMPT = `- title: the video's one surprise as a short headline, at most ${TITLE_MAX} characters.
   The exact number, in digits, and the subject's name both come in the first words. No number in the facts = the record or comparison first.
   A year is not a surprise: never open with one. Write a full thought, at least 4 words.
+  Is the video about Nepal? Then the word Nepal is in the title.
   Say WHAT is surprising. Never open with "Why", "How", "Discover" or "Did you know" (or the same in Nepali).
   No clickbait the video does not answer, no hashtags or emojis in the title, never a label like "TITLE:".
 - titleOptions: 3 more titles for the same surprise and the same number, each built differently:
@@ -60,7 +61,18 @@ export type TitleContext = {
   subject?: string[];
   /** Numbers the facts really have, as plain digits. A title with another number loses. */
   known?: Set<string>;
+  /** The video is about Nepal: a title that says so wins ("15 minutes ahead of India" did not, 2026-12-24). */
+  nepal?: boolean;
 };
+
+const SAYS_NEPAL = /nepal|नेपाल/i;
+
+/** A Nepal video whose title names neither Nepal nor the subject gets "Nepal: " in front, when it fits. */
+export function titleWithNepal(title: string, ctx: TitleContext): string {
+  if (!title || !ctx.nepal || SAYS_NEPAL.test(title) || (ctx.subject?.length && namesSubject(title, ctx.subject))) return title;
+  const named = `${/[\u0900-\u097F]/.test(title) ? "नेपाल" : "Nepal"}: ${title}`;
+  return titleLength(named) <= TITLE_MAX ? named : title;
+}
 
 export function scoreTitle(title: string, ctx: TitleContext = {}): number {
   const numbers = numbersOf(title);
@@ -74,6 +86,7 @@ export function scoreTitle(title: string, ctx: TitleContext = {}): number {
   if (surpriseNumbers(title).length) score += titleProblems(title).includes("number too late") ? 1 : 4;
   if (hasComparison(title)) score += 1;
   if (ctx.subject?.length && namesSubject(title, ctx.subject)) score += 2;
+  if (ctx.nepal && SAYS_NEPAL.test(title)) score += 2;
   if (WEAK_OPENER.test(title)) score -= 6;
   if (ctx.known && numbers.some((n) => !ctx.known!.has(String(Number(n.replace(/,/g, "")))))) score -= 8;
   return score;

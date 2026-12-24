@@ -39,6 +39,20 @@ export function isNepalTopic(text: string): boolean {
   return NEPAL_WORDS.test(text) || /नेपाल/.test(text);
 }
 
+/** Countries and landmarks that are not Nepal, in the words photo sites use. India, Tibet and China are left to the picture check. */
+const OTHER_PLACES =
+  /\b(africa|african|kenya|tanzania|serengeti|botswana|namibia|zimbabwe|zambia|uganda|kruger|masai mara|maasai mara|amboseli|dolomites?|alps|switzerland|swiss|austria|italy|italian|france|germany|norway|iceland|scotland|patagonia|andes|peru|chile|argentina|canada|canadian|alaska|yosemite|colorado|new zealand|japan|japanese|korea|thailand|vietnam|indonesia|bali|sri lanka)\b/gi;
+
+/**
+ * True when the photo site itself says the picture is from another country: an African elephant was the thumbnail of a
+ * Nepal video (2026-12-24). A picture also tagged Nepal is fine, and so is a place the video talks about ("vs the Alps").
+ */
+export function fromAnotherPlace(tags: string, topic: string): boolean {
+  if (!isNepalTopic(topic) || isNepalTopic(tags)) return false;
+  const said = topic.toLowerCase();
+  return [...tags.matchAll(OTHER_PLACES)].some((m) => !said.includes(m[0].toLowerCase()));
+}
+
 /** The search words for the free sites: add "Nepal" for Nepal videos (unless the words already say it). */
 export function nepalQuery(query: string, topic: string): string {
   const q = query.trim();

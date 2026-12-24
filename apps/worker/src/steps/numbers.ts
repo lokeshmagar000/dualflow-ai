@@ -7,7 +7,7 @@
  *   3. keep a rewritten line only when it passes the check; otherwise the old line stays (and the QC still reports it),
  *   4. number cards whose big number is not in the facts are dropped (a card on screen must be true).
  */
-import type { Language } from "@dualflow/shared";
+import { nepaliDigits, pickTitle, surpriseNumbers, type Language } from "@dualflow/shared";
 import { fixNumbers, namesTopic, newestCount, ON_SCREEN_LINE, type CostLine, type LineToFix, type Research, type Script, type ShortPack } from "@dualflow/ai";
 import { unsupportedNumbers } from "@dualflow/video";
 import { numbersOf, outdatedNumbers, pageText, sentencesOf } from "../topic-numbers";
@@ -113,6 +113,30 @@ function onScreenLines(s: OnScreen): { order: number; parts: string[] }[] {
   return [[s.title], [s.thumbnailHeadline], s.hookLines, [s.description]]
     .map((parts, i) => ({ order: ON_SCREEN_LINE + i, parts }))
     .filter((l) => l.parts.some((p) => p?.trim()));
+}
+
+/**
+ * TITLE = THUMBNAIL = VOICE (2026-12-24, no AI request): the big number of the title and the thumbnail must be said in
+ * the video. A title with another number is swapped for one of the writer's other titles; a thumbnail with another
+ * number shows the title's number. Nothing better found = the text stays and the log says so.
+ */
+export function agreeNumbers(script: Pick<Script, "scenes" | "title" | "thumbnailHeadline"> & Partial<Pick<Script, "titleOptions" | "topicChip">>, language: Language): void {
+  const spoken = script.scenes.map((s) => s.text);
+  const unsaid = (text: string) => unsupportedNumbers([text], spoken);
+  if (unsaid(script.title).length) {
+    const said = (script.titleOptions ?? []).filter((t) => t.trim() && !unsaid(t).length);
+    if (said.length) {
+      const better = pickTitle(said);
+      console.log(`[numbers] ${language}: title "${script.title}" has a number the video does not say, using "${better}"`);
+      script.title = better;
+    } else console.warn(`[numbers] ${language}: the title's number (${unsaid(script.title).join(", ")}) is not said in the video`);
+  }
+  if (unsaid(script.thumbnailHeadline).length && !unsaid(script.title).length) {
+    const [number] = surpriseNumbers(script.title);
+    const text = number ? `${language === "ne" ? nepaliDigits(number) : number} ${script.topicChip ?? ""}`.trim() : script.title.split(/\s+/).slice(0, 5).join(" ");
+    console.log(`[numbers] ${language}: thumbnail "${script.thumbnailHeadline}" has a number the video does not say, using "${text}"`);
+    script.thumbnailHeadline = text;
+  }
 }
 
 /**

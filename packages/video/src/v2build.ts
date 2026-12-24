@@ -13,7 +13,7 @@ import { execFile } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
-import { ambienceFor } from "./cinema";
+import { ambienceFor, nepaliSpokenNumbers, numbersIn, spokenNumbers } from "./cinema";
 import { firstSecondsOn, nepaliDigits, subjectRulesOn } from "@dualflow/shared";
 import { ambience, ding, heartbeat, hit, impact, musicBed, newsBed, newsSting, pop, riser, toWav, whoosh } from "./sfx";
 import type { Media, VideoWord } from "./types";
@@ -210,7 +210,7 @@ export function planSpokenBeat(opts: {
   });
 
   // 1. The script's popText, when the voice really says these words in a row.
-  const wanted = (opts.popText ?? "").normalize("NFC").split(/\s+/).map(plain).filter(Boolean).slice(0, 3);
+  const wanted = wholeValue(opts.popText ?? "", 3).split(/\s+/).map(plain).filter(Boolean);
   for (let i = 0; wanted.length && i + wanted.length <= near.length; i++) {
     const said = near.slice(i, i + wanted.length);
     if (said.every((w, k) => plain(w.text) === wanted[k]) && free(said[0]!.startMs)) return show(said);
@@ -370,16 +370,30 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
   };
 }
 
+/** Most words of a big text that says a value ("UTC plus 5 hours and 45 minutes"). */
+const VALUE_WORDS = 8;
+const saysNumber = (text: string) => numbersIn(text).length + spokenNumbers(text).length + nepaliSpokenNumbers(text).length > 0;
+
+/**
+ * The first `max` words, but a value is never cut in the middle: on 2026-12-24 "UTC plus 5 hours and 45 minutes" was
+ * shown as "UTC PLUS 5 HOURS". A longer text with a number is shown whole, or not at all when it does not fit.
+ */
+export function wholeValue(raw: string, max: number): string {
+  const list = raw.normalize("NFC").trim().split(/\s+/).filter(Boolean);
+  if (list.length <= max || !saysNumber(list.join(" "))) return list.slice(0, max).join(" ");
+  return list.length <= VALUE_WORDS ? list.join(" ") : "";
+}
+
 /**
  * FIX LIST (owner's Sherpa sample, 2026-12-10): the text that pops when the payoff line starts
- * (at most 4 words; none before 6 s, so it never sits on the 4-second pop; none while a number card shows).
+ * (at most 4 words, or one whole value; none before 6 s, so it never sits on the 4-second pop; none while a number card shows).
  */
 export function planPayoffPop(opts: {
   payoffText?: string;
   payoff?: { startMs: number; endMs: number } | null;
   cards: { startMs: number; endMs: number }[];
 }): { atMs: number; text: string } | null {
-  const text = (opts.payoffText ?? "").normalize("NFC").trim().split(/\s+/).filter(Boolean).slice(0, 4).join(" ");
+  const text = wholeValue(opts.payoffText ?? "", 4);
   const p = opts.payoff;
   if (!text || !p || p.startMs < 6000) return null;
   const atMs = p.startMs + 100;
