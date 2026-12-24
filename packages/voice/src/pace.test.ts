@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fitPace, PACE_LIMITS, paceFor, voicePaceOn } from "./pace";
+import { execFileSync } from "node:child_process";
+import { fitPace, PACE_LIMITS, paceFor, voicePaceOn, type Stretch } from "./pace";
 import { buildCues, toSrt, toVtt } from "./subtitles";
 import { pcmDurationMs, pcmToWav, SAMPLE_RATE, wavToPcm } from "./wav";
 import type { Voiceover } from "./voiceover";
@@ -28,8 +29,23 @@ test("a length inside the range is left alone; outside it the change stays small
   assert.equal(voicePaceOn({}), true);
 });
 
-test("a 33 s voice becomes under 30 s, and words, scenes and subtitles move with the sound", async () => {
-  const vo = await fitPace(voiceOf(33), range);
+/** Plain code instead of FFmpeg (the CI machine has none): only the length changes, like the real one. */
+const cut: Stretch = async (wav, pace) => {
+  const pcm = wavToPcm(wav);
+  return Buffer.from(pcm.subarray(0, Math.round(pcm.length / 2 / pace) * 2));
+};
+const hasFfmpeg = (() => {
+  try {
+    execFileSync("ffmpeg", ["-version"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+/** With FFmpeg on the machine the real sound change is tested too. */
+for (const [name, stretch] of [["plain code", cut], ...(hasFfmpeg ? [["FFmpeg", undefined]] : [])] as [string, Stretch | undefined][]) test(`a 33 s voice becomes under 30 s, and words, scenes and subtitles move with the sound (${name})`, async () => {
+  const vo = await fitPace(voiceOf(33), range, stretch);
   assert.ok(vo.durationMs > 29_000 && vo.durationMs <= 30_000, String(vo.durationMs));
   assert.equal(pcmDurationMs(wavToPcm(vo.wav)), vo.durationMs);
   const ratio = vo.durationMs / 33_000;

@@ -28,15 +28,27 @@ export function paceFor(durationMs: number, range: { min: number; max: number })
   return 1;
 }
 
-/** The voiceover at the right pace. If FFmpeg fails, the voice is used as it is: pace is a bonus, never a stopped video. */
-export async function fitPace(vo: Voiceover, range: { min: number; max: number }): Promise<Voiceover> {
-  const pace = paceFor(vo.durationMs, range);
-  if (Math.abs(pace - 1) < 0.01) return vo;
+/** Makes a WAV faster or slower and gives back its raw PCM. */
+export type Stretch = (wav: Buffer, pace: number) => Promise<Buffer>;
+
+/** FFmpeg's atempo: the speed changes, the pitch does not. */
+const ffmpegStretch: Stretch = async (wav, pace) => {
   const dir = await mkdtemp(path.join(tmpdir(), "dualflow-pace-"));
   try {
     const file = path.join(dir, "voice.wav");
-    await writeFile(file, vo.wav);
-    const pcm = await decodeToPcm(file, ["-af", `atempo=${pace.toFixed(4)}`]);
+    await writeFile(file, wav);
+    return await decodeToPcm(file, ["-af", `atempo=${pace.toFixed(4)}`]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+};
+
+/** The voiceover at the right pace. If FFmpeg fails, the voice is used as it is: pace is a bonus, never a stopped video. */
+export async function fitPace(vo: Voiceover, range: { min: number; max: number }, stretch: Stretch = ffmpegStretch): Promise<Voiceover> {
+  const pace = paceFor(vo.durationMs, range);
+  if (Math.abs(pace - 1) < 0.01) return vo;
+  try {
+    const pcm = await stretch(vo.wav, pace);
     const durationMs = pcmDurationMs(pcm);
     const ratio = durationMs / vo.durationMs; // the real change, so the times never drift
     if (Math.abs(ratio * pace - 1) > 0.03) throw new Error(`unexpected length ${durationMs} ms`);
@@ -57,7 +69,5 @@ export async function fitPace(vo: Voiceover, range: { min: number; max: number }
   } catch (err) {
     console.warn(`[voice] pace not changed (${(err as Error).message.slice(0, 160)}).`);
     return vo;
-  } finally {
-    await rm(dir, { recursive: true, force: true });
   }
 }
