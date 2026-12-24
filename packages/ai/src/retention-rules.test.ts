@@ -192,7 +192,7 @@ async function write(answers: (string[] | null)[], mayAskLonger: boolean) {
       visualPlan: lines5.map((purpose) => ({ purpose, idea: "tigers", visualQuery: "tiger", backupQuery: "", altQuery: "", newsPhoto: "", mustShow: "", proves: "", shot: "" })),
       focus: "", broll: [], chapters: [], thumbnailQuery: "", grade: "", subject: "tigers", heroShot: { query: "", mustShow: "" }, person: "",
     } as unknown as Parameters<typeof writeScript>[0]["research"];
-    const r = await writeScript({ language: "en", title: "355 tigers", format: "SHORT", research, mayAskLonger });
+    const r = await writeScript({ language: "en", title: "355 tigers", format: "SHORT", research, mayAskLonger, busyWaitMs: 1 });
     return { calls, words: spokenWordCount(r.script.scenes.map((s) => s.text)), requests: r.costs.length };
   } finally {
     globalThis.fetch = realFetch;
@@ -205,5 +205,7 @@ test("too short: asked once more only when requests are left; a busy AI keeps th
   const short = spokenWordCount(shortLines);
   assert.deepEqual(await write([shortLines, longer], true), { calls: 2, words: spokenWordCount(longer), requests: 2 });
   assert.deepEqual(await write([shortLines, longer], false), { calls: 1, words: short, requests: 1 });
-  assert.deepEqual(await write([shortLines, null], true), { calls: 2, words: short, requests: 1 });
+  // Busy once (2026-12-24, 48 words): the longer version is asked for again. Still busy: the first script is kept.
+  assert.deepEqual(await write([shortLines, null, longer], true), { calls: 3, words: spokenWordCount(longer), requests: 2 });
+  assert.deepEqual(await write([shortLines, null, null], true), { calls: 3, words: short, requests: 1 });
 });

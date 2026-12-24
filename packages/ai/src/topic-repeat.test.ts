@@ -207,3 +207,20 @@ test("spare topics: each is a new subject that follows our own topic rules, and 
   }
   assert.equal(spareTopic(made, { now }), null);
 });
+
+test("a number no page confirms: asked again with the real number, a second one = a spare topic (2 requests)", async () => {
+  useGemini();
+  const wrong = { title: "Why Nepal packs over five hundred wild elephants", notes: "", hook: "500 wild elephants live in Nepal.", person: "" };
+  const right = { title: "Why Nepal keeps 230 wild elephants", notes: "", hook: "230 wild elephants live in Nepal.", person: "" };
+  const numberProblem = async (i: { title: string }) => (/five hundred/.test(i.title) ? 'says 500, which no real page confirms. The pages say: "230 individuals"' : "");
+  const prompts = answers([wrong, right]);
+  const good = await suggestTopic({ recentTitles: [], numberProblem });
+  assert.equal(good.idea.title, right.title);
+  assert.match(prompts[1]!, /230 individuals/);
+  assert.match(prompts[1]!, /same subject with a number the real pages give/);
+
+  answers([wrong]);
+  const spare = await suggestTopic({ recentTitles: [], numberProblem });
+  assert.equal(spare.idea.title, SPARE_TOPICS[0]!.title);
+  assert.equal(spare.costs.length, 2);
+});

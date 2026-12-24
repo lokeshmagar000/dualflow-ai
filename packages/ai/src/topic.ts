@@ -164,6 +164,11 @@ export async function suggestTopic(input: {
    * A topic about a person with no photo is dropped before any research or script request is spent on it.
    */
   hasPersonPhotos?: (person: string) => Promise<boolean>;
+  /**
+   * SHORT FACTS (2026-12-24): what is wrong with the idea's number, "" = a real page confirms it. Free, no AI request.
+   * "Over five hundred wild elephants" was invented by the topic AI (about 230 is the real estimate).
+   */
+  numberProblem?: (idea: TopicIdea) => Promise<string>;
 }): Promise<{ idea: TopicIdea; costs: CostLine[] }> {
   const niche = input.niche?.trim() || DEFAULT_NICHE;
 
@@ -191,11 +196,13 @@ export async function suggestTopic(input: {
   const v3 = contentRules() === "v3";
   const costs: CostLine[] = [];
   const rejected: string[] = [];
+  let pickLine = "";
+  let wrongNumbers = 0;
   let best: { idea: TopicIdea; badness: number } | null = null;
   for (let n = 1; n <= MAX_TOPIC_ASKS; n++) {
     let answer: { idea: TopicIdea; costs: CostLine[] };
     try {
-      answer = await ask(rejected.length ? `${text}\n\n${rejected.join("\n")}\nPick a DIFFERENT topic that follows every rule.` : text);
+      answer = await ask(rejected.length ? `${text}\n\n${rejected.join("\n")}\n${pickLine}` : text);
     } catch (err) {
       // No idea yet = the caller handles it (as before). A usable idea in hand is better than none.
       if (!best || best.badness >= NO_PHOTO) throw err;
@@ -210,26 +217,31 @@ export async function suggestTopic(input: {
     const person = (idea.person ?? "").trim();
     const noPhoto = !repeat && Boolean(person) && input.hasPersonPhotos !== undefined && !(await input.hasPersonPhotos(person));
     const worldAgain = world !== null && !hasNepalLink(`${idea.title}\n${idea.hook ?? ""}`);
+    const wrongNumber = !repeat && !noPhoto && !worldAgain && !person && input.numberProblem ? await input.numberProblem(idea) : "";
     const problem = repeat
       ? `repeats the subject "${repeat.subject}" of our recent video "${repeat.title}"`
       : noPhoto
         ? `is about ${person}, and no free real photo of them exists. Do NOT pick a topic about one person now: pick an animal, a place, nature or a record`
         : worldAgain
           ? `has no Nepal link, and this week already has a world topic ("${world!.title}"). Name Nepal or the Nepali place in the title`
-          : v3
-            ? topicProblem(idea)
-            : "";
+          : wrongNumber || (v3 ? topicProblem(idea) : "");
     if (!problem) return { idea, costs };
 
     const weak = v3 && (isWeakTopic(idea.title) || (retentionRulesOn() && isDateHistoryTopic(`${idea.title}\n${idea.hook ?? ""}`)));
-    const badness = noPhoto ? NO_PHOTO : repeat || worldAgain ? REPEATED : weak ? 2 : 1;
+    const badness = noPhoto ? NO_PHOTO : repeat || worldAgain || wrongNumber ? REPEATED : weak ? 2 : 1;
     if (!best || badness <= best.badness) best = { idea, badness };
     if (n > 1 && best.badness < REPEATED) break;
     console.warn(`Topic: "${idea.title}" ${problem}.${n < MAX_TOPIC_ASKS ? " Asking once more." : ""}`);
+    // A good subject with a wrong number may come back with the real one: that needs fewer asks than a new subject.
+    pickLine = wrongNumber
+      ? "Use the same subject with a number the real pages give, or pick a different topic. Follow every rule."
+      : "Pick a DIFFERENT topic that follows every rule.";
+    // Two unconfirmed numbers = the AI is guessing: a spare topic saves the third request for the scripts.
+    if (wrongNumber && ++wrongNumbers >= 2) break;
     rejected.push(`Your idea "${idea.title}" was rejected: it ${problem}.`);
   }
   if (best!.badness >= REPEATED) {
-    // Every idea was a repeat (or a person without a photo): never make it. A spare topic costs no AI request.
+    // Every idea was a repeat, had an unconfirmed number or a person without a photo: never make it. A spare topic costs no AI request.
     const spare = topicRepeatOn() ? spareTopic(recent) : null;
     if (spare) {
       console.warn(`Topic: no new idea from the AI, so the spare topic "${spare.title}" is used.`);
@@ -240,7 +252,7 @@ export async function suggestTopic(input: {
   return { idea: best!.idea, costs };
 }
 
-/** How bad an idea is when nothing better comes: a person video without a photo would only be stopped later. */
+/** How bad an idea is when nothing better comes (REPEATED = also a number no page confirms): a person video without a photo would only be stopped later. */
 const REPEATED = 4;
 const NO_PHOTO = 8;
 

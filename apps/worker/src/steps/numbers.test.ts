@@ -50,12 +50,12 @@ test("short facts: a fact with a number in no page is removed, and the script mu
   assert.equal(r.research.summary, "The ice shrank 24%.");
 });
 
-test("short facts: too few facts in the pages = nothing is removed and it is marked not checked", () => {
-  const input = planFor(["Nepal has 27,000 glaciers", "Nepal has 3,808 glaciers"]);
-  const r = checkShortFacts(input, pack, "x");
-  assert.equal(r.checked, false);
-  assert.equal(r.research, input);
-  assert.deepEqual(r.avoid, []);
+test("short facts: too few facts in the pages = true sentences are added, a wrong number never stays (2026-12-24)", () => {
+  const r = checkShortFacts(planFor(["Nepal has 27,000 glaciers", "Nepal has 3,808 glaciers"]), pack, "Nepal's 27,000 glaciers");
+  assert.equal(r.checked, true);
+  assert.deepEqual(r.avoid, ["27000"]);
+  assert.ok(r.research.facts.every((f) => !/27,000/.test(f.claim)));
+  assert.ok(r.research.facts.length >= 2);
 });
 
 test("short facts: title, headline and hook are fixed in the same single request; a text still wrong stays", async () => {
@@ -102,4 +102,36 @@ test("short facts: the topic's own number is avoided when only a page (not a fac
   const r = checkShortFacts(planFor(["Nepal had 355 tigers", "The count was made in 2022", "Chitwan covers 952 km2"]), tigers, "Why Nepal shelters over two hundred tigers");
   assert.equal(r.checked, true);
   assert.ok(r.avoid.includes("200"), r.avoid.join(", "));
+});
+
+const elephants = {
+  pages: [
+    { ref: "W1", url: "https://en.wikipedia.org/wiki/Indian_elephant", title: "Indian elephant - Wikipedia", text: "The Indian elephant lives in mainland Asia. In Nepal, wild elephants are estimated at 230 individuals. Bulls weigh up to 4,000 kg." },
+    { ref: "N1", url: "n", title: "Elephants pose risk in Saptari villages - The Rising Nepal", text: "2026-12-20: Elephants pose risk in Saptari villages" },
+  ],
+};
+
+test("night of 2026-12-24: the invented 500 elephants do not reach the script, even when 1 fact is left", () => {
+  const r = checkShortFacts(planFor(["Over 500 wild elephants live in Nepal", "They are plant eaters"]), elephants, "Why Nepal packs over five hundred wild elephant residents in its southern plains");
+  assert.equal(r.checked, true);
+  assert.ok(r.avoid.includes("500"));
+  const claims = r.research.facts.map((f) => f.claim).join("\n");
+  assert.doesNotMatch(claims, /500/);
+  assert.match(claims, /230 individuals/);
+});
+
+test("a newer count in the news replaces the old one; a news date confirms nothing", () => {
+  const tigers = {
+    pages: [
+      { ref: "W1", url: "w", title: "Bengal tiger - Wikipedia", text: "The population of tigers in Nepal was estimated at 355 in 2022. Tigers have 30 teeth. A tiger of Nepal can weigh 270 kg." },
+      { ref: "N1", url: "n", title: "x", text: "2026-07-29: Nepal's Wild Tiger Population Reaches 429, Latest National Survey Reveals" },
+    ],
+  };
+  const r = checkShortFacts(planFor(["Nepal had 355 tigers", "Tigers have 30 teeth", "A park has 29 rangers"]), tigers, "Why Nepal has 355 tigers");
+  assert.ok(r.avoid.includes("355"));
+  assert.ok(r.avoid.includes("29"));
+  assert.ok(!r.avoid.includes("30"));
+  const claims = r.research.facts.map((f) => f.claim).join("\n");
+  assert.match(claims, /429/);
+  assert.doesNotMatch(claims, /355|29 rangers/);
 });
