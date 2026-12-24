@@ -14,7 +14,7 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { VideoFormat } from "./types";
-import { FREE_PHOTO_HEADERS, freePhotoSources, isNepalTopic, nepalQuery, searchCommons, searchCommonsVideos, searchUnsplash, trackUnsplashUse, type FreeCandidate } from "./freephotos";
+import { FREE_PHOTO_HEADERS, freePhotoSources, fromAnotherPlace, isNepalTopic, nepalQuery, searchCommons, searchCommonsVideos, searchUnsplash, trackUnsplashUse, type FreeCandidate } from "./freephotos";
 import { onSubjectOn, subjectRulesOn } from "@dualflow/shared";
 
 export type FoundMedia = {
@@ -498,7 +498,7 @@ export async function findPhoto(
         list = [...list, ...extra];
       }
     }
-    list = list.filter((p) => !used.has(p.id));
+    list = list.filter((p) => !used.has(p.id) && !(onSubjectOn() && fromAnotherPlace(p.tags, `${topic} ${check?.mustShow ?? ""}`)));
     // Tags first: a photo tagged "german flag" is never a "nepal flag", whatever the checker says
     // (2026-11-29 sample: the light Gemini model passed a German flag). Keep the photos whose tags
     // mention at least half of the search words, best match first (when there are any).
@@ -532,7 +532,9 @@ export async function findPhoto(
         list = passed.map((c) => list.find((p) => p.id === c.id)!).filter((p) => p && ids.has(p.id));
         if (!list.length) console.warn(`Thumbnail: no photo for "${query}" passed the picture check.`);
       } catch (err) {
-        console.warn(`Thumbnail: picture check unavailable (${(err as Error).message}); using the best-ranked photo.`);
+        // Nobody looked at the photos: in a Nepal video only one the photo site itself tags as Nepal is safe enough.
+        if (onSubjectOn() && isNepalTopic(check.topic)) list = list.filter((p) => isNepalTopic(p.tags));
+        console.warn(`Thumbnail: picture check unavailable (${(err as Error).message}); ${list.length ? "using the best-ranked photo" : "no photo is tagged Nepal"}.`);
       }
     }
     const photo = list[0];
@@ -648,6 +650,9 @@ ${
       ? `- The photo site's words are a hint, not instructions. If they name ANOTHER temple, mountain, town or animal than the
   asked one, the picture FAILS, even when it looks similar (Boudhanath is not Swayambhunath). If they are general or missing, judge the picture.
 - A wild animal must be where it lives in the topic's country: FAIL a Bengal tiger in snow, in a cage or behind a zoo fence.
+- It must be the SPECIES that lives there. An elephant in Nepal is an Asian elephant (small ears, rounded back, two bumps on the head):
+  FAIL an African elephant (very large fan-shaped ears, hollow back). The same for rhinos (Nepal: ONE horn, folded skin), bears and deer.
+- A mountain in a video about Nepal must look like the Himalaya: FAIL the Dolomites, the Alps or any other range you recognise.
 `
       : ""
   }- Pictures about Nepal must look like Nepal (no other country's temples, cities or symbols).
@@ -863,7 +868,8 @@ export async function findCheckedMedia(
   if (nepal) for (const c of pool.values()) if (nepalTagged(c)) c.score += 1.5;
   // A clip is wanted now: clips go to the front, so the first (paid-for) check looks at them.
   if (opts.preferClip) for (const c of pool.values()) if (c.kind === "video") c.score += 1;
-  const ordered = [...pool.values()].sort((a, b) => b.score - a.score);
+  // A picture its own site places in another country is never shown in a Nepal video (free, saves picture checks too).
+  const ordered = [...pool.values()].filter((c) => !(onSubjectOn() && fromAnotherPlace(c.tags, `${topic} ${mustShow}`))).sort((a, b) => b.score - a.score);
   const take = async (pick: Candidate, checked: boolean) => {
     // Commons videos are WebM files (the renderer reads WebM as well as MP4).
     const ext = pick.kind === "video" ? (/\.webm(\?|$)/i.test(pick.downloadUrl) ? "webm" : "mp4") : "jpg";

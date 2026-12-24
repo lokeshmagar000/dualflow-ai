@@ -11,7 +11,7 @@
  */
 import { prisma, Prisma } from "@dualflow/db";
 import { findHashtags, findTopicPerson, notesWithPerson, packHeadlines, personFromNotes, researchTopic, writeScript, type Research, type TopicSource } from "@dualflow/ai";
-import { followLine, limitHashtags, postHashtags, socialTagsOn, retentionRulesOn, subjectCheckRule, subjectRulesOn, namedQueries, wantClipNext, clipShare, contentRules, hookIsStrong, namesSubject, subjectWords, GROWTH_CATEGORY, growthSeries, seriesFollowText, seriesLabel, seriesPlaylist, seriesTitle, previousEpisodeLine, postTextDigits, nepaliDigits } from "@dualflow/shared";
+import { RETENTION_SECONDS, titleRulesOn, followLine, limitHashtags, postHashtags, socialTagsOn, retentionRulesOn, subjectCheckRule, subjectRulesOn, namedQueries, wantClipNext, clipShare, contentRules, hookIsStrong, namesSubject, subjectWords, GROWTH_CATEGORY, growthSeries, seriesFollowText, seriesLabel, seriesPlaylist, seriesTitle, previousEpisodeLine, postTextDigits, nepaliDigits } from "@dualflow/shared";
 import { BRAND_COLORS, brandFor, politicsSeries, POLITICS_CATEGORY, sourceLine, JOB_NAMES, videoStyle, type JobName, type Language, type PipelineJobData } from "@dualflow/shared";
 import { AIQuotaError, nextQuotaReset } from "@dualflow/ai";
 import {
@@ -21,6 +21,8 @@ import {
   VoiceQuotaError,
   type Voiceover,
   type WordTiming,
+  fitPace,
+  voicePaceOn,
 } from "@dualflow/voice";
 import { readFile, saveFile } from "@dualflow/storage";
 import {
@@ -58,7 +60,7 @@ import { planStory } from "../publishing";
 import { planShots, type ScenePart } from "./shots";
 import { cinemaOn, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, planCamera, qcSummary, qualityCheck, shotTypeOf } from "@dualflow/video";
 import { devanagariShare } from "@dualflow/ai";
-import { checkShortFacts, fixScriptNumbers, trueCards } from "./numbers";
+import { agreeNumbers, checkShortFacts, fixScriptNumbers, trueCards } from "./numbers";
 import { fetchFlag, findCommonsPhoto, type CommonsPhoto, type NewsCardInput, type V2NewsCard, type V2Props } from "@dualflow/video";
 import { fullVideoExtras, makeShorts, personPhotosFor, sharedPictures, type SavedClip } from "./full";
 import { licenceOf, recentPictureIds, withPhotoCredits } from "./recent-pictures";
@@ -300,6 +302,9 @@ const script: Step = async (data) => {
     }
   }
 
+  // The title, the thumbnail and the voice must say the same number (free, after the number fix).
+  if (story.format === "SHORT" && story.topic.category !== POLITICS_CATEGORY && titleRulesOn()) agreeNumbers(script, variant.language as Language);
+
   // Trending hashtags for this language (Google search through Gemini, 1 more free request).
   // If today's free limit is nearly used up, skip the search: the script's own hashtags are used.
   // FIX LIST (2026-12-10): a V3 short keeps only a few hashtags (subject, #nepal, our channel), so the trending search is
@@ -429,6 +434,11 @@ const voice: Step = async (data) => {
     console.log(`Gemini voice limit reached, using the backup voice (${fallback.name}) for this video.`);
     provider = fallback;
     vo = await makeVoiceover(provider, language, variant.scenes);
+  }
+
+  // VOICE PACE (2026-12-24): one voice is much slower than the other, so the real length is brought to 25-30 s here.
+  if (story.format === "SHORT" && story.topic.category !== POLITICS_CATEGORY && retentionRulesOn() && voicePaceOn() && provider.name !== "mock") {
+    vo = await fitPace(vo, RETENTION_SECONDS);
   }
 
   // File names include the run number, so a retry never overwrites files

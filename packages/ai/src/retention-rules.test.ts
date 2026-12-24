@@ -52,13 +52,13 @@ test("length: too many words for 25-30 seconds is a problem; the owner's model s
     "And one of them, the spiny babbler, lives nowhere else on Earth.",
     "Have you ever seen one?",
   ];
-  assert.ok(spokenWordCount(model) <= 72);
+  assert.ok(spokenWordCount(model) <= 66);
   assert.deepEqual(retentionProblems({ lines: model, language: "en" }), []);
   const long = [...model.slice(0, 4), ...model.slice(0, 4), "Have you ever seen one?"];
   assert.deepEqual(retentionProblems({ lines: long, language: "en" }).map((p) => p.split(" (")[0]), ["too long"]);
   assert.deepEqual(retentionProblems({ lines: ["Discover Nepal's birds.", "They are pretty."], language: "en" }), [
     "the hook does not say the surprise first",
-    "too short (6 words, at least 50)",
+    "too short (6 words, at least 53)",
     "the last line is not a short question",
   ]);
 });
@@ -77,7 +77,7 @@ test("script check: the fix-list problems join the V3 problems in ONE retry note
   const off = v3Problems({ script: s, hookStrong: true });
   const on = v3Problems({ script: s, hookStrong: true }, { language: "en" });
   assert.equal(off.length, 0);
-  assert.deepEqual(on, ["the hook does not say the surprise first", "too short (14 words, at least 50)", "the last line is not a short question"]);
+  assert.deepEqual(on, ["the hook does not say the surprise first", "too short (14 words, at least 53)", "the last line is not a short question"]);
   const note = retryNote(on);
   assert.match(note, /SAY THE SURPRISE/);
   assert.match(note, /short question/);
@@ -163,9 +163,9 @@ const shortLines = ["355 wild tigers thrive in Nepal.", "Southern Nepal offers r
 const longer = ["355 wild tigers thrive in Nepal.", "Southern Nepal gives them rich river valleys. Deer, wild boar and tall grass are all in one place.", "So much food changes their bodies. Males here grow bigger than tigers in most other forests.", "Two males caught in Chitwan topped 270 kilograms. No heavier wild tiger has ever been reported.", "Would you track one?"];
 
 test("too short: five one-sentence lines are a problem, a 25 s script is not", () => {
-  assert.match(retentionProblems({ lines: shortLines, language: "en" }).join(), /^too short \(\d+ words, at least 50\)$/);
+  assert.match(retentionProblems({ lines: shortLines, language: "en" }).join(), /^too short \(\d+ words, at least 53\)$/);
   assert.deepEqual(retentionProblems({ lines: longer, language: "en" }), []);
-  assert.match(retryNote(["too short (30 words, at least 50)"]), /30 words.*FROM THE FACTS/);
+  assert.match(retryNote(["too short (30 words, at least 53)"]), /30 words.*FROM THE FACTS/);
 });
 
 /** writeScript with a fake Gemini. `answers`: the lines of each answer in turn; null = busy. */

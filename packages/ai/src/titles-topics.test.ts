@@ -133,3 +133,14 @@ test("topic idea: a big number or a record is needed, a year is not enough", () 
   assert.equal(hasBigNumberOrRecord("Eight of the highest peaks"), true);
   assert.equal(hasBigNumberOrRecord("The world's only flag that is not a rectangle"), true);
 });
+
+test("a Nepal video says Nepal in the title (2026-12-24: \"15 minutes ahead of India\")", () => {
+  const clocks = { subject: "Gaurishankar mountain", focus: "Nepal's clocks", summary: "Nepal time is UTC+5:45.", facts: [{ claim: "Nepal is 15 minutes ahead of India", sourceUrl: "" }] };
+  const title = (t: string, titleOptions: string[] = []) => bestTitle({ title: t, titleOptions, topicChip: "Time zone" }, clocks);
+  assert.equal(title("15 minutes ahead of India"), "Nepal: 15 minutes ahead of India");
+  assert.equal(title("भारतभन्दा 15 मिनेट अगाडि छ यो घडी"), "नेपाल: भारतभन्दा 15 मिनेट अगाडि छ यो घडी");
+  assert.equal(title("15 minutes ahead of India", ["15 minutes put Nepal ahead of India"]), "15 minutes put Nepal ahead of India");
+  // The subject itself is named, or the video is not about Nepal: nothing is added.
+  assert.equal(title("Gaurishankar sets this clock 15 minutes off"), "Gaurishankar sets this clock 15 minutes off");
+  assert.equal(bestTitle({ title: "91 cm of bamboo in a single day", titleOptions: [], topicChip: "Bamboo" }, { subject: "bamboo", focus: "fast growth", summary: "", facts: [] }), "91 cm of bamboo in a single day");
+});

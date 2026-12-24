@@ -59,7 +59,7 @@ export function subjectScriptRules(title: string): string {
 - hookOptions: write 3 DIFFERENT versions of that hook sentence (all true, all from the facts, all surprise-first). Scene 1's text is your best one.
 - Scene 2: ${shape.second}. Never repeat the hook, never a slow set-up.
 - The middle: ${shape.middle}.
-- The "payoff" scene: ${shape.payoff}. payoffText: 2-4 of its words that pop big when it starts (target language).
+- The "payoff" scene: ${shape.payoff}. payoffText: 2-4 of its words that pop big when it starts (target language); a value with its unit is never cut short.
 - The LAST scene is ONE short question for the comments that people can answer in about 3 words, ending with "?".
   Ask about THIS subject. No "comment below", no "like and follow", no goodbye, never a summary of the title.
   commentQuestion = this same question.

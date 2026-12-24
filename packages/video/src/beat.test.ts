@@ -25,7 +25,7 @@ test("a number card popping near 4 s is the text pop; very short videos get no b
   assert.equal(planBeat({ durationMs: 6000, popText: "x", words, emphasis: [], cards: [] }), null);
 });
 
-import { cutAtBeat, planPayoffPop } from "./v2build";
+import { cutAtBeat, planPayoffPop, wholeValue } from "./v2build";
 
 test("the picture changes exactly at 4 s: a near cut moves, else the covering shot is cut", () => {
   const near = cutAtBeat([
@@ -126,4 +126,11 @@ test("FIRST 8 SECONDS: the follow pill waits for the end; FIRST_SECONDS=off is t
 test("picture check: Flash-Lite first, Flash only as the backup; GEMINI_VISION_MODEL brings the old order back", () => {
   assert.deepEqual(visionModels({}), ["gemini-flash-lite-latest", "gemini-flash-latest"]);
   assert.deepEqual(visionModels({ GEMINI_VISION_MODEL: "gemini-flash-latest" }), ["gemini-flash-latest", "gemini-flash-lite-latest"]);
+});
+
+test("a big text never cuts a value in the middle (2026-12-24: UTC PLUS 5 HOURS)", () => {
+  assert.equal(wholeValue("UTC plus 5 hours and 45 minutes", 4), "UTC plus 5 hours and 45 minutes");
+  assert.equal(wholeValue("युटिसी प्लस पाँच घण्टा पैंतालीस मिनेट", 4), "युटिसी प्लस पाँच घण्टा पैंतालीस मिनेट");
+  assert.equal(wholeValue("Jungle to peaks in hours", 3), "Jungle to peaks");
+  assert.equal(wholeValue("The clock is set at UTC plus 5 hours and 45 minutes", 4), "");
 });

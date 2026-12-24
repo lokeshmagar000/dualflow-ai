@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Research } from "@dualflow/ai";
-import { applyNumberFixes, checkShortFacts, fixScriptNumbers, linesWithWrongNumbers, trueCards } from "./numbers";
+import { agreeNumbers, applyNumberFixes, checkShortFacts, fixScriptNumbers, linesWithWrongNumbers, trueCards } from "./numbers";
 
 const facts = ["In May 2026 Kami Rita Sherpa reached the summit of Everest for the 32nd time.", "Everest is 8,849 metres high."];
 const scenes = [
@@ -134,4 +134,23 @@ test("a newer count in the news replaces the old one; a news date confirms nothi
   const claims = r.research.facts.map((f) => f.claim).join("\n");
   assert.match(claims, /429/);
   assert.doesNotMatch(claims, /355|29 rangers/);
+});
+
+test("title and thumbnail say a number the voice says", () => {
+  const make = (title: string, titleOptions: string[], thumbnailHeadline: string, text: string) =>
+    ({ title, titleOptions, thumbnailHeadline, topicChip: "Wild elephants", scenes: [{ order: 1, text, parts: [] }] }) as unknown as Parameters<typeof agreeNumbers>[0];
+  const a = make("500 wild elephants roam Nepal", ["227 wild elephants live in Nepal"], "500 WILD ELEPHANTS", "Nepal counted 227 resident elephants.");
+  agreeNumbers(a, "en");
+  assert.equal(a.title, "227 wild elephants live in Nepal");
+  assert.equal(a.thumbnailHeadline, "227 Wild elephants");
+  // Nepali: the number is spoken as words, the thumbnail keeps Nepali digits.
+  const b = make("नेपालमा 227 जंगली हात्ती छन्", [], "५०० जंगली हात्ती", "दुई सय सत्ताईस वटा स्थायी हात्ती गणना गरिएको थियो।");
+  agreeNumbers(b, "ne");
+  assert.equal(b.title, "नेपालमा 227 जंगली हात्ती छन्");
+  assert.equal(b.thumbnailHeadline, "२२७ Wild elephants");
+  // Already right: nothing changes.
+  const c = make("227 elephants in Nepal", ["x"], "227 ELEPHANTS", "Nepal has 227 elephants.");
+  agreeNumbers(c, "en");
+  assert.equal(c.title, "227 elephants in Nepal");
+  assert.equal(c.thumbnailHeadline, "227 ELEPHANTS");
 });

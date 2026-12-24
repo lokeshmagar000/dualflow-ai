@@ -35,6 +35,7 @@ import {
   titleProblems,
   titleRulesOn,
   TITLE_PROMPT,
+  titleWithNepal,
   videoStyle,
   type Language,
 } from "@dualflow/shared";
@@ -263,7 +264,7 @@ const RETENTION_SCRIPT_RULES = `- Scene 1 is the hook: one sentence under 8 word
   3 legend the record / rescue / first, ONLY as the facts state it (never "40+" or other counts the facts do not give)
   4 payoff "Everest is not conquered by boots. It is carried by Sherpas."
   5 ask    "Who is your Himalayan hero?"
-- payoffText: 2-4 words that pop big when the "payoff" scene starts (e.g. "Carried by Sherpas"), target language.
+- payoffText: 2-4 words that pop big when the "payoff" scene starts (e.g. "Carried by Sherpas"), target language. A value with its unit is never cut short.
 - At most 3 numbers in the WHOLE short. Plain words a 12-year-old knows (explain science with an everyday picture, not a term).
 - No filler ("interestingly", "let's find out"). Each fact only once. Energetic, curious, spoken style.`;
 
@@ -717,7 +718,9 @@ export function bestTitle(script: Pick<Script, "title" | "titleOptions" | "topic
   const own = cleanTitle(script.title);
   if (!titleRulesOn()) return own;
   const known = research.facts?.length ? factNumbers({ facts: research.facts, summary: research.summary ?? "" }) : undefined;
-  const best = pickTitle([own, ...(script.titleOptions ?? []).map(cleanTitle)], { subject: subjectWords(research.subject, research.focus, script.topicChip), known });
+  const nepal = /nepal/i.test([research.subject, research.focus, research.summary ?? "", ...(research.facts ?? []).map((f) => f.claim)].join(" "));
+  const ctx = { subject: subjectWords(research.subject, research.focus, script.topicChip), known, nepal };
+  const best = titleWithNepal(pickTitle([own, ...(script.titleOptions ?? []).map(cleanTitle)], ctx), { nepal, subject: subjectWords(research.subject) });
   const left = titleProblems(best);
   console.log(`[title] "${best}"${best !== own ? ` instead of "${own}"` : ""}${left.length ? ` (still: ${left.join(", ")})` : ""}`);
   return best;

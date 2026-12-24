@@ -570,19 +570,20 @@ export function shortFactsOn(env: Env = envOf()): boolean {
 export const RETENTION_SECONDS = { min: 25, max: 30 } as const;
 
 /**
- * Most spoken words in a 25-30 s short. Measured on our own voices (snow leopard sample, 2026-11-30):
- * English about 2.35 words/s, Nepali about 1.8 words/s, with the short pauses between lines.
+ * Most spoken words in a 25-30 s short. Measured on the 4 videos of 2026-12-24, with the short pauses between lines:
+ * about 1.85 (Aoede) to 2.2 (Charon) words/s in both languages. The words bring a script near the range and the voice
+ * pace (packages/voice/src/pace.ts) does the last few seconds.
  */
-export const RETENTION_MAX_WORDS: Record<Language, number> = { en: 72, ne: 55 };
+export const RETENTION_MAX_WORDS: Record<Language, number> = { en: 66, ne: 62 };
 /**
  * Fewer words than this = clearly under 25 s. On 2026-12-23 three of four night shorts were only 15-20 s long.
  * A little under the asked range, so a good script a few words short is left alone.
  */
-export const RETENTION_MIN_WORDS: Record<Language, number> = { en: 50, ne: 40 };
+export const RETENTION_MIN_WORDS: Record<Language, number> = { en: 53, ne: 49 };
 /** Words for each line between the hook and the question, so the total lands in the range below. */
-export const RETENTION_LINE_WORDS: Record<Language, string> = { en: "14-19", ne: "11-15" };
+export const RETENTION_LINE_WORDS: Record<Language, string> = { en: "14-17", ne: "13-16" };
 /** The word range the writer is asked for (a little under the maximum, so most scripts fit at once). */
-export const RETENTION_TARGET_WORDS: Record<Language, string> = { en: "55-70", ne: "42-55" };
+export const RETENTION_TARGET_WORDS: Record<Language, string> = { en: "56-64", ne: "52-60" };
 
 /** Updated winners (2026-12-10 analytics): Nepal vs World and record facts. Shown to the topic picker. */
 export const RETENTION_WINNERS = [

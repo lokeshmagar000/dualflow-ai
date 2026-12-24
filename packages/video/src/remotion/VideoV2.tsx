@@ -538,7 +538,7 @@ function BeatPop({ text, language }: { text: string; language: "ne" | "en" }) {
   const layout = useLayout();
   const inn = spring({ frame, fps, config: { damping: 10, mass: 0.5, stiffness: 190 } });
   const out = interpolate(frame, [durationInFrames - 7, durationInFrames], [1, 0], clamp);
-  const size = (language === "ne" ? 118 : 124) * layout.cardScale * (text.length > 16 ? 0.78 : 1);
+  const size = (language === "ne" ? 118 : 124) * layout.cardScale * (text.length > 26 ? 0.62 : text.length > 16 ? 0.78 : 1);
   return (
     <div style={{ position: "absolute", top: layout.cardTop, left: 40, right: 40, display: "flex", justifyContent: "center", opacity: out }}>
       <div
