@@ -39,6 +39,7 @@ import {
   type Language,
 } from "@dualflow/shared";
 import { SUBJECT_META_RULES, subjectPartsRules, subjectScriptRules } from "./subject-prompts";
+import { isBusyError } from "./busy";
 import { claude, currentModel, fallbackOptions } from "./client";
 import { claudeCost, type CostLine } from "./cost";
 import type { Research } from "./research";
@@ -331,6 +332,8 @@ type ScriptInput = {
   avoidNumbers?: string[];
   /** May a script that is ONLY too short be asked again (1 more AI request)? The worker says yes when enough free requests are left. */
   mayAskLonger?: boolean;
+  /** How long to wait before asking a busy AI for the longer version again (default 30 s). */
+  busyWaitMs?: number;
 };
 
 /** The same prompt is used by Claude and by Gemini. */
@@ -839,7 +842,14 @@ export async function writeScript(input: ScriptInput): Promise<{ script: Script;
       // A weak hook, a worn-out middle line or an ending that repeats the title: ask ONCE more with every
       // reason in one note (one extra AI call at most, so the free Gemini limit is not used up).
       console.warn(`Script (${input.language}): ${problems.join("; ")}. Asking once more.`);
-      const again = await writeScriptOnce({ ...input, extraNote: retryNote(problems) }).catch((err: Error) => {
+      const askAgain = () => writeScriptOnce({ ...input, extraNote: retryNote(problems) });
+      const again = await askAgain().catch(async (err: Error) => {
+        // "Busy" (503) often lasts only seconds, and an unanswered request is not counted: one more try after a short wait.
+        if (!onlyShort || !isBusyError(err)) throw err;
+        console.warn(`Script (${input.language}): the AI is busy, asking for the longer version once more in a moment.`);
+        await new Promise((r) => setTimeout(r, input.busyWaitMs ?? 30_000));
+        return askAgain();
+      }).catch((err: Error) => {
         // Only a short script and the AI is busy now: use the script we have instead of starting the step again.
         if (!onlyShort) throw err;
         console.warn(`Script (${input.language}): no longer version (${err.message.slice(0, 120)}). Kept the first one.`);

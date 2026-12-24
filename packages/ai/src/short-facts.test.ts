@@ -3,7 +3,7 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { shortFactsOn } from "@dualflow/shared";
 import { researchTopic } from "./research";
-import { namesTopic, shortSearches, titleFit, usefulText } from "./short-facts";
+import { aboutTopic, countInHeadline, namesTopic, newestCount, shortPackNotes, shortSearches, titleFit, usefulText } from "./short-facts";
 
 const realFetch = globalThis.fetch;
 const savedEnv = { ...process.env };
@@ -151,4 +151,39 @@ test("busy at the plan: the next try uses the same notes and does not ask for th
   assert.equal(aiCalls - before, 1); // only the plan
   assert.equal(costs.length, 2); // both requests are still on the costs page
   assert.equal(web.prompts.length, 2);
+});
+
+test("night of 2026-12-24: a page that only mentions the subject far down is not used", () => {
+  const far = "Wolves live in packs across the north. ".repeat(60);
+  const elephants = "Why Nepal packs over five hundred wild elephant residents in its southern plains";
+  assert.equal(aboutTopic({ title: "Wolf", text: `${far} In Nepal, wolves avoid elephants.` }, elephants), false);
+  assert.equal(aboutTopic({ title: "Indian elephant", text: `${far} It lives in Nepal.` }, elephants), true);
+  assert.equal(aboutTopic({ title: "African bush elephant", text: "It lives in Africa." }, elephants), false); // no word about Nepal
+  const clocks = "Why Nepal's clocks run 15 minutes ahead of India";
+  assert.equal(aboutTopic({ title: "Nepal Standard Time", text: "It is one of only three time zones with a 45-minute offset." }, clocks), true);
+  assert.equal(aboutTopic({ title: "Future of rail transport in India", text: `Trains are getting faster. ${far} Nepal is 15 minutes away.` }, clocks), false);
+});
+
+test("the count in real census headlines", () => {
+  const tigers = "Why Nepal shelters over two hundred royal Bengal tigers";
+  for (const h of [
+    "Tiger Census-2026: Tiger population reaches 429 in Nepal",
+    "Nepal's tiger population climbs to 429, nearly quadrupling since 2010",
+    "From 121 in 2009 to 429 in 2026, Nepal witnesses significant increase in tiger population",
+    "WWF Nepal says success goes beyond population totals as survey finds 429 tigers",
+  ]) assert.equal(countInHeadline(h, tigers), "429", h);
+  for (const h of [
+    "Nepal starts tiger census with 1,100 camera traps",
+    "Number of people killed by tigers in Nepal reaches 38",
+    "Chitwan National Park tiger population reaches 145 in Nepal",
+    "Nepal's tiger population up 21 percent",
+    "Nepal's rhino population reaches 752",
+  ]) assert.equal(countInHeadline(h, tigers), "", h);
+});
+
+test("the newest count is shown to the AI as the number to use", () => {
+  const n = (ref: string, date: string, title: string) => ({ ref, url: ref, title, text: `${date}: ${title}` });
+  const pack = { pages: [n("N1", "2022-07-29", "Nepal's tiger population reaches 355"), n("N2", "2026-07-29", "Nepal's tiger population reaches 429")] };
+  assert.equal(newestCount(pack, "Nepal's tigers")?.number, "429");
+  assert.match(shortPackNotes(pack, "Nepal's tigers"), /NEWEST COUNT: 429/);
 });

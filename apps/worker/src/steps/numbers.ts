@@ -8,8 +8,9 @@
  *   4. number cards whose big number is not in the facts are dropped (a card on screen must be true).
  */
 import type { Language } from "@dualflow/shared";
-import { fixNumbers, ON_SCREEN_LINE, type CostLine, type LineToFix, type Research, type Script, type ShortPack } from "@dualflow/ai";
+import { fixNumbers, namesTopic, newestCount, ON_SCREEN_LINE, type CostLine, type LineToFix, type Research, type Script, type ShortPack } from "@dualflow/ai";
 import { unsupportedNumbers } from "@dualflow/video";
+import { numbersOf, outdatedNumbers, pageText, sentencesOf } from "../topic-numbers";
 
 type Scene = Script["scenes"][number];
 
@@ -50,36 +51,58 @@ export function trueCards<T extends { big: string }>(cards: T[], facts: string[]
   return cards.filter((c) => unsupportedNumbers([], facts, [c.big]).length === 0);
 }
 
-/** Fewer checked facts than this = the pages are too thin to judge by, so nothing is removed. */
+/** Fewer checked facts than this = true sentences from the pages are added. */
 const MIN_CHECKED_FACTS = 3;
+
+/** Real sentences to use as facts, best first: the newest count, then numbers about the subject, then what it is. */
+function pageFacts(pack: ShortPack, topicTitle: string): Research["facts"] {
+  const newest = newestCount(pack, topicTitle);
+  const wiki = pack.pages.filter((p) => p.ref.startsWith("W"));
+  const lines = wiki.flatMap((p) => sentencesOf(p.text).map((claim) => ({ claim, sourceUrl: p.url }))).filter((f) => f.claim.length >= 25 && f.claim.length <= 300);
+  const old = (text: string) => outdatedNumbers(numbersOf(text), pack, topicTitle).length > 0;
+  const good = lines.filter((f) => !old(f.claim));
+  const about = good.filter((f) => /\d/.test(f.claim) && namesTopic(f.claim, topicTitle));
+  return [
+    ...(newest ? [{ claim: `${newest.headline} (${newest.date.slice(0, 4)})`, sourceUrl: newest.url }] : []),
+    ...about.filter((f) => /nepal/i.test(f.claim)),
+    ...about.filter((f) => !/nepal/i.test(f.claim)),
+    ...good.slice(0, 2),
+  ];
+}
 
 /**
  * SHORT FACTS (SHORT_FACTS=off = not used): keep only the facts whose numbers are written in the free pages the short
- * was planned with. `avoid` = the numbers from the topic, the plan and the removed facts that no page has: the script
- * is told not to say them. When too little would be left, everything is kept and `checked` is false.
+ * was planned with, and no old count when the news has a newer one. `avoid` = the numbers from the topic, the plan and
+ * the removed facts that the script must not say.
+ *
+ * 2026-12-24: when few facts were left, everything used to be kept unchecked, and "500 wild elephants" got through.
+ * Now true sentences from the pages fill the gap (no AI request). `checked` is false only when not one fact is left.
  */
 export function checkShortFacts<R extends Pick<Research, "facts" | "summary" | "visualPlan">>(
   research: R,
   pack: ShortPack,
   topicTitle: string,
 ): { research: R; avoid: string[]; checked: boolean } {
-  const pages = pack.pages.flatMap((p) => [p.title, p.text]);
-  const wrongIn = (text: string) => unsupportedNumbers([text], pages);
+  const pages = pack.pages.flatMap((p) => [p.title, pageText(p)]);
+  const oldIn = (text: string) => outdatedNumbers(numbersOf(text), pack, topicTitle);
+  const wrongIn = (text: string) => [...unsupportedNumbers([text], pages), ...(numbersOf(text).includes(newestCount(pack, topicTitle)?.number ?? "") ? [] : oldIn(text))];
   const kept = research.facts.filter((f) => wrongIn(f.claim).length === 0);
   const dropped = research.facts.filter((f) => !kept.includes(f));
-  if (kept.length < MIN_CHECKED_FACTS || !kept.some((f) => /\d/.test(f.claim))) {
-    console.warn(`[facts] Only ${kept.length} of ${research.facts.length} facts are in the pages: too few, so all are kept NOT CHECKED.`);
-    return { research, avoid: [], checked: false };
+  for (const f of dropped) console.log(`[facts] Removed (its number is in none of the pages, or it is an old count): ${f.claim}`);
+  for (const f of pageFacts(pack, topicTitle)) {
+    if (kept.length >= MIN_CHECKED_FACTS && kept.some((k) => /\d/.test(k.claim))) break;
+    if (kept.some((k) => k.claim === f.claim)) continue;
+    kept.push(f);
+    console.log(`[facts] Added from a real page: ${f.claim}`);
   }
-  const notInPages = unsupportedNumbers([topicTitle, research.summary, ...research.visualPlan.map((s) => s.idea), ...dropped.map((f) => f.claim)], pages);
+  const said = [topicTitle, research.summary, ...research.visualPlan.map((s) => s.idea), ...dropped.map((f) => f.claim)];
   // The topic's own number must be in the FACTS: a page can have "200" about something else (2026-12-23, tigers).
   const notInFacts = unsupportedNumbers([topicTitle], kept.map((f) => f.claim));
-  const avoid = [...new Set([...notInPages, ...notInFacts])];
-  for (const f of dropped) console.log(`[facts] Removed (its number is in none of the pages): ${f.claim}`);
+  const avoid = [...new Set([...said.flatMap(wrongIn), ...notInFacts])];
   if (avoid.length) console.log(`[facts] Numbers the script must not say: ${avoid.join(", ")}`);
   const sentences = research.summary.split(/(?<=[.!?])\s+/);
   const summary = sentences.filter((s) => wrongIn(s).length === 0).join(" ") || kept.map((f) => f.claim).join(" ");
-  return { research: { ...research, facts: kept, summary }, avoid, checked: true };
+  return { research: { ...research, facts: kept, summary }, avoid, checked: kept.length > 0 };
 }
 
 /** The on-screen texts of a short that can repeat a wrong number. */
