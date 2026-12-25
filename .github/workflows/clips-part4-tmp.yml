@@ -6,47 +6,37 @@ on:
 permissions:
   contents: read
 jobs:
-  find:
+  check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - name: Search Pixabay videos of Nepal
+      - name: Every clip of our list still exists
         env:
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
         run: |
-          pip install -q pillow
           python - <<'PY'
-          import json, os, time, io, urllib.parse, urllib.request
-          import concurrent.futures as cf
-          from PIL import Image
-          KEY = os.environ["PIXABAY_API_KEY"]
-          Q = """nepal|kathmandu|pokhara|himalaya|himalayas|mount everest|everest base camp|annapurna|machapuchare|bhaktapur|patan durbar|pashupatinath|boudhanath|swayambhunath|lumbini|chitwan|mustang nepal|manang|langtang|gosaikunda|rara lake|tilicho|phewa lake|sagarmatha|namche|lukla|sherpa|gurung|tharu|newari|nepali|nepalese|holi festival|tihar diwali|dashain|stupa|prayer flags|prayer wheel|monastery monks|buddhist temple|hindu temple|sadhu|yak|snow leopard|red panda|one horned rhino|rhinoceros|bengal tiger|asian elephant|gharial crocodile|himalayan monal|langur monkey|himalayan tahr|blue sheep|musk deer|king cobra|rhododendron|terrace rice field|rice planting|tea garden|momo dumplings|suspension bridge mountain|trekking himalaya|mountain village asia|glacier himalaya|avalanche|paragliding|kathmandu street|butter lamp|singing bowl|milky way mountains|vulture flying""".split("|")
-          def get(u):
-              for k in range(3):
-                  try:
-                      return urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "clip-list/1.0"}), timeout=30).read()
-                  except Exception as e:
-                      print("failed", type(e).__name__); time.sleep(3)
-          seen = {}
-          for q in Q:
-              d = get("https://pixabay.com/api/videos/?" + urllib.parse.urlencode({"key": KEY, "q": q, "safesearch": "true", "per_page": 60}))
-              time.sleep(0.8)
-              if not d: continue
-              d = json.loads(d); print(q, d["total"])
-              for v in d["hits"][:40]:
-                  if v["id"] in seen: seen[v["id"]]["q"].append(q); continue
-                  f = [x for x in v["videos"].values() if x.get("url") and x["width"]]
-                  b = max(f, key=lambda x: x["height"])
-                  seen[v["id"]] = dict(id=v["id"], tags=v.get("tags", ""), sec=v["duration"], page=v["pageURL"], w=b["width"], h=b["height"], ai=v.get("isAiGenerated"), thumb=(v["videos"].get("small") or b).get("thumbnail"), q=[q])
-          os.makedirs("out/t", exist_ok=True)
-          def one(v):
-              d = get(v["thumb"]) if v["thumb"] else None
-              if d:
-                  im = Image.open(io.BytesIO(d)).convert("RGB"); im.thumbnail((320, 320)); im.save(f"out/t/{v['id']}.jpg", quality=75)
-          with cf.ThreadPoolExecutor(8) as p: list(p.map(one, seen.values()))
-          json.dump(list(seen.values()), open("out/clips.json", "w")); print(len(seen), "clips")
+          import json, os, time, urllib.request
+          K = os.environ["PIXABAY_API_KEY"]; bad = []; L = json.load(open("packages/video/src/nepal-clips.json"))
+          for c in L:
+              try:
+                  h = json.loads(urllib.request.urlopen(urllib.request.Request(f"https://pixabay.com/api/videos/?key={K}&id={c['id']}", headers={"User-Agent": "clip-list/1.0"}), timeout=20).read())["hits"]
+                  if len(h) != 1 or h[0]["id"] != c["id"] or not h[0]["videos"]: bad.append(c["id"])
+              except Exception as e: bad.append(f"{c['id']} {type(e).__name__}")
+              time.sleep(0.7)
+          print(f"::notice::clips {len(L)}, not readable: {bad}")
           PY
-      - uses: actions/upload-artifact@v4
-        with: { name: clips, path: out/, retention-days: 3 }
+      - name: Photo depth on this machine
+        run: |
+          S=$(date +%s)
+          pip install -q -r packages/video/python/requirements.txt
+          curl -fsSL --retry 3 -o /tmp/vits.onnx https://github.com/fabio-sim/Depth-Anything-ONNX/releases/download/v2.0.0/depth_anything_v2_vits.onnx
+          echo "d2b11a11c1d4a12b47608fa65a17ee9a4c605b55ee1730c8e3b526304f2562be  /tmp/vits.onnx" | sha256sum -c
+          M=$(date +%s)
+          ffmpeg -version >/dev/null 2>&1 || { sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg >/dev/null; }
+          python -c "import numpy as np,cv2; cv2.imwrite('/tmp/a.jpg', np.random.default_rng(1).integers(0,255,(1600,1067,3),dtype='uint8'))"
+          F=$(date +%s)
+          echo '{"items":[{"kind":"clip","photo":"/tmp/a.jpg","out":"/tmp/a.mp4","width":1080,"height":1920,"fps":30,"ms":3000,"move":"push"}]}' | DEPTH_MODEL=/tmp/vits.onnx python packages/video/python/photo_depth.py > /tmp/r.json
+          echo "::notice::install+model $((M-S)) s, one 3 s clip $(( $(date +%s)-F )) s, $(cat /tmp/r.json)"
