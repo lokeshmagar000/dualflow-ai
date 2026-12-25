@@ -3,46 +3,7 @@ model models/gemini-2.5-pro-preview-tts in=8192 out=16384 countTokens,generateCo
 model models/gemini-3.1-flash-tts-preview in=8192 out=16384 generateContent,countTokens,batchGenerateContent
 model models/gemini-3.8-flash-tts in=8192 out=16384 generateContent,countTokens,batchGenerateContent
 model models/gemini-3.8-flash-lite-tts in=8192 out=16384 generateContent,countTokens,batchGenerateContent
-ok old-mystery-ne 31.6s audio, 11.8s wait, audio/l16; rate=24000; channels=1 {"promptTokenCount":188,"candidatesTokenCount":790,"totalTokenCount":978,"promptTokensDetails":[{"modality":"TEXT","tokenCount":188}],"candidatesTokensDetails":[{"modality":"AUDIO","tokenCount":790}],"serviceTier":"standard"}
-ok new-mystery-ne 63.6s audio, 16.5s wait, audio/wav {"promptTokenCount":237,"candidatesTokenCount":1587,"totalTokenCount":1824,"promptTokensDetails":[{"modality":"TEXT","tokenCount":237}],"candidatesTokensDetails":[{"modality":"AUDIO","tokenCount":1587}],"serviceTier":"standard"}
-ok old-mystery-en 26.4s audio, 10.1s wait, audio/l16; rate=24000; channels=1 {"promptTokenCount":138,"candidatesTokenCount":661,"totalTokenCount":799,"promptTokensDetails":[{"modality":"TEXT","tokenCount":138}],"candidatesTokensDetails":[{"modality":"AUDIO","tokenCount":661}],"serviceTier":"standard"}
-ok new-mystery-en 61.7s audio, 15.0s wait, audio/wav {"promptTokenCount":187,"candidatesTokenCount":1539,"totalTokenCount":1726,"promptTokensDetails":[{"modality":"TEXT","tokenCount":187}],"candidatesTokensDetails":[{"modality":"AUDIO","tokenCount":1539}],"serviceTier":"standard"}
-ok new-pride-ne 44.4s audio, 11.5s wait, audio/wav {"promptTokenCount":215,"candidatesTokenCount":1106,"totalTokenCount":1321,"promptTokensDetails":[{"modality":"TEXT","tokenCount":215}],"candidatesTokensDetails":[{"modality":"AUDIO","tokenCount":1106}],"serviceTier":"standard"}
-ok new-pride-en 48.5s audio, 12.4s wait, audio/wav {"promptTokenCount":163,"candidatesTokenCount":1208,"totalTokenCount":1371,"promptTokensDetails":[{"modality":"TEXT","tokenCount":163}],"candidatesTokensDetails":[{"modality":"AUDIO","tokenCount":1208}],"serviceTier":"standard"}
-limit test request 5: ok
-limit test request 6: ok
-limit test request 7: ok
-limit test request 8: ok
-limit test request 9: ok
-limit test request 10: ok
-limit test request 11: ok
-limit test request 12: ok
-limit test request 13: ok
-limit test request 14: HTTP 429 after 0.1s {
-  "error": {
-    "code": 429,
-    "message": "You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://aistudio.google.com/rate-limit. \n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 10, model: gemini-3.8-flash-tts, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.\nPlease retry in 3h26m58.4630573s.",
-    "status": "RESOURCE_EXHAUSTED",
-    "details": [
-      {
-        "@type": "type.googleapis.com/google.rpc.Help",
-        "links": [
-          {
-            "description": "Learn more about Gemini API quotas",
-            "url": "https://aistudio.google.com/docs/rate-limits"
-          }
-        ]
-      },
-      {
-        "@type": "type.googleapis.com/google.rpc.QuotaFailure",
-        "violations": [
-          {
-            "description": "Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.",
-            "quotaMetric": "generativelanguage.googleapis.com/generate_content_free_tier_requests",
-            "quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier",
-            "quotaDimensions": {
-              "location": "global",
-              "model": "gemini-3.8-flash-tts"
-            },
-            "quotaValue": "10"
- 
+ok lite-mystery-ne 58.8s audio, 8.0s wait, audio/wav head=RIFF..+.WAVEfmt .........]..........data`.*.....
+ok lite-mystery-en 53.2s audio, 7.1s wait, audio/wav head=RIFF(.&.WAVEfmt .........]..........data..&.....
+ok lite-pride-ne 49.7s audio, 6.5s wait, audio/wav head=RIFF.j$.WAVEfmt .........]..........data.L$.....
+ok lite-pride-en 51.2s audio, 6.6s wait, audio/wav head=RIFF..%.WAVEfmt .........]..........data.i%.....
