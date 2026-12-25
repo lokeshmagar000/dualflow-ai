@@ -113,7 +113,7 @@ export const ScriptSchema = z.object({
     )
     .default([])
     .describe("0-3 animated cards for striking numbers, years, dates or times that the narration says (at most one per scene)"),
-  followText: z.string().default("").describe("Short follow message, target language, e.g. 'Follow for Part 2'"),
+  followText: z.string().default("").describe("Short follow message, target language, e.g. 'Follow for more facts'"),
   payoffText: z
     .string()
     .default("")
@@ -425,7 +425,7 @@ ${videoStyle() === "v2" ? "" : '- The call to action is one part, visualQuery "s
 - emphasis: 1-2 key words per scene, copied exactly as written in the narration.
 - cards: for each striking number, year, date or time in the narration (${long ? "4-8" : v3 ? `0-${MAX_SHORT_CARDS}` : "0-3"} in total), an animated card
   on that scene: kind "number" (counts up), "year" (digits roll), "date" (calendar flips), "time" (clock turns).${subjectRulesOn() ? CARD_TIMING_RULES : ""}
-${titleRulesOn() && !input.politics ? (v3 ? "" : `${TITLE_PROMPT}\n`) : subjectRulesOn() ? `- title: name the subject (${subject}) in its first words, in the target language, and keep the big number when the story has one.\n` : ""}- followText: ${long ? 'a short "Subscribe for more" message.' : 'a short "Follow for Part 2" message.'}
+${titleRulesOn() && !input.politics ? (v3 ? "" : `${TITLE_PROMPT}\n`) : subjectRulesOn() ? `- title: name the subject (${subject}) in its first words, in the target language, and keep the big number when the story has one.\n` : ""}- followText: ${long ? 'a short "Subscribe for more" message.' : 'a short "Follow for more facts" message. Never promise a "Part 2": there is none.'}
 - commentQuestion: one easy question about this topic for the pinned comment (answerable in 1-3 words).
 ${fix ? (firstSecondsOn() ? "- popText: 1-3 words copied EXACTLY, letter for letter, from the first sentence of scene 2 (its strongest words). They pop big while the voice says them.\n" : "- popText: 1-3 words that pop big on screen at second 4 (the key word of the 'why' scene, target language).\n") : ""}
 ${input.politics ? NEWS_CARD_RULES(input) : fullCardsFor(input) ? FULL_CARD_RULES(input) : shortGraphicsFor(input) ? SHORT_GRAPHIC_RULES : "- newsCards and people: leave empty."}

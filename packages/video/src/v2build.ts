@@ -151,7 +151,7 @@ export type V2Input = {
   chapters?: { order: number; title: string }[];
   /** Most number cards (a short has room for 3; a 5-minute video for more). */
   maxCards?: number;
-  /** Replaces the "Follow for Part 2" pill (null = no pill). */
+  /** Replaces the "Follow for more facts" pill (null = no pill). */
   follow?: { atMs: number; text: string } | null;
   /** STORY MOOD: the feeling of the music. `seed` = the story, so each story has its own tune. Left out = the old music. */
   mood?: { name: StoryMood; seed: string } | null;
@@ -277,7 +277,15 @@ export function planSpokenBeat(opts: {
   return word ? show([word]) : zoomOnly;
 }
 
-const DEFAULT_FOLLOW = { en: "Follow for Part 2", ne: "भाग २ का लागि फलो गर्नुहोस्" };
+const DEFAULT_FOLLOW = { en: "Follow for more facts", ne: "थप तथ्यका लागि फलो गर्नुहोस्" };
+/** "Part 2", "part two", "भाग २", "दोस्रो भाग": no normal short has a next part (a series says "Nepal Fact #13"). */
+const PART_PROMISE = /\bpart\s*(\d|two|three|ii)|\b(next|second) part\b|भाग\s*([\d०-९]|दुई|तीन)|(दोस्रो|अर्को)\s*भाग/i;
+
+/** The words of the follow pill. A promise of a part that does not exist is replaced (test video of 2026-12-25). */
+export function followPillText(text: string | undefined, language: "ne" | "en"): string {
+  const said = (text ?? "").normalize("NFC").trim();
+  return !said || PART_PROMISE.test(said) ? DEFAULT_FOLLOW[language] : said;
+}
 
 export async function prepareV2(input: V2Input): Promise<V2Props> {
   const { job, language, words, lines } = input;
@@ -446,7 +454,7 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
       input.follow !== undefined
         ? input.follow
         : !isNews && loop && followAtMs > 3000
-          ? { atMs: followAtMs, text: t.followText || DEFAULT_FOLLOW[language] }
+          ? { atMs: followAtMs, text: followPillText(t.followText, language) }
           : null,
     wide: Boolean(input.wide),
     chapters,

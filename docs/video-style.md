@@ -3,7 +3,7 @@
 Since this change, every new Short is made in **Style V2** (see the style guide in the project):
 
 - **Hook on frame 1.** No logo intro. Big hook text slams in with a "hit" sound, then becomes a topic chip at the top.
-- **Loop ending.** No "like and follow" card at the end. A small "Follow for Part 2" pill shows in the middle instead, and the last line leads back into the first.
+- **Loop ending.** No "like and follow" card at the end. A small "Follow for more facts" pill shows in the middle instead, and the last line leads back into the first.
 - **Sound.** Quiet music made by our own code (no copyright claims), which gets quieter while the voice talks, plus whoosh, pop, hit, ding and riser effects. Final loudness is -14 LUFS.
 - **Text and cards.** Key words become marigold stickers with a camera "punch". Up to 3 cards per video: numbers count up, years roll like a car's distance meter, dates flip like a desk calendar, times turn the hands of a clock. Stickers, cards, the topic chip and the follow pill keep moving a little, so nothing on screen is frozen.
 - **Variety.** A picture never stays more than about 3 seconds. Longer lines are cut into ~2 s pieces, and the extra pieces show other on-topic pictures from the research "b-roll" list (people, places, maps, culture of the same subject).

@@ -14,7 +14,7 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { VideoFormat } from "./types";
-import { commonsSubjectPhotos, tagsNameSubject, FREE_PHOTO_HEADERS, freePhotoSources, fromAnotherPlace, isNepalTopic, nepalQuery, searchCommons, searchCommonsVideos, searchUnsplash, trackUnsplashUse, type FreeCandidate } from "./freephotos";
+import { aboutSomethingElse, commonsSubjectPhotos, tagsNameSubject, FREE_PHOTO_HEADERS, freePhotoSources, fromAnotherPlace, isNepalTopic, nepalQuery, searchCommons, searchCommonsVideos, searchUnsplash, trackUnsplashUse, type FreeCandidate } from "./freephotos";
 import { onSubjectOn, subjectRulesOn } from "@dualflow/shared";
 import { clipLibraryOn, libraryClips } from "./clip-library";
 import { keywords } from "./stock-words";
@@ -519,7 +519,7 @@ export async function findPhoto(
         list = [...list, ...extra];
       }
     }
-    list = list.filter((p) => !used.has(p.id) && !(onSubjectOn() && fromAnotherPlace(p.tags, `${topic} ${check?.mustShow ?? ""}`)));
+    list = list.filter((p) => !used.has(p.id) && !(onSubjectOn() && offTopic(p.tags, `${query} ${topic} ${check?.mustShow ?? ""}`)));
     // Tags first: a photo tagged "german flag" is never a "nepal flag", whatever the checker says
     // (2026-11-29 sample: the light Gemini model passed a German flag). Keep the photos whose tags
     // mention at least half of the search words, best match first (when there are any).
@@ -674,6 +674,10 @@ ${
 - It must be the SPECIES that lives there. An elephant in Nepal is an Asian elephant (small ears, rounded back, two bumps on the head):
   FAIL an African elephant (very large fan-shaped ears, hollow back). The same for rhinos (Nepal: ONE horn, folded skin), bears and deer.
 - A mountain in a video about Nepal must look like the Himalaya: FAIL the Dolomites, the Alps or any other range you recognise.
+- The place must fit what is asked: FAIL a desert, a beach, a green hill or bare brown land when the picture must show snow, a high
+  peak, its summit or people working there.
+- FAIL a picture where a flag, banner, sign or shirt carries somebody's own message or advert that is not about this video
+  (a climber holding a "VEGAN" flag on Everest is NOT a picture of Everest's height), also when the rest of it is right.
 `
       : ""
   }- Pictures about Nepal must look like Nepal (no other country's temples, cities or symbols).
@@ -787,6 +791,9 @@ as a whole number from 0 (left edge) to 100 (right edge).`
   // The check itself did not work: say so, and let the caller decide (we do NOT guess).
   throw new Error("Picture check unavailable");
 }
+
+/** The photo site's own words say another country, another message or land that Nepal does not have. */
+const offTopic = (tags: string, wanted: string) => fromAnotherPlace(tags, wanted) || aboutSomethingElse(tags, wanted);
 
 /** A FreeCandidate with its sharpness at our size (like the other stock sites). */
 function withSharpness(c: FreeCandidate, tall: boolean): Candidate {
@@ -911,7 +918,7 @@ export async function findCheckedMedia(
   // A clip is wanted now: clips go to the front, so the first (paid-for) check looks at them.
   if (opts.preferClip) for (const c of pool.values()) if (c.kind === "video") c.score += 1;
   // A picture its own site places in another country is never shown in a Nepal video (free, saves picture checks too).
-  const ordered = [...pool.values()].filter((c) => !(onSubjectOn() && fromAnotherPlace(c.tags, `${topic} ${mustShow}`))).sort((a, b) => b.score - a.score);
+  const ordered = [...pool.values()].filter((c) => !(onSubjectOn() && offTopic(c.tags, `${queries.join(" ")} ${topic} ${mustShow}`))).sort((a, b) => b.score - a.score);
   const take = async (pick: Candidate, checked: boolean) => {
     // Commons videos are WebM files (the renderer reads WebM as well as MP4).
     const ext = pick.kind === "video" ? (/\.webm(\?|$)/i.test(pick.downloadUrl) ? "webm" : "mp4") : "jpg";

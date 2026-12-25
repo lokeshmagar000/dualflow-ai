@@ -128,7 +128,7 @@ export function mockScript(input: { language: Language; title: string; research:
     topicChip: input.title.slice(0, 30),
     emphasis: [],
     cards: [],
-    followText: isNe ? "भाग २ का लागि फलो गर्नुहोस्" : "Follow for Part 2",
+    followText: isNe ? "थप तथ्यका लागि फलो गर्नुहोस्" : "Follow for more facts",
     popText: "",
     payoffText: "",
     commentQuestion: isNe ? "के तपाईंलाई यो थाहा थियो?" : "Did you know this?",

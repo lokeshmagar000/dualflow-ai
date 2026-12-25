@@ -39,3 +39,8 @@ The one-horned rhino of Chitwan is a different animal.
 ## Not in full videos
 
 Full videos (4-5 min) keep flat photos: 60 or more photos would take many extra minutes. They do use the clip list. The shorts cut from them keep today's thumbnail.
+
+## Fixed after the test video of 25 Dec
+
+- Pictures with somebody's own message (a climber with a "VEGAN" flag) and land that Nepal does not have (desert, beach) are left out: first by the photo site's own words (`aboutSomethingElse` in `freephotos.ts`), then by the picture check. `ON_SUBJECT=off` = the word filter is off.
+- The pill says "Follow for more facts" instead of "Follow for Part 2". A series still names its next number ("Follow for Nepal Fact #13").
