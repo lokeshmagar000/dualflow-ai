@@ -10,7 +10,7 @@ import { shortFactsOn } from "@dualflow/shared";
 import { unsupportedNumbers } from "@dualflow/video";
 
 /** Every number above 12 in a text ("over five hundred" -> ["500"]). Smaller ones are usually words, not statistics. */
-export const numbersOf = (text: string): string[] => unsupportedNumbers([text], []);
+export const numbersOf = (text: string): string[] => unsupportedNumbers([text], [], [], { measures: false });
 
 /** A page's text without the news date in front ("2026-07-29: ..." would confirm the numbers 2026 and 29). */
 export const pageText = (p: ShortPack["pages"][number]): string => p.text.replace(/^\d{4}-\d\d-\d\d: /, "");

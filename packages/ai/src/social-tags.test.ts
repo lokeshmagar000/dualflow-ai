@@ -64,3 +64,10 @@ test("Facebook check: the English @names do not make a Nepali caption look Engli
   assert.equal(item.items.find((i) => i.key === "fbLanguage")!.ok, true);
   assert.equal(item.items.find((i) => i.key === "fbHashtags")!.ok, true);
 });
+
+test("words that only count or measure are never a hashtag (#million, #धेरै, #मिटर were posted on 2026-12-25)", () => {
+  assert.ok(!postHashtags(["million", "fossils", "nepal"], "en").includes("million"));
+  const ne = postHashtags(["धेरै", "मिटर", "जीवाश्म", "नेपाल"], "ne");
+  assert.equal(ne[0], "जीवाश्म");
+  assert.ok(!ne.includes("धेरै") && !ne.includes("मिटर"));
+});

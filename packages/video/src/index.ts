@@ -3,7 +3,7 @@
  * Built with Remotion (React code that draws each frame) and free stock clips (Pixabay or Pexels).
  */
 export { renderVideo, renderVideoV2, renderThumbnail, makeJobFolder, closeRenderer } from "./render";
-export { sharpnessOf, pickFile, findMedia, findPhoto, findCheckedMedia, checkPictures, newsPhotoCheck, stockProviders, visionCheckOn, visionRequests, visionCosts, setPictureChecker, type PictureChecker, stockProvider, type FoundMedia } from "./stock";
+export { sharpnessOf, pickFile, findMedia, findPhoto, findCheckedMedia, countSubjectPictures, checkPictures, newsPhotoCheck, stockProviders, visionCheckOn, visionRequests, visionCosts, setPictureChecker, type PictureChecker, stockProvider, type FoundMedia } from "./stock";
 export { prepareIntro, introSettings, introSoundWav } from "./intro";
 export * from "./types";
 export * from "./v2types";
@@ -12,4 +12,4 @@ export { prepareV2, normaliseLoudness, splitLongShots, cutAtBeat, planBeat, plan
 export { fetchFlag, findCommonsPhoto, pickCommonsPhoto, pickWikipediaPhoto, nameMatches, findNewsPhoto, pickNewsPhotos, findPersonPhotos, pickPersonPhotos, personNameMatches, personLicenceOk, type CommonsPhoto, type NewsPhotoPick } from "./newsmedia";
 export { pickThumbnailStyle, splitHeadline, isQuestion, THUMBNAIL_STYLES, type ThumbnailStyle } from "./thumbstyle";
 export * from "./cinema";
-export { isNepalTopic, nepalQuery } from "./freephotos";
+export { isNepalTopic, nepalQuery, tagsNameSubject } from "./freephotos";

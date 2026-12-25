@@ -53,7 +53,7 @@ test("V2 props: hook, key words that were really spoken, card, riser before the 
   assert.deepEqual(props.hook.lines, ["Only 1 flag", "breaks the rule"]);
   assert.deepEqual(props.emphasis, ["nepals"]); // "invented" was never spoken
   assert.equal(props.cards.length, 2);
-  assert.equal(props.cards[0]!.startMs, 2700); // waits until the hook text is gone
+  assert.equal(props.cards[0]!.startMs, 2850); // waits until the hook text is gone
   assert.equal(props.cards[1]!.kind, "date");
   assert.ok(props.cards[0]!.endMs < props.cards[1]!.startMs); // never two cards at once
   assert.equal(props.sfx.filter((s) => s.src.endsWith("ding.wav")).length, 2);

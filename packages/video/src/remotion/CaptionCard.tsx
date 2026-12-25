@@ -96,6 +96,8 @@ function RollingNumber({ big, language }: { big: string; language: "ne" | "en" }
         }
         // Not a digit: shown as it is, in the caption style.
         const show = interpolate(frame, [2, 8], [0, 1], clamp);
+        // A space needs its own width: the thick outlines covered the small one ("50MILLION", 2026-12-25).
+        if (!ch.trim()) return <span key={i} style={{ width: size * 0.26 }} />;
         return (
           <span key={i} style={{ ...outlined(size, ch.trim() ? YELLOW : "transparent"), opacity: show, fontSize: /[,.]/.test(ch) ? size : size * 0.62, whiteSpace: "pre" }}>
             {digitsLike(big, ch)}

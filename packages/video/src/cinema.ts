@@ -333,10 +333,11 @@ export function nepaliSpokenNumbers(text: string): string[] {
 
 /**
  * Numbers the narration says that NO researched fact contains (a sign of an invented number).
- * Small counts (0-12, "one", "two"...) are ignored: they are usually words, not statistics.
+ * Small counts ("one", "two brothers"...) are ignored: they are usually words, not statistics. Small MEASURES
+ * ("eight meters") are checked and come back as "8 meters"; `measures: false` leaves them out.
  * `facts` = the research claims (English). `cards` = big texts on the animated cards.
  */
-export function unsupportedNumbers(spoken: string[], facts: string[], cards: string[] = []): string[] {
+export function unsupportedNumbers(spoken: string[], facts: string[], cards: string[] = [], opts: { measures?: boolean } = {}): string[] {
   const known = new Set<string>();
   const all = (t: string) => [...numbersIn(t), ...spokenNumbers(t), ...nepaliSpokenNumbers(t)];
   // A fact keeps both readings: in "3 to 5 million" the 3 has no scale word of its own.
@@ -350,7 +351,64 @@ export function unsupportedNumbers(spoken: string[], facts: string[], cards: str
       if (!ok) bad.add(n);
     }
   }
+  // Small numbers count only as a measure ("8 meters"): the fact must have the same number with the same unit.
+  if (opts.measures !== false) {
+    // A clock time in the facts ("UTC+5:45") also confirms "5 hours and 45 minutes".
+    const real = new Set(facts.flatMap((f) => [...smallMeasures(f), ...[...plainNumbers(f).matchAll(/\b(\d{1,2}):\d\d\b/g)].map((m) => `${Number(m[1])} hours`)]));
+    for (const m of [...spoken, ...cards].flatMap(smallMeasures)) if (!real.has(m)) bad.add(m);
+  }
   return [...bad];
+}
+
+/** Units that make a small number a claim. The key is how the number fix and the log name it. */
+const UNITS: [name: string, en: RegExp, ne: string[]][] = [
+  ["kilometers", /^(km|kilomet(er|re)s?)$/, ["किलोमिटर", "किमी", "कि.मी"]],
+  ["centimeters", /^(cm|centimet(er|re)s?)$/, ["सेन्टिमिटर", "सेमी"]],
+  ["meters", /^(m|met(er|re)s?)$/, ["मिटर"]],
+  ["feet", /^(ft|feet|foot)$/, ["फिट", "फुट"]],
+  ["miles", /^miles?$/, ["माइल"]],
+  ["kilograms", /^(kg|kgs|kilos?|kilograms?)$/, ["किलोग्राम", "केजी", "किलो"]],
+  ["tons", /^(tons?|tonnes?)$/, ["टन"]],
+  ["years", /^(years?|yrs?)$/, ["वर्ष", "बर्ष", "साल"]],
+  ["months", /^months?$/, ["महिना"]],
+  ["weeks", /^weeks?$/, ["हप्ता"]],
+  ["days", /^days?$/, ["दिन"]],
+  ["hours", /^(hours?|hrs?)$/, ["घण्टा", "घन्टा"]],
+  ["minutes", /^(minutes?|mins?)$/, ["मिनेट"]],
+  ["seconds", /^(seconds|secs?)$/, ["सेकेन्ड", "सेकेण्ड"]],
+  ["percent", /^(%|percent)$/, ["प्रतिशत"]],
+  ["degrees", /^(°c?|degrees?)$/, ["डिग्री"]],
+];
+const unitOf = (token: string | undefined): string | undefined => token && UNITS.find(([, en, ne]) => en.test(token) || ne.some((w) => token.startsWith(w)))?.[0];
+
+/**
+ * The small numbers (over 1, up to 12) that measure something: "eight meters", "५ घण्टा" -> "8 meters", "5 hours".
+ * "Two brothers" or "three times" are words, not claims, and stay out. Before 2026-12-25 none of them was checked.
+ */
+export function smallMeasures(text: string): string[] {
+  // A sentence end is a token too, so "... छ। वर्ष ..." ("is. Year") is not "6 years".
+  const tokens = plainNumbers(text).toLowerCase().match(/\d[\d,]*(?:\.\d+)?|%|°c?|[\p{L}\p{M}]+|[.!?।,;:]|[-–—]/gu) ?? [];
+  const valueOf = (t: string | undefined): number | null => {
+    if (!t) return null;
+    if (/^\d/.test(t)) return Number(t.replace(/,/g, ""));
+    if (t in WORD_NUMBERS) return WORD_NUMBERS[t]!;
+    const ne = neWord(t);
+    return ne && !ne.ended ? (ne.unit ?? ne.scale ?? null) : null;
+  };
+  const isScale = (t: string | undefined) => Boolean(t && (t in DIGIT_SCALES || t in NE_SCALES));
+  const out: string[] = [];
+  tokens.forEach((t, i) => {
+    const n = valueOf(t);
+    if (n === null || n <= 1 || n > 12 || isScale(t)) return;
+    // "Twenty-five years", "a hundred and five years": this is the end of a bigger number.
+    const before = tokens[i - 1] === "and" || tokens[i - 1] === "-" ? tokens[i - 2] : tokens[i - 1];
+    if (isScale(before) || (tokens[i - 1] !== "and" && /^(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)$/.test(before ?? ""))) return;
+    let unit = unitOf(tokens[i + 1] === "-" ? tokens[i + 2] : tokens[i + 1]);
+    // "3 to 5 years", "3-5 years", "तीन देखि पाँच वर्ष": both ends are years.
+    if (!unit && /^([-–—]|to|or|and|देखि|वा)$/.test(tokens[i + 1] ?? "") && valueOf(tokens[i + 2]) !== null) unit = unitOf(tokens[i + 3]);
+    if (unit) out.push(`${n} ${unit}`);
+  });
+  return [...new Set(out)];
 }
 
 /* ------------------------------------------------------------------------------------------
@@ -393,6 +451,8 @@ export type QcInput = {
   hookLines: string[];
   /** One entry per shot after merging: an id of the picture (site:id or file), null = no picture. */
   shots: { id: string | null; checked: boolean; lowRes: boolean; durationMs: number; transition?: TransitionKind }[];
+  /** ON SUBJECT only: how many shots the photo sites themselves name as the subject, and whether frame 1 is one of them. */
+  subject?: { name: string; shown: number; first: boolean };
   spokenLines: string[];
   captionWords: string[];
   facts: string[];
@@ -425,6 +485,11 @@ export function qualityCheck(q: QcInput): QcReport {
   add("hook", "Opening hook is short and has a picture", hookWords > 0 && hookWords <= 8 && Boolean(q.shots[0]?.id), `${hookWords} words${q.shots[0]?.id ? "" : ", no first picture"}`);
   const checked = q.shots.filter((s) => s.checked).length;
   add("relevance", "Every picture was checked against the narration", q.shots.length > 0 && checked / q.shots.length >= 0.8, `${checked}/${q.shots.length} pictures passed the AI picture check`);
+  // 2026-12-25: "18/18 all good" for a tahr video without a tahr. The AI picture check alone is not proof.
+  if (q.subject) {
+    const { name, shown, first } = q.subject;
+    add("subject", "The pictures show the video's subject", first && shown >= Math.ceil(q.shots.length / 2), `${shown}/${q.shots.length} pictures are named "${name}"${first ? "" : ", frame 1 is not"}`);
+  }
   const ids = q.shots.map((s) => s.id).filter(Boolean) as string[];
   const repeats = ids.length - new Set(ids).size;
   add("repeats", "No picture is repeated", repeats === 0, repeats ? `${repeats} repeated` : "all different");

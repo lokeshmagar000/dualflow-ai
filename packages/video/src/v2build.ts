@@ -64,6 +64,12 @@ export type V2Text = {
 /** A news graphic before it is timed: `order` = its spoken line; `say` = (photos) the name to wait for. */
 export type NewsCardInput = Omit<V2NewsCard, "startMs" | "endMs"> & { order: number; say?: string };
 
+/**
+ * When the big hook text is really gone: it stays 2.6 s and then fades in 0.3 s; at 2.85 s nothing of it can be seen (VideoV2, HOOK_HOLD).
+ * Cards used to start at 2.7 s, on top of the fading text (2026-12-25, "50 MILLION YEARS AGO" under a rolling "00").
+ */
+export const HOOK_GONE_MS = 2850;
+
 /** Guess the card kind from its text when the script did not say. */
 export function cardKind(big: string, kind?: string): V2CardKind {
   if (kind === "number" || kind === "year" || kind === "date" || kind === "time") return kind;
@@ -257,8 +263,8 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
     // SUBJECT RULES (C): the card lands WHEN THE VOICE SAYS IT (it starts 0.15 s before the word),
     // not at the start of the line. Before (SUBJECT_RULES=off): 0.2 s after the line starts.
     const said = subjectOn ? cardSpokenAt(c.big, words, line) : undefined;
-    const startMs = Math.max(said !== undefined ? said - 150 : line.startMs + 200, 2700); // never on top of the hook text
-    if (startMs > line.endMs + 400) continue;
+    const startMs = Math.max(said !== undefined ? said - 150 : line.startMs + 200, HOOK_GONE_MS); // never on top of the hook text
+    if (startMs > line.endMs + 650) continue;
     used.add(line.order);
     const kind = subjectOn ? cardKindAuto(c.big, (c as { kind?: string }).kind) : cardKind(c.big, (c as { kind?: string }).kind);
     cards.push({ startMs, endMs: Math.max(line.endMs + 300, startMs + (kind === "number" ? 2200 : 2800)), big: shownDigits(c.big), small: shownDigits(c.small ?? ""), kind });
@@ -437,7 +443,7 @@ export function clipProps(
   });
   const durationMs = toMs - fromMs;
   // The hook text covers the first 2.6 s: cards wait until it has gone.
-  const afterHook = <T extends { startMs: number; endMs: number }>(x: T) => (x.startMs < 2700 ? { ...x, startMs: 2700 } : x);
+  const afterHook = <T extends { startMs: number; endMs: number }>(x: T) => (x.startMs < HOOK_GONE_MS ? { ...x, startMs: HOOK_GONE_MS } : x);
   const fits = <T extends { startMs: number; endMs: number }>(x: T) => x.endMs - x.startMs >= 1200;
   const sfx = full.sfx
     .filter((s) => s.atMs >= fromMs + 200 && s.atMs < toMs)
@@ -589,7 +595,7 @@ export function spliceProps(
   }
   const durationMs = offset;
   // The hook text covers the first 2.6 s: cards wait until it has gone.
-  const afterHook = <T extends { startMs: number; endMs: number }>(x: T) => (x.startMs < 2700 ? { ...x, startMs: 2700 } : x);
+  const afterHook = <T extends { startMs: number; endMs: number }>(x: T) => (x.startMs < HOOK_GONE_MS ? { ...x, startMs: HOOK_GONE_MS } : x);
   const fits = <T extends { startMs: number; endMs: number }>(x: T) => x.endMs - x.startMs >= 1200;
   const first = full.sfx[0];
   if (first) sfx.unshift({ ...first, atMs: 0, src: opts.hitSrc ?? first.src });
@@ -640,7 +646,7 @@ export function timeNewsCards(
   for (const { order, say: _say, ...c } of others) {
     const line = lines.find((l) => l.order === order);
     if (!line) continue;
-    const startMs = Math.max(line.startMs + 150, 2800);
+    const startMs = Math.max(line.startMs + 150, HOOK_GONE_MS);
     const endMs = Math.max(line.endMs + 250, startMs + 2600);
     if (startMs > line.endMs + 400) continue;
     if (numberCards.some((n) => overlaps(n, startMs, endMs))) continue;

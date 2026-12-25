@@ -112,7 +112,7 @@ export function isWeakTopic(text: string): boolean {
 const NUMBER_WORDS_EN =
   /\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|hundred|hundreds|thousand|thousands|million|millions|billion|half|double|twice|triple)\b/i;
 /** Nepali number words: a word that IS one of these, or starts with one ("सयभन्दा", "हजारौं"). */
-const NUMBER_WORDS_NE = ["दुई", "तीन", "चार", "पाँच", "सात", "आठ", "नौ", "दश", "दस", "बीस", "तीस", "चालीस", "पचास", "सय", "हजार", "लाख", "करोड", "आधा", "दोब्बर", "तेब्बर", "गुणा"];
+const NUMBER_WORDS_NE = ["दुई", "तीन", "चार", "पाँच", "सात", "आठ", "नौ", "दश", "दस", "एघार", "बाह्र", "तेह्र", "चौध", "पन्ध्र", "सोह्र", "अठार", "बीस", "पच्चीस", "पैंतीस", "पैंतालीस", "साठी", "सत्तरी", "नब्बे", "तीस", "चालीस", "पचास", "सय", "हजार", "लाख", "करोड", "आधा", "दोब्बर", "तेब्बर", "गुणा"];
 function hasNepaliNumberWord(text: string): boolean {
   return wordsOf(text).some((w) => NUMBER_WORDS_NE.some((n) => w === n || (w.startsWith(n) && n.length >= 3)));
 }
@@ -233,6 +233,16 @@ function tagOf(tag: string): string {
   return tag.normalize("NFC").replace(/^#+/, "").replace(/[^\p{L}\p{M}\p{N}_]/gu, "");
 }
 
+/** Words that count, measure or compare: nobody searches "#million" or "#मिटर" (both were posted on 2026-12-25). */
+const NOT_A_TAG = new Set(
+  (
+    "hundred thousand million billion lakh crore percent times years year days day hours minutes meter meters metre metres kilometer kilometers kilometre kilometres feet high higher highest tall taller " +
+    "long longer deep deeper many much every never only world's " +
+    "सय हजार लाख करोड अर्ब प्रतिशत गुणा पटक वर्ष साल दिन घण्टा मिनेट मिटर किलोमिटर किमी फिट धेरै थोरै सबै सबैभन्दा भन्दा बढी अग्लो उचाइ उचाइमा माथि मात्र मात्रै पहिले"
+  ).split(" ").map((w) => w.normalize("NFC")),
+);
+const isUselessTag = (tag: string) => NOT_A_TAG.has(tagOf(tag).toLowerCase()) || /^[\d०-९]+$/.test(tagOf(tag));
+
 /** True when a hashtag is about this video: it contains (or is contained in) a word of the video. */
 export function tagFits(tag: string, videoWords: string[]): boolean {
   const t = tagOf(tag).toLowerCase();
@@ -272,13 +282,13 @@ export function pickV3Hashtags(opts: {
   for (const c of opts.candidates) {
     if (out.length >= 2) break;
     const key = tagOf(c).toLowerCase();
-    if (!key || reserved.has(key)) continue;
+    if (!key || reserved.has(key) || isUselessTag(key)) continue;
     if (tagFits(c, videoWords)) add(c);
   }
   // Nothing fitted? Use the video's own subject words.
   for (const w of subjectWords(opts.videoText)) {
     if (out.length >= 2) break;
-    if (!reserved.has(w) && w.length >= 4 && !/^[0-9]+$/.test(w)) add(w);
+    if (!reserved.has(w) && w.length >= 4 && !isUselessTag(w)) add(w);
   }
   // 3: Nepal (the video is about Nepal, or the channel is).
   add(nepalTags[0]!);
@@ -735,7 +745,7 @@ export function postHashtags(tags: string[], language: Language, env: Env = envO
   const lower = (t: string) => t.toLowerCase();
   const brand = channelHashtags(language, env).map(tagOf);
   const clean = tags.map(tagOf).filter(Boolean);
-  const subjects = clean.filter((t) => !isNepalTag(t) && !GENERIC_TAGS.has(lower(t)) && !lower(t).startsWith("namastefacts") && !brand.some((b) => lower(b) === lower(t)));
+  const subjects = clean.filter((t) => !isUselessTag(t) && !isNepalTag(t) && !GENERIC_TAGS.has(lower(t)) && !lower(t).startsWith("namastefacts") && !brand.some((b) => lower(b) === lower(t)));
   const nepal = clean.find(isNepalTag) ?? (language === "ne" ? "नेपाल" : "nepal");
   const order = [...subjects.slice(0, 1), nepal, ...brand, ...subjects.slice(1), language === "ne" ? "nepal" : "NepalFacts"];
   return order.filter((t, i) => order.findIndex((x) => lower(x) === lower(t)) === i).slice(0, POST_HASHTAGS);

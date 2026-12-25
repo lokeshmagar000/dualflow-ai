@@ -224,3 +224,15 @@ test("a number no page confirms: asked again with the real number, a second one 
   assert.equal(spare.idea.title, SPARE_TOPICS[0]!.title);
   assert.equal(spare.costs.length, 2);
 });
+
+test("a subject nobody photographed: asked again, and the spare topic must also have pictures", async () => {
+  useGemini();
+  const bad = { title: "Why Nepal's cave beetle lives 3,000 meters down", notes: "", hook: "3,000 meters down, one beetle.", person: "", subject: "cave beetle" };
+  const good = { title: "Why Nepal keeps 230 wild elephants", notes: "", hook: "230 wild elephants live in Nepal.", person: "", subject: "elephant" };
+  const pictureProblem = async (i: { subject?: string }) => (["cave beetle", SPARE_TOPICS[0]!.subject].includes(i.subject) ? "has only 0 picture(s)" : "");
+  const prompts = answers([bad, good]);
+  assert.equal((await suggestTopic({ recentTitles: [], pictureProblem })).idea.title, good.title);
+  assert.match(prompts[1]!, /has only 0 picture/);
+  answers([bad]);
+  assert.equal((await suggestTopic({ recentTitles: [], pictureProblem })).idea.title, SPARE_TOPICS[1]!.title);
+});

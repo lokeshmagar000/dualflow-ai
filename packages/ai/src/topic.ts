@@ -16,7 +16,7 @@ import { withGeminiBackup } from "./provider";
 import { askGeminiJson } from "./gemini";
 import { notesWithPerson } from "./topic-person";
 import { hasBigNumberOrRecord, topicFocusNote, topicFocusOn, worldTopicThisWeek } from "./topic-focus";
-import { spareTopic } from "./spare-topics";
+import { spareTopics } from "./spare-topics";
 import { repeatedTopic, topicRepeatOn, usedSubjectsNote, type RecentTopic } from "./topic-repeat";
 import {
   contentRules,
@@ -45,8 +45,12 @@ export const TopicIdeaSchema = z.object({
     .string()
     .default("")
     .describe("ONLY when the video is about ONE real, named person: their name exactly as the title of their English Wikipedia article, e.g. 'Kami Rita'. Empty string for every other topic"),
+  subject: z
+    .string()
+    .default("")
+    .describe("What the camera films in the whole video, in English, 1-3 words, the common name photo sites use, e.g. 'Himalayan tahr', 'Lukla airport', 'yak'. No numbers, no verbs"),
 });
-export type TopicIdea = z.infer<typeof TopicIdeaSchema>;
+export type TopicIdea = Omit<z.infer<typeof TopicIdeaSchema>, "subject"> & { subject?: string };
 
 /**
  * What the channel is about. Change it with the AUTO_TOPIC_NICHE setting.
@@ -169,6 +173,11 @@ export async function suggestTopic(input: {
    * "Over five hundred wild elephants" was invented by the topic AI (about 230 is the real estimate).
    */
   numberProblem?: (idea: TopicIdea) => Promise<string>;
+  /**
+   * SUBJECT PICTURES (2026-12-25): why the idea's subject cannot be shown, "" = enough free pictures exist. No AI request.
+   * The Himalayan tahr video was made without one picture of a tahr.
+   */
+  pictureProblem?: (idea: TopicIdea) => Promise<string>;
 }): Promise<{ idea: TopicIdea; costs: CostLine[] }> {
   const niche = input.niche?.trim() || DEFAULT_NICHE;
 
@@ -218,17 +227,18 @@ export async function suggestTopic(input: {
     const noPhoto = !repeat && Boolean(person) && input.hasPersonPhotos !== undefined && !(await input.hasPersonPhotos(person));
     const worldAgain = world !== null && !hasNepalLink(`${idea.title}\n${idea.hook ?? ""}`);
     const wrongNumber = !repeat && !noPhoto && !worldAgain && !person && input.numberProblem ? await input.numberProblem(idea) : "";
+    const noPictures = !repeat && !noPhoto && !worldAgain && !wrongNumber && !person && input.pictureProblem ? await input.pictureProblem(idea) : "";
     const problem = repeat
       ? `repeats the subject "${repeat.subject}" of our recent video "${repeat.title}"`
       : noPhoto
         ? `is about ${person}, and no free real photo of them exists. Do NOT pick a topic about one person now: pick an animal, a place, nature or a record`
         : worldAgain
           ? `has no Nepal link, and this week already has a world topic ("${world!.title}"). Name Nepal or the Nepali place in the title`
-          : wrongNumber || (v3 ? topicProblem(idea) : "");
+          : wrongNumber || noPictures || (v3 ? topicProblem(idea) : "");
     if (!problem) return { idea, costs };
 
     const weak = v3 && (isWeakTopic(idea.title) || (retentionRulesOn() && isDateHistoryTopic(`${idea.title}\n${idea.hook ?? ""}`)));
-    const badness = noPhoto ? NO_PHOTO : repeat || worldAgain || wrongNumber ? REPEATED : weak ? 2 : 1;
+    const badness = noPhoto ? NO_PHOTO : repeat || worldAgain || wrongNumber || noPictures ? REPEATED : weak ? 2 : 1;
     if (!best || badness <= best.badness) best = { idea, badness };
     if (n > 1 && best.badness < REPEATED) break;
     console.warn(`Topic: "${idea.title}" ${problem}.${n < MAX_TOPIC_ASKS ? " Asking once more." : ""}`);
@@ -241,8 +251,17 @@ export async function suggestTopic(input: {
     rejected.push(`Your idea "${idea.title}" was rejected: it ${problem}.`);
   }
   if (best!.badness >= REPEATED) {
-    // Every idea was a repeat, had an unconfirmed number or a person without a photo: never make it. A spare topic costs no AI request.
-    const spare = topicRepeatOn() ? spareTopic(recent) : null;
+    // Every idea was a repeat, had an unconfirmed number, or its subject cannot be shown: never make it. A spare topic costs no AI request.
+    const spares = topicRepeatOn() ? spareTopics(recent) : [];
+    let spare = spares[0] ?? null;
+    for (const s of input.pictureProblem ? spares : []) {
+      const problem = await input.pictureProblem!(s);
+      if (!problem) {
+        spare = s;
+        break;
+      }
+      console.warn(`Topic: the spare topic "${s.title}" ${problem}.`);
+    }
     if (spare) {
       console.warn(`Topic: no new idea from the AI, so the spare topic "${spare.title}" is used.`);
       return { idea: spare, costs };
@@ -252,7 +271,7 @@ export async function suggestTopic(input: {
   return { idea: best!.idea, costs };
 }
 
-/** How bad an idea is when nothing better comes (REPEATED = also a number no page confirms): a person video without a photo would only be stopped later. */
+/** How bad an idea is when nothing better comes (REPEATED = also a number no page confirms, or a subject without pictures): a person video without a photo would only be stopped later. */
 const REPEATED = 4;
 const NO_PHOTO = 8;
 
