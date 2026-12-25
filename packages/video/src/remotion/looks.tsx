@@ -12,6 +12,7 @@
 import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type { LookName, V2Card, V2Props } from "../v2types";
 import { CINEMA, CINEMA_FONT } from "./common";
+import { CountNumber } from "./CountNumber";
 import { useLayout } from "./VideoV2";
 
 const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
@@ -184,7 +185,9 @@ export function LookCard({ look, card, language, frames }: { look: NewLook; card
     return (
       <div style={{ position: "absolute", top: layout.cardTop, left: 48, opacity: bye, clipPath: `inset(-40px ${wipe}% -60px -40px)` }}>
         <div style={{ background: PAPER, color: INK, padding: "22px 48px 20px 40px", boxShadow: "0 20px 44px rgba(0,0,0,0.45)", transform: `scale(${layout.cardScale}) rotate(-1.2deg)`, transformOrigin: "0 0" }}>
-          <div style={{ ...number, fontSize: 230 * fit }}>{card.big}</div>
+          <div style={number}>
+            <CountNumber big={card.big} size={230 * fit} digit={{ color: INK }} />
+          </div>
           <div style={{ height: 12, width: `${rule * 100}%`, background: CINEMA.red, margin: "2px 0 14px" }} />
           <div style={{ ...small, maxWidth: 760 }}>{card.small}</div>
         </div>
@@ -195,7 +198,9 @@ export function LookCard({ look, card, language, frames }: { look: NewLook; card
     const glow = "0 4px 20px rgba(0,0,0,0.85), 0 0 70px rgba(0,0,0,0.7)";
     return (
       <div style={{ position: "absolute", top: layout.cardTop, left: 40, right: 40, textAlign: "center", opacity: Math.min(inn, bye), transform: `scale(${layout.cardScale * (1 + 0.05 * (frame / Math.max(1, frames)))})` }}>
-        <div style={{ ...number, fontFamily: en ? CINEMA_FONT.label.en : number.fontFamily, fontSize: 290 * fit, color: CINEMA.white, letterSpacing: en ? 10 : 2, textShadow: glow }}>{card.big}</div>
+        <div style={{ ...number, fontFamily: en ? CINEMA_FONT.label.en : number.fontFamily, display: "flex", justifyContent: "center", marginBottom: 14 }}>
+          <CountNumber big={card.big} size={290 * fit} digit={{ color: CINEMA.white, WebkitTextStroke: "5px rgba(0,0,0,0.55)", paintOrder: "stroke fill", textShadow: glow }} />
+        </div>
         <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 24, ...small, fontSize: 68, color: GOLD, WebkitTextStroke: "6px rgba(0,0,0,0.65)", paintOrder: "stroke fill", letterSpacing: en ? 6 : 0, textShadow: glow }}>
           <span style={{ width: 110 * inn, height: 3, background: GOLD }} />
           {card.small}
@@ -213,7 +218,9 @@ export function LookCard({ look, card, language, frames }: { look: NewLook; card
     <div style={{ position: "absolute", top: layout.cardTop - 90, left: 0, right: 0, display: "flex", justifyContent: "center", opacity: bye }}>
       <div style={{ position: "relative", width: 860, height: 620, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", transform: `scale(${layout.cardScale * inn}) rotate(-3deg)` }}>
         <div style={{ position: "absolute", inset: 0, background: CINEMA.red, clipPath: `polygon(${rays})`, transform: `rotate(${frame * 0.4}deg) scale(1.08)` }} />
-        <div style={{ ...number, position: "relative", fontSize: 215 * fit, color: CINEMA.yellow, WebkitTextStroke: "18px #111", paintOrder: "stroke fill" }}>{card.big}</div>
+        <div style={{ ...number, position: "relative", marginBottom: 14 }}>
+          <CountNumber big={card.big} size={215 * fit} digit={{ color: CINEMA.yellow, WebkitTextStroke: "18px #111", paintOrder: "stroke fill" }} />
+        </div>
         <div style={{ ...small, position: "relative", background: "#111", color: "#fff", padding: "6px 26px 2px", borderRadius: 12 }}>{card.small}</div>
       </div>
     </div>
