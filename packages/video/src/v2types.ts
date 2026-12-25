@@ -53,6 +53,10 @@ export type V2Cinema = {
   ambienceVolume: number;
 };
 
+/** LOOKS (part 3): the design of the hook, cards, topic label, opening and ending (see remotion/looks.tsx). */
+export const LOOKS = ["documentary", "magazine", "cinema", "pop"] as const;
+export type LookName = (typeof LOOKS)[number];
+
 /** What kind of animation a card gets. */
 export type V2CardKind = "number" | "year" | "date" | "time";
 
@@ -118,6 +122,8 @@ export type V2Props = {
    * style: yellow rolling digits with a black outline, no dark box. "box" / left out = the old card box.
    */
   cardStyle?: "box" | "caption";
+  /** LOOKS: the design of this video. Left out = "documentary", the look from before. */
+  look?: LookName;
   sfx: V2Sfx[];
   musicFile: string | null;
   /** Music loudness while nobody talks (0-1). While the voice talks it drops to about 40% of this. */

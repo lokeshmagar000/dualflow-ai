@@ -25,6 +25,7 @@ import { LOGO } from "./Logo";
 import { WORD_POP_FONT, buildPages } from "./WordPop";
 import { CaptionCard } from "./CaptionCard";
 import { NewsCardView } from "./NewsV2";
+import { KEY_WORD, LookCard, LookFrame, LookHook } from "./looks";
 
 const ms = (t: number) => Math.round((t / 1000) * FPS);
 const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
@@ -54,6 +55,8 @@ export function VideoV2(props: V2Props) {
   const layout = useLayout();
   const emphasis = useMemo(() => new Set(props.emphasis.map(plain)), [props.emphasis]);
   const cine = props.cinema ?? null;
+  // LOOKS: another design for the cinematic facts videos. News keeps its own look.
+  const design = cine && !props.news && props.look && props.look !== "documentary" ? props.look : null;
   const look = cine ? GRADE_LOOK[cine.grade] ?? null : null;
 
   // Camera punch: a quick zoom-in each time a key word starts, easing back out.
@@ -76,7 +79,7 @@ export function VideoV2(props: V2Props) {
 
   // Last frames: a quick flash, so the loop back to frame 1 feels like a cut, not an end.
   // (A full video does not loop: no flash.)
-  const endFlash = layout.wide ? 0 : interpolate(frame, [durationInFrames - 6, durationInFrames - 1], [0, cine ? 0.6 : 0.85], clamp);
+  const endFlash = layout.wide || design ? 0 : interpolate(frame, [durationInFrames - 6, durationInFrames - 1], [0, cine ? 0.6 : 0.85], clamp);
 
   // Each shot's own transition length (cinematic) or the whip (Style V2).
   const inFrames = (i: number) => (cine ? TRANS_FRAMES[props.shots[i]?.transition ?? "cut"] : WHIP);
@@ -119,13 +122,17 @@ export function VideoV2(props: V2Props) {
         }}
       />
 
+      {design ? <LookFrame look={design} /> : null}
+
       {/* Cinematic: a small logo, so the documentary pictures dominate the screen. */}
       <Brand name={props.brand} tag={props.brandTag} scale={cine ? layout.brandScale * 0.7 : layout.brandScale} opacity={cine ? 0.8 : 0.88} />
-      {cine ? <CineHook props={props} /> : <Hook props={props} />}
+      {design ? <LookHook look={design} props={props} /> : cine ? <CineHook props={props} /> : <Hook props={props} />}
       <SourceRow props={props} />
       {props.cards.map((card, i) => (
         <Sequence key={i} from={ms(card.startMs)} durationInFrames={Math.max(1, ms(card.endMs - card.startMs))}>
-          {props.cardStyle === "caption" ? (
+          {design && (card.kind ?? "number") !== "date" && card.kind !== "time" ? (
+            <LookCard look={design} card={card} language={props.language} frames={Math.max(1, ms(card.endMs - card.startMs))} />
+          ) : props.cardStyle === "caption" ? (
             <CaptionCard card={card} language={props.language} frames={Math.max(1, ms(card.endMs - card.startMs))} />
           ) : (
             <Card card={card} language={props.language} frames={Math.max(1, ms(card.endMs - card.startMs))} />
@@ -152,7 +159,7 @@ export function VideoV2(props: V2Props) {
           <BeatPop text={props.payoffPop.text} language={props.language} />
         </Sequence>
       ) : null}
-      {cine ? <CineCaptions props={props} emphasis={emphasis} /> : <Captions props={props} emphasis={emphasis} />}
+      {cine ? <CineCaptions props={props} emphasis={emphasis} keyStyle={design ? KEY_WORD[design] : undefined} /> : <Captions props={props} emphasis={emphasis} />}
       {props.follow ? (
         <Sequence from={ms(props.follow.atMs)} durationInFrames={ms(2600)}>
           <FollowPill text={props.follow.text} language={props.language} />
@@ -307,7 +314,7 @@ function CineHook({ props }: { props: V2Props }) {
  * They sit away from the subject (the picture check says where the subject is) and inside the
  * Shorts safe area (clear of the like / comment buttons on the right and the title at the bottom).
  */
-function CineCaptions({ props, emphasis }: { props: V2Props; emphasis: Set<string> }) {
+function CineCaptions({ props, emphasis, keyStyle }: { props: V2Props; emphasis: Set<string>; keyStyle?: React.CSSProperties }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const layout = useLayout();
@@ -365,6 +372,7 @@ function CineCaptions({ props, emphasis }: { props: V2Props; emphasis: Set<strin
               paintOrder: "stroke fill",
               textShadow: surprise ? undefined : "0 4px 8px rgba(0,0,0,0.55), 0 8px 30px rgba(0,0,0,0.5)",
               boxShadow: surprise ? "0 8px 24px rgba(0,0,0,0.45)" : undefined,
+              ...(key ? keyStyle : undefined),
             }}
           >
             {w.text}
