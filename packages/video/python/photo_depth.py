@@ -143,8 +143,8 @@ def make_cutout(model, job):
         half = box_h // 2
         cells = np.array_split(near, max(1, job["letters"]), axis=1)
         covered = near.mean()
-        # The upper half must stay free, and no letter may lose more than 44% of its box: a number that is read wrong is a false fact.
-        if not 0.06 <= covered <= 0.22 or near[:half].mean() > 0.1 or max(c.mean() for c in cells) > 0.44:
+        # The upper half must stay free, and no letter may lose more than 44% of its box (36% in a long number): a number that is read wrong is a false fact.
+        if not 0.06 <= covered <= 0.22 or near[:half].mean() > 0.1 or max(c.mean() for c in cells) > (0.44 if job["letters"] <= 4 else 0.36):
             continue
         score = abs(covered - 0.15)
         if best is None or score < best[0]:

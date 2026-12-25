@@ -69,6 +69,24 @@ test("no reference voice, a slow one or other words: the old times stay and noth
   assert.deepEqual((await useRealWordTimes(vo, "en", [{ order: 1, text: "only three words" }], reader(async () => ({ ...ours, durationMs: 0 })))).words, wrong);
 });
 
+test("a scene border on the wrong pause is put back, with the words and the subtitles", async () => {
+  const ref = speech([300, 300, 300, 300, 300, 300, 300, 300]);
+  const ours = speech([500, 400, 450, 600, 600, 400, 550, 500], 150);
+  const texts = ["w0 w1", "w2 w3 w4 w5", "w6 w7"];
+  const end = pcmDurationMs(ours.pcm);
+  const right = [ours.words[1]!.endMs + 75, ours.words[5]!.endMs + 75];
+  const vo = { ...voiceover(ours.pcm, ours.words.map((w) => ({ ...w, startMs: 0, endMs: 90 }))), scenes: [
+    { order: 1, startMs: 0, endMs: right[0]! },
+    { order: 2, startMs: right[0]!, endMs: ours.words[3]!.endMs + 75 }, // two words too early
+    { order: 3, startMs: ours.words[3]!.endMs + 75, endMs: end },
+  ] };
+  const out = await useRealWordTimes(vo, "en", texts.map((text, i) => ({ order: i + 1, text })), reader(async () => ({ ...ref, durationMs: 0 })));
+  assert.ok(Math.abs(out.scenes[1]!.endMs - right[1]!) < 150, JSON.stringify(out.scenes));
+  assert.equal(out.scenes[2]!.startMs, out.scenes[1]!.endMs);
+  assert.equal(out.scenes[2]!.endMs, end);
+  near(out.words, ours.words, 100);
+});
+
 test("REAL_WORD_TIMES=off", () => {
   assert.equal(realWordTimesOn({}), true);
   assert.equal(realWordTimesOn({ REAL_WORD_TIMES: "off" }), false);

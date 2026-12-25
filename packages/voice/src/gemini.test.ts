@@ -4,6 +4,7 @@
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { geminiVoice, pickVoice, splitAtPauses, fitWords, speakingWeight, trimSilence, VoiceQuotaError } from "./gemini";
+import { spokenNumber } from "./mock";
 import { makeVoiceover } from "./voiceover";
 import { pcmDurationMs, pcmToWav, SAMPLE_RATE, silence } from "./wav";
 
@@ -168,4 +169,38 @@ test("no mood (STORY_MOOD=off) and news never ask a 3.8 voice", async () => {
     await geminiVoice(undefined, mood).speak(LINE, "ne");
     assert.deepEqual(calls.map((c) => c.model), ["gemini-3.1-flash-tts-preview"]);
   }
+});
+
+test("a big number takes as long as its words, so the cuts after it are right (test video, 2026-12-25)", () => {
+  // The English Everest voice: where it was silent, in seconds. Scene 2 ends with the number, at 12.1.
+  const quiet = [[1.45, 1.75], [4.9, 5.15], [7.9, 8.35], [8.95, 9.15], [12.1, 12.7], [16.9, 17.15], [22.75, 23.35], [26.15, 26.45], [27.35, 27.6], [28.5, 29.05]];
+  const pieces: Buffer[] = [];
+  let at = 0;
+  for (const [from, to] of quiet) {
+    pieces.push(tone((from! - at) * 1000), silence((to! - from!) * 1000));
+    at = to!;
+  }
+  pieces.push(tone((29.7 - at) * 1000));
+  const scenes = [
+    "Everest's height changed: 8,848.86 metres.",
+    "Nepal and China jointly announced it in December 2020. New figure: 8,848.86 metres.",
+    "China's older figure, 8,844.43 metres, measured only bare rock. Snow was left out.",
+    "The new figure adds the snow that sits on top of the rock.",
+    "Nepal's own surveyors stood on the summit in 2019. A first for Nepal.",
+    "Snow or rock height: which is right?",
+  ];
+  let end = 0;
+  const cuts = splitAtPauses(Buffer.concat(pieces), scenes.map((s) => speakingWeight(s, "en"))).map((p) => Math.round((end += pcmDurationMs(p)) / 100) / 10);
+  assert.ok(Math.abs(cuts[0]! - 5) < 0.2, `scene 1 ends at ${cuts[0]}`);
+  assert.ok(Math.abs(cuts[1]! - 12.4) < 0.4, `scene 2 ends at ${cuts[1]} (it was 9.05)`);
+  console.log("cuts", cuts.join(" "));
+});
+
+test("numbers as they are said", () => {
+  assert.equal(spokenNumber("8,848.86")!.join(" "), "eight thousand eight hundred forty eight point eight six");
+  assert.equal(spokenNumber("2020.")!.join(" "), "twenty twenty");
+  assert.equal(spokenNumber("२०२०")!.join(" "), "twenty twenty");
+  assert.equal(spokenNumber("95%")!.join(" "), "ninety five percent");
+  assert.equal(spokenNumber("2000")!.join(" "), "two thousand");
+  assert.equal(spokenNumber("snow"), null);
 });

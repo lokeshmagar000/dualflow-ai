@@ -95,8 +95,21 @@ export async function addPhotoDepth(props: V2Props, job: Job, size = { width: 10
   return { ...props, shots };
 }
 
-/** The number of a headline that may stand behind the subject ("8,849", "१९५७", "95%"). */
-export const behindNumber = (headline: string): string | null => headline.trim().split(/\s+/).find((w) => /^[0-9०-९][0-9०-९,.]*[%+]?$/.test(w)) ?? null;
+/** Units that belong to their number: "8,848.86 M" moves together, never an "M" alone at the bottom. */
+const UNITS = /^(m|km|cm|ft|kg|metres?|meters?|feet|miles?|years?|days?|million|मि|मिटर|किमी|किलोमिटर|फिट|वर्ष|दिन|लाख|करोड)[.!]?$/i;
+
+/**
+ * The number of a headline that may stand behind the subject ("8,849", "१९५७", "95%"), with its unit when that ends the headline.
+ * Only when the words left over still read well: the number stands at the start or at the end of the headline.
+ */
+export function behindNumber(headline: string): string | null {
+  const words = headline.trim().split(/\s+/);
+  const i = words.findIndex((w) => /^[0-9०-९][0-9०-९,.]*[%+]?$/.test(w));
+  if (i < 0 || words.length < 2) return null;
+  if (i === words.length - 1) return words[i]!;
+  if (i === words.length - 2 && i > 0 && UNITS.test(words[i + 1]!)) return `${words[i]} ${words[i + 1]}`;
+  return i === 0 ? words[i]! : null;
+}
 
 /** Where the words of a tall thumbnail begin and where the logo ends (px of 1920; see ThumbnailFull.tsx). */
 const FREE_TOP = 370;
@@ -106,7 +119,7 @@ const SIDE = 90;
 /** How big the number is: as wide as fits, but not taller than a sixth of the picture. `wide`/`tall` = share of the font size. */
 export function behindSize(number: string, language: "ne" | "en") {
   const glyph = language === "ne" ? { wide: 0.62, tall: 0.68 } : { wide: 0.5, tall: 0.88 };
-  const letters = [...number].reduce((n, ch) => n + (/[,.]/.test(ch) ? 0.45 : 1), 0);
+  const letters = [...number].reduce((n, ch) => n + (/[,. ]/.test(ch) ? 0.45 : 1), 0);
   const size = Math.min((1080 - 2 * SIDE) / (letters * glyph.wide), 320 / glyph.tall);
   return { size, width: letters * glyph.wide * size, height: glyph.tall * size, letters: Math.max(1, Math.round(letters)) };
 }

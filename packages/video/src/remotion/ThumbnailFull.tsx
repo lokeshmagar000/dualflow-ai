@@ -68,7 +68,7 @@ export function ThumbnailFull(props: ThumbnailProps & { media: Media }) {
   const behind = wide ? null : (props.behind ?? null);
   const split = splitHeadline(props.headline, "number");
   const number = behind ? null : split.number;
-  const words = behind ? props.headline.trim().split(/\s+/).filter((w) => w !== behind.number) : split.words;
+  const words = behind ? props.headline.trim().split(/\s+/).join(" ").replace(behind.number, " ").trim().split(/\s+/) : split.words;
   const font = ne ? CLEAN_NE.font : HEADLINE.en;
   const weight = ne ? CLEAN_NE.weight : 400;
   const lineHeight = ne ? 1.3 : 1.08;

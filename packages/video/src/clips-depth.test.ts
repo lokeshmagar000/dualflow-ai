@@ -49,7 +49,10 @@ test("depth: off without the model file and with the switches", () => {
 test("depth: the number of a headline, and it always fits the picture", () => {
   assert.equal(behindNumber("8,849 METRES AND GROWING"), "8,849");
   assert.equal(behindNumber("१९५७ पछि कोही गएन"), "१९५७");
-  assert.equal(behindNumber("Only 95% survive"), "95%");
+  assert.equal(behindNumber("Only 95%"), "95%");
+  assert.equal(behindNumber("EVEREST'S NEW 8,848.86 M"), "8,848.86 M"); // the M stood alone at the bottom (test video, 2026-12-25)
+  assert.equal(behindNumber("नयाँ उचाइ: ८,८४८.८६ मिटर"), "८,८४८.८६ मिटर");
+  assert.equal(behindNumber("Only 95% survive"), null); // "Only survive" would be left
   assert.equal(behindNumber("No number here"), null);
   assert.equal(behindNumber("The K2 climb"), null);
   for (const n of ["7", "1,000,000", "8,849"]) for (const lang of ["ne", "en"] as const) {

@@ -31,6 +31,8 @@ News and politics videos keep their voice and music; only their subtitle times c
 
 `[mood] ne: mystery`, `[words] real word times in 5 of 5 scenes`, and `[voice] ... Trying the next voice model.` when a limit is used up.
 
+When a scene was cut at the wrong pause (seen with "8,848.86 meters" in English), the whole recording is compared and the cut is moved. The log says `[words] scene borders repaired: 9.1 -> 12.4 s`.
+
 ## Off switches (GitHub Actions variables)
 
 `STORY_MOOD=off` = the old voice and music. `REAL_WORD_TIMES=off` = the guessed subtitle times.

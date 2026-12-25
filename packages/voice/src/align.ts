@@ -13,8 +13,8 @@
 import type { Language } from "@dualflow/shared";
 import { buildCues, toSrt, toVtt } from "./subtitles";
 import type { VoiceProvider, WordTiming } from "./types";
-import type { Voiceover } from "./voiceover";
-import { BYTES_PER_SAMPLE, SAMPLE_RATE, wavToPcm } from "./wav";
+import type { SceneTiming, Voiceover } from "./voiceover";
+import { BYTES_PER_SAMPLE, pcmDurationMs, SAMPLE_RATE, wavToPcm } from "./wav";
 
 export const HOP_MS = 10;
 const HOP = (SAMPLE_RATE * HOP_MS) / 1000;
@@ -230,6 +230,35 @@ export function tidyWords(words: WordTiming[], startMs: number, endMs: number): 
   return out;
 }
 
+/** Longer recordings are not compared as a whole (the table of all pairs gets too big). */
+const WHOLE_MAX_MS = 90_000;
+/** A scene border this far from where the words change is wrong. */
+const BORDER_OFF_MS = 400;
+
+/**
+ * Where each scene really ends. The voice is one recording that was cut at its pauses, and a cut can land on the wrong
+ * pause: then every subtitle and picture after it is seconds off, and looking at one scene alone cannot repair it.
+ * So the WHOLE recording is compared with the whole reference. Returns null when the borders are right.
+ */
+export function betterBorders(ourPcm: Buffer, refPcm: Buffer, refScenes: WordTiming[][], old: SceneTiming[]): SceneTiming[] | null {
+  const total = pcmDurationMs(ourPcm);
+  if (total > WHOLE_MAX_MS || refScenes.length !== old.length || refScenes.length < 2 || refScenes.some((w) => !w.length)) return null;
+  const { match } = warp(soundPicture(refPcm), soundPicture(ourPcm), 0.25);
+  const move = (ms: number) => match[Math.min(match.length - 1, Math.max(0, Math.round(ms / HOP_MS)))]! * HOP_MS;
+  const out = old.map((s) => ({ ...s }));
+  let changed = false;
+  for (let i = 0; i + 1 < out.length; i++) {
+    const end = move(refScenes[i]!.at(-1)!.endMs);
+    const next = Math.max(end, move(refScenes[i + 1]![0]!.startMs));
+    const border = (end + next) / 2;
+    if (Math.abs(border - (old[i]!.endMs + old[i + 1]!.startMs) / 2) < BORDER_OFF_MS) continue;
+    changed = true;
+    out[i]!.endMs = out[i + 1]!.startMs = Math.round(border);
+  }
+  const inOrder = out.every((s, i) => s.endMs - s.startMs >= 200 && (i === 0 || s.startMs >= out[i - 1]!.endMs));
+  return changed && inOrder ? out : null;
+}
+
 /**
  * The voiceover with real word times. `reference` = a voice that gives word times (Edge). It is only listened to by
  * this code, never heard in the video. Each scene is checked alone; a scene that does not fit keeps its old times.
@@ -250,37 +279,59 @@ export async function useRealWordTimes(
     const refWords = wordsByLetters(texts.flat(), ref.words);
     if (refWords.length !== vo.words.length) throw new Error(`${refWords.length} words instead of ${vo.words.length}`);
 
-    const words: WordTiming[] = [];
-    let first = 0;
-    let done = 0;
-    for (const [i, scene] of scenes.entries()) {
-      const count = texts[i]!.length;
-      const old = vo.words.slice(first, first + count);
-      const mine = refWords.slice(first, first + count);
-      first += count;
-      const timing = vo.scenes.find((s) => s.order === scene.order);
-      if (!timing || !count) {
-        words.push(...old);
-        continue;
+    const refScenes: WordTiming[][] = [];
+    for (const t of texts) refScenes.push(refWords.slice(refScenes.flat().length, refScenes.flat().length + t.length));
+
+    /** Each scene alone, inside its borders. `cost` = how badly the voices fit (small = good). */
+    const inBorders = (borders: SceneTiming[]) => {
+      const words: WordTiming[] = [];
+      let first = 0;
+      let done = 0;
+      let sum = 0;
+      for (const [i, scene] of scenes.entries()) {
+        const count = texts[i]!.length;
+        const old = vo.words.slice(first, first + count);
+        const mine = refScenes[i]!;
+        first += count;
+        const timing = borders.find((s) => s.order === scene.order);
+        if (!timing || !count) {
+          words.push(...old);
+          continue;
+        }
+        const from = Math.max(0, mine[0]!.startMs - 100);
+        const { words: moved, cost } = alignWords(
+          texts[i]!.join(" "),
+          cut(pcm, timing.startMs, timing.endMs),
+          cut(ref.pcm, from, mine.at(-1)!.endMs + 100),
+          mine.map((w) => ({ ...w, startMs: w.startMs - from, endMs: w.endMs - from })),
+        );
+        sum += cost;
+        if (cost > MAX_COST) {
+          console.log(`[words] scene ${scene.order}: the voices do not match (${cost.toFixed(1)}), estimated times kept`);
+          words.push(...(borders === vo.scenes ? old : tidyWords(old, timing.startMs, timing.endMs)));
+          continue;
+        }
+        done++;
+        words.push(...tidyWords(moved.map((w) => ({ ...w, startMs: w.startMs + timing.startMs, endMs: w.endMs + timing.startMs })), timing.startMs, timing.endMs));
       }
-      const from = Math.max(0, mine[0]!.startMs - 100);
-      const { words: moved, cost } = alignWords(
-        texts[i]!.join(" "),
-        cut(pcm, timing.startMs, timing.endMs),
-        cut(ref.pcm, from, mine.at(-1)!.endMs + 100),
-        mine.map((w) => ({ ...w, startMs: w.startMs - from, endMs: w.endMs - from })),
-      );
-      if (cost > MAX_COST) {
-        console.log(`[words] scene ${scene.order}: the voices do not match (${cost.toFixed(1)}), estimated times kept`);
-        words.push(...old);
-        continue;
+      return { words, done, cost: sum / scenes.length };
+    };
+
+    let borders = vo.scenes;
+    let best = inBorders(borders);
+    const better = betterBorders(pcm, ref.pcm, refScenes, borders);
+    if (better) {
+      const again = inBorders(better);
+      if (again.cost < best.cost) {
+        console.log(`[words] scene borders repaired: ${borders.map((s) => (s.endMs / 1000).toFixed(1)).join(" ")} -> ${better.map((s) => (s.endMs / 1000).toFixed(1)).join(" ")} s`);
+        borders = better;
+        best = again;
       }
-      done++;
-      words.push(...tidyWords(moved.map((w) => ({ ...w, startMs: w.startMs + timing.startMs, endMs: w.endMs + timing.startMs })), timing.startMs, timing.endMs));
     }
+    const { words, done } = best;
     console.log(`[words] real word times in ${done} of ${scenes.length} scenes`);
     const cues = buildCues(words);
-    return { ...vo, words, cues, srt: toSrt(cues), vtt: toVtt(cues) };
+    return { ...vo, words, scenes: borders, cues, srt: toSrt(cues), vtt: toVtt(cues) };
   } catch (err) {
     console.warn(`[words] estimated word times kept (${(err as Error).message.slice(0, 160)}).`);
     return vo;
