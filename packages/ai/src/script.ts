@@ -331,6 +331,8 @@ type ScriptInput = {
   personShort?: boolean;
   /** SHORT FACTS: numbers from the topic or the plan that no real page confirms. The script must not say them. */
   avoidNumbers?: string[];
+  /** STORY NUMBER: the one number both languages say. `rule` goes into the prompt, `hookOk` checks an opening line. */
+  storyNumber?: { rule: string; hookOk: (line: string) => boolean };
   /** May a script that is ONLY too short be asked again (1 more AI request)? The worker says yes when enough free requests are left. */
   mayAskLonger?: boolean;
   /** How long to wait before asking a busy AI for the longer version again (default 30 s). */
@@ -435,7 +437,7 @@ ${factsText}
 Scenes:
 ${scenesText}
 ${chaptersText}${hooksText}
-${LANGUAGE_REMINDER[language]}${input.avoidNumbers?.length ? `\n\nNOT CONFIRMED by any page: ${input.avoidNumbers.join(", ")}. Never use these numbers anywhere (narration, title, description, hook, cards), even if the topic or a scene has them. Use a number from the facts, or say it without one.` : ""}${input.extraNote ? `\n\n${input.extraNote}` : ""}`,
+${LANGUAGE_REMINDER[language]}${input.avoidNumbers?.length ? `\n\nNOT CONFIRMED by any page: ${input.avoidNumbers.join(", ")}. Never use these numbers anywhere (narration, title, description, hook, cards), even if the topic or a scene has them. Use a number from the facts, or say it without one.` : ""}${input.storyNumber ? `\n\n${input.storyNumber.rule}` : ""}${input.extraNote ? `\n\n${input.extraNote}` : ""}`,
   };
 }
 
@@ -736,7 +738,7 @@ export function bestTitle(script: Pick<Script, "title" | "titleOptions" | "topic
  *   5. THUMBNAIL words repeat the title's number.
  * `hookStrong` = false when even the best hook has no number or comparison (the caller asks once more).
  */
-export function applyV3(script: Script, research: Pick<Research, "subject" | "focus" | "visualPlan"> & Partial<Pick<Research, "facts" | "summary">>): { script: Script; hookStrong: boolean; hookScore: number } {
+export function applyV3(script: Script, research: Pick<Research, "subject" | "focus" | "visualPlan"> & Partial<Pick<Research, "facts" | "summary">>, hookOk?: (line: string) => boolean): { script: Script; hookStrong: boolean; hookScore: number } {
   const subject = subjectWords(research.subject, research.focus);
   const out: Script = { ...script, scenes: script.scenes.map((sc) => ({ ...sc, parts: sc.parts.map((p) => ({ ...p })) })) };
 
@@ -745,7 +747,10 @@ export function applyV3(script: Script, research: Pick<Research, "subject" | "fo
   let hookStrong = true;
   let hookScore = 0;
   if (first && first.order === 1) {
-    const best = pickBestHook([first.text, ...(out.hookOptions ?? [])].map(cleanLine), { subject: [...subject, ...subjectWords(out.topicChip)] });
+    const hooks = [first.text, ...(out.hookOptions ?? [])].map(cleanLine);
+    // STORY NUMBER: a hook with the number both languages use wins over a "stronger" one with another number.
+    const right = hookOk ? hooks.filter((h) => h && hookOk(h)) : [];
+    const best = pickBestHook(right.length ? right : hooks, { subject: [...subject, ...subjectWords(out.topicChip)] });
     if (best) {
       hookScore = best.score;
       hookStrong = hookIsStrong(best.text);
@@ -806,13 +811,15 @@ export function applyV3(script: Script, research: Pick<Research, "subject" | "fo
 }
 
 const WEAK_HOOK = "the hook has no big number or comparison";
+const NO_STORY_NUMBER = "the hook does not say the story's number";
 
 /** What is still wrong with a V3 short after applyV3 (empty = fine). */
-export function v3Problems(p: { script: Script; hookStrong: boolean }, fix?: { language: Language }): string[] {
+export function v3Problems(p: { script: Script; hookStrong: boolean }, fix?: { language: Language }, hookOk?: (line: string) => boolean): string[] {
   const lines = [...p.script.scenes].sort((a, b) => a.order - b.order).map((sc) => sc.text);
   const out = [...(p.hookStrong ? [] : [WEAK_HOOK]), ...scriptProblems({ lines, title: p.script.title })];
   // FIX LIST (2026-12-10): surprise-first hook, 25-30 s, a short question at the end.
   if (fix) for (const r of retentionProblems({ lines, language: fix.language })) if (!(r.includes("surprise") && out.includes(WEAK_HOOK))) out.push(r);
+  if (hookOk && lines[0] && !hookOk(lines[0])) out.push(NO_STORY_NUMBER);
   return out;
 }
 
@@ -821,6 +828,7 @@ export function retryNote(problems: string[]): string {
   const say: string[] = [];
   for (const p of problems) {
     if (p === WEAK_HOOK) say.push("Scene 1 and every hookOption MUST say the big number or comparison from the facts in the first 4 words.");
+    else if (p === NO_STORY_NUMBER) say.push("Scene 1 and every hookOption MUST say THE STORY'S NUMBER given above, and no other number.");
     else if (p.startsWith("worn-out line")) say.push(`Your last answer used a worn-out line (${p.replace("worn-out line: ", "")}). Write the middle scene in fresh words that fit THIS subject.`);
     else if (p.includes("repeats the title")) say.push('Your last line repeated the title. End with ONE new vivid detail or a short question that flows back into the hook; never start it with "That\'s why".');
     else if (p.includes("surprise first")) say.push('Scene 1 must SAY THE SURPRISE in its first 4 words (a number, a record or a comparison). Never start with "Discover", "Learn", "Meet" or "Did you know".');
@@ -835,8 +843,9 @@ export async function writeScript(input: ScriptInput): Promise<{ script: Script;
   const result = await writeScriptChecked(input);
   if (isV3(input) && !isMockAI()) {
     const fix = retentionRulesOn() ? { language: input.language } : undefined;
-    let polished = applyV3(result.script, input.research);
-    const problems = v3Problems(polished, fix);
+    const hookOk = input.storyNumber?.hookOk;
+    let polished = applyV3(result.script, input.research, hookOk);
+    const problems = v3Problems(polished, fix, hookOk);
     // Only too short: a video that is a few seconds short is better than a night video lost to the free limit.
     const onlyShort = problems.length > 0 && problems.every((p) => p.startsWith(TOO_SHORT));
     if (onlyShort && !input.mayAskLonger) {
@@ -858,12 +867,12 @@ export async function writeScript(input: ScriptInput): Promise<{ script: Script;
         console.warn(`Script (${input.language}): no longer version (${err.message.slice(0, 120)}). Kept the first one.`);
         return { script: result.script, costs: [] as CostLine[] };
       });
-      const second = applyV3(again.script, input.research);
+      const second = applyV3(again.script, input.research, hookOk);
       result.costs.push(...again.costs);
       // Keep the answer with fewer problems (a tie: the stronger hook).
-      const secondProblems = v3Problems(second, fix);
+      const secondProblems = v3Problems(second, fix, hookOk);
       if (secondProblems.length < problems.length || (secondProblems.length === problems.length && second.hookScore >= polished.hookScore)) polished = second;
-      const left = v3Problems(polished, fix);
+      const left = v3Problems(polished, fix, hookOk);
       if (left.length) console.warn(`Script (${input.language}): still ${left.join("; ")} (kept the better answer).`);
     }
     result.script = polished.script;
