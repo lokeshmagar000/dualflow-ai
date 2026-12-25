@@ -31,7 +31,13 @@ export const NumberFixSchema = z.object({
 export const ON_SCREEN_LINE = 1001;
 
 /** A narration line with a number that is not in the facts. */
-export type LineToFix = { order: number; parts: string[]; numbers: string[] };
+export type LineToFix = {
+  order: number;
+  parts: string[];
+  numbers: string[];
+  /** STORY NUMBER: the number this line must say, as plain digits. */
+  say?: string;
+};
 
 export function numberFixPrompt(language: Language, facts: string[], lines: LineToFix[]): { system: string; prompt: string } {
   const lang = language === "ne" ? "NEPALI (Devanagari; write numbers as Nepali words, as the lines do)" : "ENGLISH";
@@ -47,7 +53,7 @@ Checked facts:
 ${facts.map((f) => `- ${f}`).join("\n")}
 
 Lines to fix:
-${lines.map((l) => `Scene ${l.order} (wrong numbers: ${l.numbers.join(", ")}):\n${l.parts.map((p, i) => `  piece ${i + 1}: ${p}`).join("\n")}`).join("\n")}`,
+${lines.map((l) => `Scene ${l.order} (${[l.numbers.length ? `wrong numbers: ${l.numbers.join(", ")}` : "", l.say ? `MUST say the story's number ${l.say}` : ""].filter(Boolean).join("; ")}):\n${l.parts.map((p, i) => `  piece ${i + 1}: ${p}`).join("\n")}`).join("\n")}`,
   };
 }
 

@@ -192,3 +192,13 @@ test("number check: both spellings of 70 are known", () => {
   assert.deepEqual(unsupportedNumbers(["चितवनका दुई बाघ दुई सय सत्तर किलोग्राम नाघे।"], ["Two male tigers exceeded 270 kilograms."]), []);
   assert.deepEqual(unsupportedNumbers(["दुई सय सत्तरी किलोग्राम"], ["It weighed 200 kilograms."]), ["270"]);
 });
+
+test("digits with a scale word are one number: 50 million = ५ करोड = पाँच करोड (2026-12-25)", () => {
+  const facts = ["The collision was around 50 million years ago.", "It lies at 4,000 m.", "Between 3 to 5 million people visit."];
+  assert.deepEqual(unsupportedNumbers(["५ करोड वर्ष", "पाँच करोड वर्ष", "Fifty million years", "50-million-year-old rock", "४ हजार मिटर", "5 million"], facts), []);
+  assert.deepEqual(unsupportedNumbers(["२५ लाख वर्ष"], facts), ["2500000"]);
+  assert.deepEqual(unsupportedNumbers(["५ करोड ५० लाख"], []), ["55000000"]);
+  assert.deepEqual(unsupportedNumbers(["1.1 million"], []), ["1100000"]);
+  // "करोडौं" = tens of millions, not one number. 400 is not 4,000.
+  assert.deepEqual(unsupportedNumbers(["करोडौं वर्ष", "400 m"], facts), ["400"]);
+});

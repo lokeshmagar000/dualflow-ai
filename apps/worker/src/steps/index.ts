@@ -61,6 +61,7 @@ import { planShots, type ScenePart } from "./shots";
 import { cinemaOn, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, planCamera, qcSummary, qualityCheck, shotTypeOf } from "@dualflow/video";
 import { devanagariShare } from "@dualflow/ai";
 import { agreeNumbers, checkShortFacts, fixScriptNumbers, trueCards } from "./numbers";
+import { keepStoryNumber, saysStoryNumber, storyNumberFor, storyNumberRule, type StoryNumber } from "./story-number";
 import { fetchFlag, findCommonsPhoto, type CommonsPhoto, type NewsCardInput, type V2NewsCard, type V2Props } from "@dualflow/video";
 import { fullVideoExtras, makeShorts, personPhotosFor, sharedPictures, type SavedClip } from "./full";
 import { licenceOf, recentPictureIds, withPhotoCredits } from "./recent-pictures";
@@ -229,6 +230,16 @@ function isPersonShort(story: { format: string; research: Prisma.JsonValue | nul
 /** Free requests left alone by the number fix of a normal short: the other language (script + one retry) and a spare. */
 const GEMINI_REQUESTS_KEPT = 3;
 
+/**
+ * STORY NUMBER: the number both languages of a normal short say. Worked out again from the saved facts each time (the
+ * same facts give the same number), so nothing new is saved. Null for other videos and for unchecked facts.
+ */
+function storyNumberOf(story: { format: string; research: Prisma.JsonValue | null; topic: { title: string; category: string | null } }): StoryNumber | null {
+  const saved = story.research as { facts?: { claim: string }[]; factsChecked?: boolean } | null;
+  if (!saved?.factsChecked || story.format !== "SHORT" || story.topic.category === POLITICS_CATEGORY || isPersonShort(story as Parameters<typeof isPersonShort>[0])) return null;
+  return storyNumberFor((saved.facts ?? []).map((f) => f.claim), story.topic.title);
+}
+
 const script: Step = async (data) => {
   const variant = await prisma.variant.findUniqueOrThrow({
     where: { id: data.variantId },
@@ -248,6 +259,8 @@ const script: Step = async (data) => {
   if (personFirstOn() && savedPerson.person && !savedPerson.personCheck) await checkPersonPhotos(story, savedPerson.person);
 
   const personShort = isPersonShort(story);
+  const storyNumber = storyNumberOf(story);
+  if (storyNumber) console.log(`[numbers] ${variant.language}: the story's number is ${storyNumber.lead} ("${storyNumber.claim}")`);
   // This script + one longer version, with the usual requests kept for the other language.
   const mayAskLonger = await assertGeminiQuota(story.workspaceId, 2 + GEMINI_REQUESTS_KEPT).then(() => true, () => false);
   const { script, costs } = await writeScript({
@@ -272,6 +285,7 @@ const script: Step = async (data) => {
     politics: story.topic.category === POLITICS_CATEGORY,
     personShort,
     avoidNumbers: (saved as { avoidNumbers?: string[] }).avoidNumbers,
+    storyNumber: storyNumber ? { rule: storyNumberRule(storyNumber), hookOk: (line) => saysStoryNumber(line, storyNumber) } : undefined,
     // Real headlines: politics = the news the topic came from; a full video = the news pages its web search found;
     // a person short = the newest Google News headlines about the person.
     headlines: personShort
@@ -292,18 +306,22 @@ const script: Step = async (data) => {
     // SHORT FACTS: at most 1 more request, only when a wrong number is still there, and only when enough free
     // requests stay for the rest of the night. Otherwise the numbers are only reported (log + QC).
     const claims = saved.facts.map((f) => f.claim);
-    const mayAsk = await assertGeminiQuota(story.workspaceId, 1 + GEMINI_REQUESTS_KEPT).then(() => true, () => false);
+    // Nothing has to be kept for the other language when its script is already written (on 2026-12-25 the Nepali fix was
+    // skipped to save requests for an English script that was finished).
+    const otherWritten = (await prisma.scene.count({ where: { variant: { storyId: story.id, id: { not: variant.id } } } })) > 0;
+    const mayAsk = await assertGeminiQuota(story.workspaceId, 1 + (otherWritten ? 0 : GEMINI_REQUESTS_KEPT)).then(() => true, () => false);
     if (mayAsk) {
-      const fixCosts = await fixScriptNumbers(script, variant.language as Language, claims, script);
+      const fixCosts = await fixScriptNumbers(script, variant.language as Language, claims, script, storyNumber);
       if (fixCosts.length) await recordCosts(story.workspaceId, story.id, fixCosts);
     } else {
       script.cards = trueCards(script.cards, claims); // free: a card on screen must be true
-      console.warn(`[numbers] ${variant.language}: lines not fixed, the free AI requests are needed for the other scripts.`);
+      console.warn(`[numbers] ${variant.language}: lines not fixed by the AI, the free requests are needed for the other scripts.`);
     }
+    if (storyNumber) keepStoryNumber(script, variant.language as Language, storyNumber);
   }
 
   // The title, the thumbnail and the voice must say the same number (free, after the number fix).
-  if (story.format === "SHORT" && story.topic.category !== POLITICS_CATEGORY && titleRulesOn()) agreeNumbers(script, variant.language as Language);
+  if (story.format === "SHORT" && story.topic.category !== POLITICS_CATEGORY && titleRulesOn()) agreeNumbers(script, variant.language as Language, storyNumber);
 
   // Trending hashtags for this language (Google search through Gemini, 1 more free request).
   // If today's free limit is nearly used up, skip the search: the script's own hashtags are used.
@@ -892,7 +910,8 @@ const render: Step = async (data) => {
       if (cine) {
         // FINAL QUALITY CHECK (the 12 questions of the owner's master prompt). Weak scenes were
         // already replaced above; the report is saved with the video and printed in the log.
-        const facts = ((story.research as { facts?: { claim: string }[] } | null)?.facts ?? []).map((f) => f.claim);
+        // STORY NUMBER: the report then also shows a number that is true but not the one the other language says.
+        const facts = storyNumberOf(story)?.allowed ?? ((story.research as { facts?: { claim: string }[] } | null)?.facts ?? []).map((f) => f.claim);
         const qc = qualityCheck({
           language,
           hookLines: props.hook.lines,

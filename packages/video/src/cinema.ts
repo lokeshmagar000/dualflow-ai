@@ -185,6 +185,33 @@ const WORD_NUMBERS: Record<string, number> = {
   twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
 };
 
+/** Words after a digit number that make it bigger ("50 million", "५ करोड", "४ हजार"). */
+const DIGIT_SCALES: Record<string, number> = {
+  hundred: 100, thousand: 1000, million: 1_000_000, billion: 1_000_000_000, lakh: 100_000, crore: 10_000_000,
+  सय: 100, हजार: 1000, लाख: 100_000, करोड: 10_000_000, अर्ब: 1_000_000_000,
+};
+const SCALE = Object.keys(DIGIT_SCALES).join("|");
+/** A scale word ends here, or carries a Nepali ending ("करोडको"). "करोडौं" (tens of millions) is not a scale of one number. */
+const SCALE_END = "(?=$|[^\\p{L}\\p{M}]|भन्दा|वटा|ओटा|जना|को|मा|ले)";
+const SCALED_NUMBER = new RegExp(`\\d[\\d,]*(?:\\.\\d+)?(?:[\\s-]*(?:${SCALE})${SCALE_END})+(?:\\s+\\d[\\d,]*(?:[\\s-]*(?:${SCALE})${SCALE_END})+)*`, "giu");
+
+/**
+ * "50 million", "५ करोड" and "पाँच करोड" are the same number, so all of them must become 50000000 before they are compared.
+ * 2026-12-25: "५ करोड" was read as 10000000, so the right number was taken out of the Nepali script only.
+ */
+export function plainNumbers(text: string): string {
+  const ascii = text.replace(/[०-९]/g, (d) => String(DEVA_DIGITS.indexOf(d)));
+  return ascii.replace(SCALED_NUMBER, (match) => {
+    let total = 0;
+    let part = 0;
+    for (const [token] of match.toLowerCase().matchAll(new RegExp(`\\d[\\d,]*(?:\\.\\d+)?|${SCALE}`, "gu"))) {
+      if (token in DIGIT_SCALES) part *= DIGIT_SCALES[token]!;
+      else (total += part), (part = Number(token.replace(/,/g, "")));
+    }
+    return ` ${Number((total + part).toPrecision(12))} `; // toPrecision: 1.1 * 1000000 is not exact in JavaScript
+  });
+}
+
 /** The digit numbers in a text ("8,849 m", "१९६२", "4.5") as plain strings ("8849", "1962", "4.5"). */
 export function numbersIn(text: string): string[] {
   const ascii = text.replace(/[०-९]/g, (d) => String(DEVA_DIGITS.indexOf(d)));
@@ -311,13 +338,15 @@ export function nepaliSpokenNumbers(text: string): string[] {
  */
 export function unsupportedNumbers(spoken: string[], facts: string[], cards: string[] = []): string[] {
   const known = new Set<string>();
-  for (const f of facts) for (const n of [...numbersIn(f), ...spokenNumbers(f), ...nepaliSpokenNumbers(f)]) known.add(n);
+  const all = (t: string) => [...numbersIn(t), ...spokenNumbers(t), ...nepaliSpokenNumbers(t)];
+  // A fact keeps both readings: in "3 to 5 million" the 3 has no scale word of its own.
+  for (const f of facts) for (const n of [...all(f), ...all(plainNumbers(f))]) known.add(n);
   const bad = new Set<string>();
   for (const text of [...spoken, ...cards]) {
-    for (const n of [...numbersIn(text), ...spokenNumbers(text), ...nepaliSpokenNumbers(text)]) {
+    for (const n of all(plainNumbers(text))) {
       if (Number(n) <= 12) continue;
-      // "8849" also matches "8,849" and "8849.86"; "300" matches "300-400".
-      const ok = known.has(n) || [...known].some((k) => k.startsWith(n) || n.startsWith(k + "."));
+      // "8849" also matches "8,849" and "8849.86". Not "500" for "5000": that is another number.
+      const ok = known.has(n) || [...known].some((k) => k.startsWith(n + ".") || n.startsWith(k + "."));
       if (!ok) bad.add(n);
     }
   }

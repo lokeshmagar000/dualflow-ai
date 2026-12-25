@@ -47,6 +47,24 @@ AI requests: at most 3 for a topic, as before; an unconfirmed number uses at mos
 Person shorts, full videos and news keep their own research. Code: `packages/ai/src/short-facts.ts`,
 `checkShortFacts` (apps/worker/src/steps/numbers.ts), `visionModels` (packages/video/src/stock.ts).
 
+## One number per story, the same in both languages (2026-12-25)
+
+The tahr video said 3,000 m in English and 4,500 m in Nepali. The fossil video said "50 million years" in English and no number in Nepali.
+
+| Cause | Fix |
+| --- | --- |
+| Each script was checked against the facts, never against the other language. "3,000-4,500 m" let each pick its own end | Code picks ONE number from the checked facts (`story-number.ts`): the topic's own number, else the newest count, else the first fact with a number; the high end of a range. Both scripts are told to say it and no other number above 12 |
+| "५ करोड" was read as 10,000,000 and "50 million" as 50, so the RIGHT number was removed from the Nepali script | Digits with a scale word are read as one number: 50 million = ५ करोड = पाँच करोड |
+| "500" passed when a fact had "5,000" | The number must be the same (8849 for 8,849.86 is fine) |
+| Wikipedia found only "Snow leopard" for the tahr, and its height was added as a fact about the tahr | One more search for the subject alone; code adds sentences only from a page about the subject |
+| The Nepali fix was skipped to keep requests for an English script that was already written | Nothing is kept back once the other script is written |
+| No request left = the wrong lines stayed | Free code: another hook or title of the writer is used, or the sentence with the wrong number is taken out |
+
+Log: `[numbers] ne: the story's number is 4500 ("...")`, the same line for `en`. The quality report counts any other number as wrong.
+Not covered: numbers 0-12, and a line that is only one sentence with a wrong number when no AI request is left (the log and the quality report
+say so). Code cannot read meaning: "50 million years" is when the continents met, not the age of the fossils. The writer is told that, not checked.
+Normal shorts only; person shorts, full videos and news work as before (they do get the better number reading).
+
 ## Off switches (GitHub Actions variables)
 
 - `SHORT_FACTS=off` = research and scripts as before (`RETENTION_RULES=off` turns it off too).

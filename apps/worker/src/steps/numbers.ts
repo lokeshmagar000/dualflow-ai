@@ -8,9 +8,10 @@
  *   4. number cards whose big number is not in the facts are dropped (a card on screen must be true).
  */
 import { nepaliDigits, pickTitle, surpriseNumbers, type Language } from "@dualflow/shared";
-import { fixNumbers, namesTopic, newestCount, ON_SCREEN_LINE, type CostLine, type LineToFix, type Research, type Script, type ShortPack } from "@dualflow/ai";
+import { fixNumbers, namesTopic, newestCount, ON_SCREEN_LINE, ON_SUBJECT_FIT, titleFit, type CostLine, type LineToFix, type Research, type Script, type ShortPack } from "@dualflow/ai";
 import { unsupportedNumbers } from "@dualflow/video";
 import { numbersOf, outdatedNumbers, pageText, sentencesOf } from "../topic-numbers";
+import { numberPhrase, saysStoryNumber, type StoryNumber } from "./story-number";
 
 type Scene = Script["scenes"][number];
 
@@ -28,7 +29,7 @@ export function linesWithWrongNumbers(scenes: Scene[], facts: string[]): LineToF
  * Put the rewritten lines in. A line is replaced only when its new text has no wrong number;
  * its pieces keep their pictures (visualQuery, mustShow), only the words change.
  */
-export function applyNumberFixes(scenes: Scene[], fixes: { order: number; parts: string[] }[], facts: string[]): { scenes: Scene[]; fixed: number[]; kept: number[] } {
+export function applyNumberFixes(scenes: Scene[], fixes: { order: number; parts: string[] }[], facts: string[], story?: StoryNumber | null): { scenes: Scene[]; fixed: number[]; kept: number[] } {
   const byOrder = new Map(fixes.map((f) => [f.order, f.parts]));
   const fixed: number[] = [];
   const kept: number[] = [];
@@ -36,7 +37,7 @@ export function applyNumberFixes(scenes: Scene[], fixes: { order: number; parts:
     const parts = byOrder.get(s.order);
     if (!parts) return s;
     const text = parts.join(" ").replace(/\s+/g, " ").trim();
-    if (!text || unsupportedNumbers([text], facts).length) {
+    if (!text || unsupportedNumbers([text], facts).length || (story && s.order === 1 && !saysStoryNumber(text, story))) {
       kept.push(s.order);
       return s;
     }
@@ -57,7 +58,8 @@ const MIN_CHECKED_FACTS = 3;
 /** Real sentences to use as facts, best first: the newest count, then numbers about the subject, then what it is. */
 function pageFacts(pack: ShortPack, topicTitle: string): Research["facts"] {
   const newest = newestCount(pack, topicTitle);
-  const wiki = pack.pages.filter((p) => p.ref.startsWith("W"));
+  // Only pages ABOUT the subject: "It lives at 3,000-4,500 m" on the page "Snow leopard" is not about the tahr (2026-12-25).
+  const wiki = pack.pages.filter((p) => p.ref.startsWith("W") && titleFit(p.title.replace(/ - Wikipedia$/, ""), topicTitle) >= ON_SUBJECT_FIT);
   const lines = wiki.flatMap((p) => sentencesOf(p.text).map((claim) => ({ claim, sourceUrl: p.url }))).filter((f) => f.claim.length >= 25 && f.claim.length <= 300);
   const old = (text: string) => outdatedNumbers(numbersOf(text), pack, topicTitle).length > 0;
   const good = lines.filter((f) => !old(f.claim));
@@ -95,6 +97,9 @@ export function checkShortFacts<R extends Pick<Research, "facts" | "summary" | "
     kept.push(f);
     console.log(`[facts] Added from a real page: ${f.claim}`);
   }
+  // The newest count first: it becomes the number of the story (story-number.ts).
+  const newest = newestCount(pack, topicTitle)?.number;
+  if (newest) kept.sort((a, b) => Number(numbersOf(b.claim).includes(newest)) - Number(numbersOf(a.claim).includes(newest)));
   const said = [topicTitle, research.summary, ...research.visualPlan.map((s) => s.idea), ...dropped.map((f) => f.claim)];
   // The topic's own number must be in the FACTS: a page can have "200" about something else (2026-12-23, tigers).
   const notInFacts = unsupportedNumbers([topicTitle], kept.map((f) => f.claim));
@@ -120,9 +125,18 @@ function onScreenLines(s: OnScreen): { order: number; parts: string[] }[] {
  * the video. A title with another number is swapped for one of the writer's other titles; a thumbnail with another
  * number shows the title's number. Nothing better found = the text stays and the log says so.
  */
-export function agreeNumbers(script: Pick<Script, "scenes" | "title" | "thumbnailHeadline"> & Partial<Pick<Script, "titleOptions" | "topicChip">>, language: Language): void {
+export function agreeNumbers(script: Pick<Script, "scenes" | "title" | "thumbnailHeadline"> & Partial<Pick<Script, "titleOptions" | "topicChip">>, language: Language, story?: StoryNumber | null): void {
   const spoken = script.scenes.map((s) => s.text);
-  const unsaid = (text: string) => unsupportedNumbers([text], spoken);
+  // STORY NUMBER: the title may only have the number both languages share, also when the voice says another one.
+  const unsaid = (text: string) => [...new Set([...unsupportedNumbers([text], spoken), ...(story ? unsupportedNumbers([text], story.allowed) : [])])];
+  if (story && !saysStoryNumber(script.title, story)) {
+    const shared = (script.titleOptions ?? []).filter((t) => t.trim() && !unsaid(t).length && saysStoryNumber(t, story));
+    if (shared.length) {
+      const better = pickTitle(shared);
+      console.log(`[numbers] ${language}: title "${script.title}" does not have the story's number ${story.lead}, using "${better}"`);
+      script.title = better;
+    }
+  }
   if (unsaid(script.title).length) {
     const said = (script.titleOptions ?? []).filter((t) => t.trim() && !unsaid(t).length);
     if (said.length) {
@@ -132,7 +146,7 @@ export function agreeNumbers(script: Pick<Script, "scenes" | "title" | "thumbnai
     } else console.warn(`[numbers] ${language}: the title's number (${unsaid(script.title).join(", ")}) is not said in the video`);
   }
   if (unsaid(script.thumbnailHeadline).length && !unsaid(script.title).length) {
-    const [number] = surpriseNumbers(script.title);
+    const number = surpriseNumbers(script.title).length ? numberPhrase(script.title) : "";
     const text = number ? `${language === "ne" ? nepaliDigits(number) : number} ${script.topicChip ?? ""}`.trim() : script.title.split(/\s+/).slice(0, 5).join(" ");
     console.log(`[numbers] ${language}: thumbnail "${script.thumbnailHeadline}" has a number the video does not say, using "${text}"`);
     script.thumbnailHeadline = text;
@@ -143,28 +157,36 @@ export function agreeNumbers(script: Pick<Script, "scenes" | "title" | "thumbnai
  * Steps 1-4 for one script. Changes `script` in place; returns the AI costs (none when nothing is wrong).
  * `onScreen` (SHORT FACTS) = also fix the title, headline, hook lines and description, in the same single request.
  */
-export async function fixScriptNumbers(script: Pick<Script, "scenes" | "cards">, language: Language, facts: string[], onScreen?: OnScreen): Promise<CostLine[]> {
+export async function fixScriptNumbers(script: Pick<Script, "scenes" | "cards">, language: Language, facts: string[], onScreen?: OnScreen, story?: StoryNumber | null): Promise<CostLine[]> {
   const before = script.cards.length;
-  script.cards = trueCards(script.cards, facts);
+  // STORY NUMBER: a number can be in the facts and still not be the one the other language says.
+  const allowed = story ? story.allowed : facts;
+  script.cards = trueCards(script.cards, allowed);
   if (script.cards.length < before) console.log(`[numbers] ${language}: dropped ${before - script.cards.length} card(s) with a number not in the facts`);
-  const wrong = linesWithWrongNumbers(script.scenes, facts);
+  const wrong = linesWithWrongNumbers(script.scenes, allowed);
+  const hook = script.scenes.find((s) => s.order === 1);
+  if (story && hook && !saysStoryNumber(hook.text, story)) {
+    const line = wrong.find((l) => l.order === 1);
+    if (line) line.say = story.lead;
+    else wrong.unshift({ order: 1, parts: hook.parts.length ? hook.parts.map((p) => p.text) : [hook.text], numbers: [], say: story.lead });
+  }
   for (const line of onScreen ? onScreenLines(onScreen) : []) {
-    const numbers = unsupportedNumbers(line.parts, facts);
+    const numbers = unsupportedNumbers(line.parts, allowed);
     if (numbers.length) wrong.push({ ...line, numbers });
   }
   if (wrong.length === 0) {
     console.log(`[numbers] ${language}: every number is in the facts`);
     return [];
   }
-  const answer = await fixNumbers(language, facts, wrong).catch((err: Error) => {
+  const answer = await fixNumbers(language, story ? story.facts : facts, wrong).catch((err: Error) => {
     // The fix is a bonus: if the AI is down, the video is still made and the QC report shows the numbers.
     console.warn(`[numbers] ${language}: could not fix (${err.message?.slice(0, 160)})`);
     return { lines: [], costs: [] as CostLine[] };
   });
-  const result = applyNumberFixes(script.scenes, answer.lines, facts);
+  const result = applyNumberFixes(script.scenes, answer.lines, allowed, story);
   script.scenes = result.scenes;
   for (const line of onScreen ? answer.lines.filter((l) => l.order >= ON_SCREEN_LINE) : []) {
-    if (unsupportedNumbers(line.parts, facts).length) continue; // still wrong: the old text stays and is reported below
+    if (unsupportedNumbers(line.parts, allowed).length) continue; // still wrong: the old text stays and is reported below
     const [first = ""] = line.parts;
     if (line.order === ON_SCREEN_LINE) onScreen!.title = first;
     else if (line.order === ON_SCREEN_LINE + 1) onScreen!.thumbnailHeadline = first;
@@ -174,7 +196,7 @@ export async function fixScriptNumbers(script: Pick<Script, "scenes" | "cards">,
     result.fixed.push(line.order);
   }
   console.log(
-    `[numbers] ${language}: ${wrong.length} line(s) had a number not in the facts; fixed ${result.fixed.length}` +
+    `[numbers] ${language}: ${wrong.length} line(s) had a wrong or missing number; fixed ${result.fixed.length}` +
       (result.kept.length || wrong.length > result.fixed.length ? `, still wrong: scene ${wrong.map((w) => w.order).filter((o) => !result.fixed.includes(o)).join(", ")}` : ""),
   );
   return answer.costs;

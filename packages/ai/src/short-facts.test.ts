@@ -3,7 +3,7 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { shortFactsOn } from "@dualflow/shared";
 import { researchTopic } from "./research";
-import { aboutTopic, countInHeadline, namesTopic, newestCount, shortPackNotes, shortSearches, titleFit, usefulText } from "./short-facts";
+import { aboutTopic, countInHeadline, fetchShortPack, namesTopic, newestCount, shortPackNotes, shortSearches, titleFit, usefulText } from "./short-facts";
 
 const realFetch = globalThis.fetch;
 const savedEnv = { ...process.env };
@@ -186,4 +186,30 @@ test("the newest count is shown to the AI as the number to use", () => {
   const pack = { pages: [n("N1", "2022-07-29", "Nepal's tiger population reaches 355"), n("N2", "2026-07-29", "Nepal's tiger population reaches 429")] };
   assert.equal(newestCount(pack, "Nepal's tigers")?.number, "429");
   assert.match(shortPackNotes(pack, "Nepal's tigers"), /NEWEST COUNT: 429/);
+});
+
+test("night of 2026-12-25: the tahr is read on its own page, not on the snow leopard's", async () => {
+  const title = "Why Nepal's Himalayan tahr can leap across vertical cliffs";
+  const pages: Record<string, string> = {
+    "Snow leopard": "The snow leopard of the Himalayas and Nepal lives at 3,000–4,500 m featuring cliffs and ridges. It hunts tahr.",
+    Tahr: "Tahrs are large Asian ungulates. The Himalayan tahr lives in Nepal.",
+    "Himalayan tahr": "The Himalayan tahr is native to the Himalayas in Nepal, India and Tibet.",
+  };
+  const searches: string[] = [];
+  globalThis.fetch = (async (input: string) => {
+    const url = String(input);
+    if (!url.includes("wikipedia.org")) return new Response(RSS);
+    const q = new URL(url).searchParams;
+    if (q.get("list") === "search") {
+      searches.push(q.get("srsearch")!);
+      const found = q.get("srsearch") === "tahr" ? ["Tahr", "Himalayan tahr"] : ["Snow leopard"];
+      return new Response(JSON.stringify({ query: { search: found.map((t) => ({ title: t })) } }));
+    }
+    const t = q.get("titles")!;
+    return new Response(JSON.stringify({ query: { pages: { "1": { title: t, extract: pages[t] } } } }));
+  }) as typeof fetch;
+  const pack = await fetchShortPack(title);
+  assert.equal(searches.at(-1), "tahr");
+  assert.deepEqual(pack!.pages.filter((p) => p.ref.startsWith("W")).map((p) => p.title), ["Himalayan tahr - Wikipedia"]);
+  assert.ok(titleFit("Himalayan fossil hoax", "Why sea fossils lie 4,000 meters high in Nepal") < 0.5);
 });

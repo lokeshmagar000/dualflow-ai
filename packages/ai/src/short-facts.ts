@@ -60,9 +60,12 @@ export function namesTopic(text: string, title: string): boolean {
   return general.filter((w) => lower.includes(stem(w))).length >= 2;
 }
 
+/** From this titleFit an article is really about the subject ("Himalayan fossil hoax" for sea fossils is 0.34). */
+export const ON_SUBJECT_FIT = 0.5;
+
 /**
- * How well a Wikipedia title fits the topic, higher = better: the share of its words that are the topic's subject,
- * then how long the matched word is. For the Swayambhunath Stupa, "Swayambhunath" beats "Stupa" (general)
+ * How well a Wikipedia title fits the topic, higher = better: the share of its words that are in the topic's title
+ * (at least one must be its subject, so "Himalayan tahr" beats "Tahr" and "Nilgiri tahr" for a Himalayan tahr), then how long the matched word is. For the Swayambhunath Stupa, "Swayambhunath" beats "Stupa" (general)
  * and "Boudha Stupa" (another temple). 0 = the title does not name the subject.
  */
 export function titleFit(pageTitle: string, topic: string): number {
@@ -70,7 +73,9 @@ export function titleFit(pageTitle: string, topic: string): number {
   const subject = subjectWords(topic);
   const matched = words.filter((w) => subject.some((s) => w.startsWith(stem(s))));
   if (!matched.length) return 0;
-  return matched.length / words.length + Math.max(...matched.map((w) => w.length)) / 1000;
+  const inTopic = new Set(topic.toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? []);
+  const shared = words.filter((w) => matched.includes(w) || inTopic.has(w));
+  return shared.length / words.length + Math.max(...shared.map((w) => w.length)) / 1000;
 }
 
 /** Where an article says what it is about. */
@@ -141,7 +146,12 @@ export async function fetchShortPack(title: string): Promise<ShortPack | null> {
   const articles: { title: string; text: string }[] = [];
   const tried = new Set<string>();
   // One article per search: the title's own words can find an odd page, the plain subject finds the main one.
-  for (const words of searches) {
+  // Wikipedia needs every word on the page, so "tahr leap Nepal" found only "Snow leopard" (2026-12-25) and the video gave
+  // the tahr the leopard's heights. No page about the subject yet = one more search, for the subject word alone.
+  const [main] = subjectWords(title);
+  const onSubject = () => articles.some((a) => titleFit(a.title, title) >= ON_SUBJECT_FIT);
+  for (const words of main ? [...searches, main] : searches) {
+    if (words === main && onSubject()) break;
     const titles = await wikipediaSearch(words, 3).catch((err: Error) => {
       console.warn(`[facts] Wikipedia search for "${words}" failed (${err.message}).`);
       return [] as string[];
@@ -160,6 +170,8 @@ export async function fetchShortPack(title: string): Promise<ShortPack | null> {
       break;
     }
   }
+  // With a page about the subject itself, a page about something else can only bring in wrong numbers.
+  if (onSubject()) articles.splice(0, articles.length, ...articles.filter((a) => titleFit(a.title, title) > 0));
   const query = searches.at(-1)!;
   const news: NewsItem[] = await topicNews(query, 20).catch((err: Error) => {
     console.warn(`[facts] Google News for "${query}" not read (${err.message}).`);
