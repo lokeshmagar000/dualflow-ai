@@ -1,0 +1,52 @@
+name: Clips part 4 (temporary)
+on:
+  push:
+    branches: [claude/clips-depth-part4]
+    paths: [.github/workflows/clips-part4-tmp.yml]
+permissions:
+  contents: read
+jobs:
+  find:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Search Pixabay videos of Nepal
+        env:
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+        run: |
+          pip install -q pillow
+          python - <<'PY'
+          import json, os, time, io, urllib.parse, urllib.request
+          import concurrent.futures as cf
+          from PIL import Image
+          KEY = os.environ["PIXABAY_API_KEY"]
+          Q = """nepal|kathmandu|pokhara|himalaya|himalayas|mount everest|everest base camp|annapurna|machapuchare|bhaktapur|patan durbar|pashupatinath|boudhanath|swayambhunath|lumbini|chitwan|mustang nepal|manang|langtang|gosaikunda|rara lake|tilicho|phewa lake|sagarmatha|namche|lukla|sherpa|gurung|tharu|newari|nepali|nepalese|holi festival|tihar diwali|dashain|stupa|prayer flags|prayer wheel|monastery monks|buddhist temple|hindu temple|sadhu|yak|snow leopard|red panda|one horned rhino|rhinoceros|bengal tiger|asian elephant|gharial crocodile|himalayan monal|langur monkey|himalayan tahr|blue sheep|musk deer|king cobra|rhododendron|terrace rice field|rice planting|tea garden|momo dumplings|suspension bridge mountain|trekking himalaya|mountain village asia|glacier himalaya|avalanche|paragliding|kathmandu street|butter lamp|singing bowl|milky way mountains|vulture flying""".split("|")
+          def get(u):
+              for k in range(3):
+                  try:
+                      return urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "clip-list/1.0"}), timeout=30).read()
+                  except Exception as e:
+                      print("failed", type(e).__name__); time.sleep(3)
+          seen = {}
+          for q in Q:
+              d = get("https://pixabay.com/api/videos/?" + urllib.parse.urlencode({"key": KEY, "q": q, "safesearch": "true", "per_page": 60}))
+              time.sleep(0.8)
+              if not d: continue
+              d = json.loads(d); print(q, d["total"])
+              for v in d["hits"][:40]:
+                  if v["id"] in seen: seen[v["id"]]["q"].append(q); continue
+                  f = [x for x in v["videos"].values() if x.get("url") and x["width"]]
+                  b = max(f, key=lambda x: x["height"])
+                  seen[v["id"]] = dict(id=v["id"], tags=v.get("tags", ""), sec=v["duration"], page=v["pageURL"], w=b["width"], h=b["height"], ai=v.get("isAiGenerated"), thumb=(v["videos"].get("small") or b).get("thumbnail"), q=[q])
+          os.makedirs("out/t", exist_ok=True)
+          def one(v):
+              d = get(v["thumb"]) if v["thumb"] else None
+              if d:
+                  im = Image.open(io.BytesIO(d)).convert("RGB"); im.thumbnail((320, 320)); im.save(f"out/t/{v['id']}.jpg", quality=75)
+          with cf.ThreadPoolExecutor(8) as p: list(p.map(one, seen.values()))
+          json.dump(list(seen.values()), open("out/clips.json", "w")); print(len(seen), "clips")
+          PY
+      - uses: actions/upload-artifact@v4
+        with: { name: clips, path: out/, retention-days: 3 }
