@@ -10,25 +10,19 @@
  */
 import { AbsoluteFill, Easing, Img, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { CINEMA, CINEMA_FONT, useFonts } from "./common";
+import { mapPoint, ORIGIN } from "./map-point";
 import nepal from "./map/nepal.json";
 import wideJpg from "./map/wide.jpg";
 import midJpg from "./map/mid.jpg";
 import nepalJpg from "./map/nepal.jpg";
 
 const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
-const ORIGIN = { x: 188672, y: 107264 };
-const WORLD = 1024 * 256;
 /** The pictures of the ground, from far to near. */
 const GROUND = [
   { src: wideJpg, x: 176128, y: 94208, w: 36864, h: 36864 },
   { src: midJpg, x: 186368, y: 102400, w: 11264, h: 14336 },
   { src: nepalJpg, x: 188672, y: 107264, w: 7168, h: 4352 },
 ];
-
-export function mapPoint(lat: number, lon: number) {
-  const r = (lat * Math.PI) / 180;
-  return { x: ((lon + 180) / 360) * WORLD - ORIGIN.x, y: ((1 - Math.asinh(Math.tan(r)) / Math.PI) / 2) * WORLD - ORIGIN.y };
-}
 
 const CENTER = mapPoint(28.35, 84.13);
 /** How much of the map is as wide as the screen: South Asia, Nepal, the place. */
@@ -103,9 +97,10 @@ export function MapZoom({ place, language, frames }: { place: MapPlace; language
             <path d={`M-20000 -20000H40000V40000H-20000Z${nepal.border}`} fillRule="evenodd" fill="#071324" opacity={outside} />
             <path d={nepal.provinces} fill="none" stroke="#fff" strokeWidth={lineWidth(2)} opacity={0.4 * border} />
             {[
-              { w: 26, o: 0.22, c: CINEMA.yellow },
-              { w: 13, o: 0.4, c: CINEMA.yellow },
-              { w: 6, o: 1, c: "#fff3b8" },
+              // Red is the owner's choice (2026-12-25). The thin dark edge keeps it clear on green and white ground.
+              { w: 26, o: 0.25, c: CINEMA.red },
+              { w: 15, o: 0.55, c: "#2a0508" },
+              { w: 9, o: 1, c: CINEMA.red },
             ].map((l) => (
               <path key={l.w} d={nepal.border} pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - border} fill="none" stroke={l.c} strokeWidth={lineWidth(l.w)} strokeLinejoin="round" opacity={border > 0 ? l.o * (1 - 0.35 * second) : 0} />
             ))}
@@ -140,7 +135,7 @@ const words = (size: number, language: "ne" | "en"): React.CSSProperties => ({
 function Pin({ show, lift, height, place, language }: { show: number; lift: number; height: number; place: MapPlace; language: "ne" | "en" }) {
   const size = place.name.length > 14 ? 96 : 124;
   return (
-    <div style={{ position: "absolute", left: 40, right: 40, bottom: height * 0.44 - 0, display: "flex", flexDirection: "column", alignItems: "center", opacity: Math.min(1, show * 1.5) }}>
+    <div style={{ position: "absolute", left: 40, right: 40, bottom: height * 0.44, display: "flex", flexDirection: "column", alignItems: "center", opacity: Math.min(1, show * 1.5) }}>
       <div style={{ ...words(size, language), textAlign: "center", textTransform: language === "en" ? "uppercase" : undefined, transform: `translateY(${(1 - show) * 40}px)` }}>{place.name}</div>
       <div style={{ fontFamily: CINEMA_FONT.label[language], fontWeight: language === "en" ? 400 : 800, fontSize: 50, lineHeight: 1.25, color: "#10203c", background: CINEMA.yellow, padding: "4px 26px 0", borderRadius: 8, marginBottom: 22, letterSpacing: language === "en" ? 2 : 0 }}>{place.area}</div>
       <svg width={120} height={160} viewBox="0 0 120 160" style={{ transform: `translateY(${-(1 - show) * 420 + lift}px)`, filter: "drop-shadow(0 16px 12px rgba(0,0,0,0.55))" }}>

@@ -96,6 +96,12 @@ export function cameraTransform(move: CameraMove, t: number, photo: boolean): st
   }
 }
 
+/** A closer view of the same picture. `scale` is its own CSS property, so the camera move (`transform`) still runs. */
+function closer(crop: number, media?: Media | null) {
+  const y = { top: 30, middle: 50, bottom: 70 }[media?.subjectZone ?? "middle"];
+  return { scale: String(crop), transformOrigin: `50% ${y}%` };
+}
+
 /** Colour pairs for scenes without a picture. */
 const GRADIENTS: [string, string][] = [
   ["#1d2b64", "#f8cdda"],
@@ -116,6 +122,7 @@ export function Background({
   frames,
   move,
   focusPull,
+  crop = 1,
 }: {
   media?: Media | null;
   index: number;
@@ -124,6 +131,8 @@ export function Background({
   move?: CameraMove;
   /** CINEMATIC: start a little out of focus and pull into focus (macro / close-up shots). */
   focusPull?: boolean;
+  /** Show the picture this much closer, around its subject (1 = as it is). */
+  crop?: number;
 }) {
   const frame = useCurrentFrame();
   // Slow, smooth camera move ("Ken Burns" effect) on photos AND clips, so nothing feels frozen.
@@ -143,6 +152,7 @@ export function Background({
     height: "100%",
     objectFit: "cover" as const,
     transform: move ? cameraTransform(move, t, photo) : `scale(${zoom}) translate(${drift}%, ${lift}%) rotate(${turn}deg)`,
+    ...(crop > 1 ? closer(crop, media) : {}),
     ...(focus > 0.05 ? { filter: `blur(${focus}px)` } : {}),
   };
 
@@ -160,7 +170,7 @@ export function Background({
       <AbsoluteFill>
         <Img src={media.src} style={{ ...fill, transform: "scale(1.15)", filter: "blur(28px) brightness(0.55)" }} />
         <AbsoluteFill style={{ padding: "4%" }}>
-          <Img src={media.src} style={{ ...fill, objectFit: "contain", transform: `scale(${zoomIn ? 1 + 0.08 * t : 1.08 - 0.08 * t})` }} />
+          <Img src={media.src} style={{ ...fill, objectFit: "contain", transform: `scale(${zoomIn ? 1 + 0.08 * t : 1.08 - 0.08 * t})`, ...(crop > 1 ? closer(crop, media) : {}) }} />
         </AbsoluteFill>
         {media.credit ? <Credit text={media.credit} /> : null}
       </AbsoluteFill>

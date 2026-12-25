@@ -11,27 +11,10 @@
  */
 import { useId } from "react";
 import { Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { landsAt, rollAt } from "./count-roll";
 import { digitsLike, toAscii } from "./VideoV2";
 
 const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
-/** Frames until the first digit stands still; each next digit lands STEP frames later. */
-const LAND = 20;
-const STEP = 2;
-
-/** When the whole number stands still (frames). Lines and labels wait for this. */
-export function landsAt(big: string): number {
-  const digits = (toAscii(big).match(/[0-9]/g) ?? []).length;
-  return digits ? LAND + (digits - 1) * STEP : 6;
-}
-
-/** Where the strip of digits stands: fast at first, a long soft stop, and a tiny bounce. */
-export function rollAt(frame: number, order: number, digit: number): number {
-  const end = LAND + order * STEP;
-  const p = interpolate(frame, [0, end], [0, 1], { ...clamp, easing: Easing.bezier(0.16, 0.72, 0.24, 1) });
-  const bounce = frame > end ? 0.09 * Math.exp(-(frame - end) / 2.6) * Math.sin((frame - end) / 1.7) : 0;
-  return p * (digit + 10 * order) + bounce;
-}
-
 export function CountNumber({ big, size, digit, unitScale = 0.62, unitStyle }: { big: string; size: number; /** Colour, outline and shadow of a character. */ digit: React.CSSProperties; unitScale?: number; unitStyle?: React.CSSProperties }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();

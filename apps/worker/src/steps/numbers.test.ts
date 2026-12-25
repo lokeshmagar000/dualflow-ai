@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Research } from "@dualflow/ai";
-import { agreeNumbers, applyNumberFixes, checkShortFacts, fixScriptNumbers, linesWithWrongNumbers, trueCards } from "./numbers";
+import { agreeNumbers, applyNumberFixes, checkShortFacts, fixScriptNumbers, linesWithWrongNumbers, trueCards, trueOnScreen } from "./numbers";
 
 const facts = ["In May 2026 Kami Rita Sherpa reached the summit of Everest for the 32nd time.", "Everest is 8,849 metres high."];
 const scenes = [
@@ -153,4 +153,13 @@ test("title and thumbnail say a number the voice says", () => {
   agreeNumbers(c, "en");
   assert.equal(c.title, "227 elephants in Nepal");
   assert.equal(c.thumbnailHeadline, "227 ELEPHANTS");
+});
+
+test("a value on a graphic must be one both languages may say, small ones too", () => {
+  assert.equal(trueOnScreen("8,849 m", facts), true);
+  assert.equal(trueOnScreen("८,८४९ मिटर", facts), true);
+  assert.equal(trueOnScreen("8,611 m", facts), false);
+  assert.equal(trueOnScreen("5", facts), false);
+  assert.equal(trueOnScreen("5", ["Only 5 are left."]), true);
+  assert.equal(trueOnScreen("1994", ["8849"]), false);
 });

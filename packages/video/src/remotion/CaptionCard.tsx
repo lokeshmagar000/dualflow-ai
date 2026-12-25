@@ -16,7 +16,8 @@ import { Easing, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig 
 import type { V2Card } from "../v2types";
 import { LOGO } from "./Logo";
 import { WORD_POP_FONT } from "./WordPop";
-import { CountNumber, landsAt } from "./CountNumber";
+import { CountNumber } from "./CountNumber";
+import { landsAt } from "./count-roll";
 import { CalendarFlip, ClockFace, digitsLike, parseDate, parseTime, toAscii, useLayout } from "./VideoV2";
 
 const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;

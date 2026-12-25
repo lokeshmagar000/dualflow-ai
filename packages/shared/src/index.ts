@@ -96,3 +96,5 @@ export * from "./full-video-v2";
 export * from "./on-subject";
 export * from "./title-rules";
 export * from "./story-mood";
+export * from "./short-upgrades";
+export * from "./map-places";
