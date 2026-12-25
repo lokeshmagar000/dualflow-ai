@@ -5,7 +5,7 @@ import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { geminiVoice, pickVoice, splitAtPauses, fitWords, speakingWeight, trimSilence, VoiceQuotaError } from "./gemini";
 import { makeVoiceover } from "./voiceover";
-import { pcmDurationMs, SAMPLE_RATE, silence } from "./wav";
+import { pcmDurationMs, pcmToWav, SAMPLE_RATE, silence } from "./wav";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -116,4 +116,56 @@ test("'#N' takes the voices in turn, so every video changes voice", () => {
   assert.equal(pickVoice("Aoede,Charon", "#0"), "Aoede");
   assert.equal(pickVoice("Aoede,Charon", "#1"), "Charon");
   assert.equal(pickVoice("Aoede,Charon", "#2"), "Aoede");
+});
+
+/** STORY MOOD: a fake for both ways to ask. `answers` = what each model gives back. */
+function fakeMoodVoices(answers: Record<string, Buffer | number>) {
+  const calls: { model: string; url: string; body: any }[] = [];
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body));
+    const model = body.model ?? decodeURIComponent(url).match(/models\/([^:]+)/)![1]!;
+    calls.push({ model, url, body });
+    const answer = answers[model] ?? 429;
+    if (typeof answer === "number") return new Response("{}", { status: answer });
+    const data = answer.toString("base64");
+    return Response.json(body.model ? { steps: [{ content: [{ type: "audio", mime_type: "audio/wav", data }] }] } : { candidates: [{ content: { parts: [{ inlineData: { data } }] } }] });
+  }) as typeof fetch;
+  return calls;
+}
+const LITE = "gemini-3.8-flash-lite-tts";
+const LINE = "नेपालको यो हिमालको चुचुरोमा आजसम्म कसैले पाइला टेकेको छैन।";
+
+test("a story mood uses the 3.8 voice, and its instructions are never in the spoken text", async () => {
+  process.env.GEMINI_API_KEY = "test-key";
+  const pcm = tone(speakingWeight(LINE, "ne"));
+  const calls = fakeMoodVoices({ [LITE]: pcmToWav(pcm) });
+  const out = await geminiVoice(undefined, "mystery").speak(LINE, "ne");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]!.body.input[0].text, LINE);
+  assert.match(calls[0]!.body.input[0].annotations[0].style, /mystery/);
+  assert.ok(out.pcm.equals(pcm), "the WAV header must be taken off, or it clicks");
+});
+
+test("a 3.8 voice that is far too long (it read its instructions too) is not used", async () => {
+  const good = tone(speakingWeight(LINE, "ne"));
+  const calls = fakeMoodVoices({ [LITE]: pcmToWav(tone(speakingWeight(LINE, "ne") * 2.3)), "gemini-3.8-flash-tts": pcmToWav(good) });
+  assert.ok((await geminiVoice(undefined, "pride").speak(LINE, "ne")).pcm.equals(good));
+  assert.deepEqual(calls.map((c) => c.model), [LITE, "gemini-3.8-flash-tts"]);
+});
+
+test("3.8 voices used up or changed: the voice from before speaks, in its old way", async () => {
+  const pcm = tone(2000);
+  const calls = fakeMoodVoices({ [LITE]: 400, "gemini-3.8-flash-tts": 429, "gemini-3.1-flash-tts-preview": pcm });
+  assert.ok((await geminiVoice(undefined, "sad").speak(LINE, "ne")).pcm.equals(pcm));
+  assert.match(calls[2]!.body.contents[0].parts[0].text, /^Read this aloud/);
+  fakeMoodVoices({});
+  await assert.rejects(geminiVoice(undefined, "sad").speak(LINE, "ne"), VoiceQuotaError);
+});
+
+test("no mood (STORY_MOOD=off) and news never ask a 3.8 voice", async () => {
+  for (const mood of ["default", "news"] as const) {
+    const calls = fakeMoodVoices({ "gemini-3.1-flash-tts-preview": tone(1000) });
+    await geminiVoice(undefined, mood).speak(LINE, "ne");
+    assert.deepEqual(calls.map((c) => c.model), ["gemini-3.1-flash-tts-preview"]);
+  }
 });

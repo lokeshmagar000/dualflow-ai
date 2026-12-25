@@ -10,8 +10,11 @@
  * It works the same for Nepali and English, needs no AI request and no download, and costs $0.
  * If something looks wrong, the caller keeps the old, estimated times: a subtitle is never lost.
  */
-import type { WordTiming } from "./types";
-import { BYTES_PER_SAMPLE, SAMPLE_RATE } from "./wav";
+import type { Language } from "@dualflow/shared";
+import { buildCues, toSrt, toVtt } from "./subtitles";
+import type { VoiceProvider, WordTiming } from "./types";
+import type { Voiceover } from "./voiceover";
+import { BYTES_PER_SAMPLE, SAMPLE_RATE, wavToPcm } from "./wav";
 
 export const HOP_MS = 10;
 const HOP = (SAMPLE_RATE * HOP_MS) / 1000;
@@ -199,4 +202,89 @@ export function alignWords(ourText: string, ourPcm: Buffer, referencePcm: Buffer
     endMs: Math.round(move(w.endMs)),
   }));
   return { words, cost };
+}
+
+/** REAL_WORD_TIMES=off = the estimated word times, as before. */
+export function realWordTimesOn(env: Record<string, string | undefined> = process.env): boolean {
+  return (env.REAL_WORD_TIMES ?? "").trim().toLowerCase() !== "off";
+}
+
+/** Above this average distance the voices do not say the same words. Measured on 30 scenes: same text 3.0-3.9, other text mostly 4.0-4.3. */
+export const MAX_COST = 3.95;
+const MIN_WORD_MS = 60;
+
+const cut = (pcm: Buffer, fromMs: number, toMs: number) => {
+  const at = (ms: number) => Math.max(0, Math.min(pcm.length, Math.round((ms / 1000) * SAMPLE_RATE) * BYTES_PER_SAMPLE));
+  return pcm.subarray(at(fromMs), at(toMs));
+};
+
+/** Every word starts after the one before it, stays inside its scene and is on screen long enough to see. */
+export function tidyWords(words: WordTiming[], startMs: number, endMs: number): WordTiming[] {
+  const out: WordTiming[] = [];
+  for (const [i, w] of words.entries()) {
+    const latest = Math.max(startMs, endMs - (words.length - i) * MIN_WORD_MS); // leave room for the words after this one
+    const from = Math.min(latest, Math.max(w.startMs, i ? out[i - 1]!.startMs + MIN_WORD_MS : startMs));
+    out.push({ text: w.text, startMs: from, endMs: Math.max(from + MIN_WORD_MS, Math.min(endMs, w.endMs)) });
+  }
+  for (let i = 0; i + 1 < out.length; i++) out[i]!.endMs = Math.min(out[i]!.endMs, out[i + 1]!.startMs);
+  return out;
+}
+
+/**
+ * The voiceover with real word times. `reference` = a voice that gives word times (Edge). It is only listened to by
+ * this code, never heard in the video. Each scene is checked alone; a scene that does not fit keeps its old times.
+ */
+export async function useRealWordTimes(
+  vo: Voiceover,
+  language: Language,
+  scenes: { order: number; text: string }[],
+  reference: VoiceProvider,
+  waitMs = 90_000,
+): Promise<Voiceover> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const tooLate = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error("the reference voice took too long")), waitMs)));
+    const ref = await Promise.race([reference.speak(scenes.map((s) => s.text.trim()).join("\n"), language), tooLate]);
+    const pcm = wavToPcm(vo.wav);
+    const texts = scenes.map((s) => s.text.trim().split(/\s+/).filter(Boolean));
+    const refWords = wordsByLetters(texts.flat(), ref.words);
+    if (refWords.length !== vo.words.length) throw new Error(`${refWords.length} words instead of ${vo.words.length}`);
+
+    const words: WordTiming[] = [];
+    let first = 0;
+    let done = 0;
+    for (const [i, scene] of scenes.entries()) {
+      const count = texts[i]!.length;
+      const old = vo.words.slice(first, first + count);
+      const mine = refWords.slice(first, first + count);
+      first += count;
+      const timing = vo.scenes.find((s) => s.order === scene.order);
+      if (!timing || !count) {
+        words.push(...old);
+        continue;
+      }
+      const from = Math.max(0, mine[0]!.startMs - 100);
+      const { words: moved, cost } = alignWords(
+        texts[i]!.join(" "),
+        cut(pcm, timing.startMs, timing.endMs),
+        cut(ref.pcm, from, mine.at(-1)!.endMs + 100),
+        mine.map((w) => ({ ...w, startMs: w.startMs - from, endMs: w.endMs - from })),
+      );
+      if (cost > MAX_COST) {
+        console.log(`[words] scene ${scene.order}: the voices do not match (${cost.toFixed(1)}), estimated times kept`);
+        words.push(...old);
+        continue;
+      }
+      done++;
+      words.push(...tidyWords(moved.map((w) => ({ ...w, startMs: w.startMs + timing.startMs, endMs: w.endMs + timing.startMs })), timing.startMs, timing.endMs));
+    }
+    console.log(`[words] real word times in ${done} of ${scenes.length} scenes`);
+    const cues = buildCues(words);
+    return { ...vo, words, cues, srt: toSrt(cues), vtt: toVtt(cues) };
+  } catch (err) {
+    console.warn(`[words] estimated word times kept (${(err as Error).message.slice(0, 160)}).`);
+    return vo;
+  } finally {
+    clearTimeout(timer);
+  }
 }

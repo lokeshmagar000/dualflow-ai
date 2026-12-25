@@ -11,7 +11,7 @@
  */
 import { prisma, Prisma } from "@dualflow/db";
 import { findHashtags, findTopicPerson, notesWithPerson, packHeadlines, personFromNotes, researchTopic, writeScript, type Research, type TopicSource } from "@dualflow/ai";
-import { RETENTION_SECONDS, titleRulesOn, followLine, limitHashtags, postHashtags, socialTagsOn, retentionRulesOn, subjectCheckRule, subjectRulesOn, namedQueries, wantClipNext, clipShare, contentRules, hookIsStrong, namesSubject, subjectWords, GROWTH_CATEGORY, growthSeries, seriesFollowText, seriesLabel, seriesPlaylist, seriesTitle, previousEpisodeLine, postTextDigits, nepaliDigits } from "@dualflow/shared";
+import { RETENTION_SECONDS, titleRulesOn, followLine, limitHashtags, postHashtags, socialTagsOn, retentionRulesOn, subjectCheckRule, storyMoodFor, storyMoodOn, type StoryMood, subjectRulesOn, namedQueries, wantClipNext, clipShare, contentRules, hookIsStrong, namesSubject, subjectWords, GROWTH_CATEGORY, growthSeries, seriesFollowText, seriesLabel, seriesPlaylist, seriesTitle, previousEpisodeLine, postTextDigits, nepaliDigits } from "@dualflow/shared";
 import { BRAND_COLORS, brandFor, politicsSeries, POLITICS_CATEGORY, sourceLine, JOB_NAMES, videoStyle, type JobName, type Language, type PipelineJobData } from "@dualflow/shared";
 import { AIQuotaError, nextQuotaReset } from "@dualflow/ai";
 import {
@@ -22,6 +22,10 @@ import {
   type Voiceover,
   type WordTiming,
   fitPace,
+  clearVoice,
+  edgeVoice,
+  realWordTimesOn,
+  useRealWordTimes,
   voicePaceOn,
 } from "@dualflow/voice";
 import { readFile, saveFile } from "@dualflow/storage";
@@ -149,6 +153,8 @@ const research: Step = async ({ storyId, run = 1 }) => {
           people: research.people ?? "",
           // Cinematic look: the documentary colour grade of the whole video.
           grade: research.grade ?? "",
+          // STORY MOOD: the feeling of the voice and the music.
+          mood: research.mood ?? "",
           // Full video: its parts (each one can also become a short).
           chapters: research.chapters ?? [],
           // FULL VIDEO V2: the person the video is about, their photo check, and the moments that become shorts.
@@ -416,6 +422,13 @@ const script: Step = async (data) => {
   await then(data, JOB_NAMES.voice);
 };
 
+/** STORY MOOD: the feeling of this story, the same for both languages. Null = off, or a news story (it stays neutral). */
+function moodOf(story: { research: Prisma.JsonValue; topic: { title: string; category: string | null } }): StoryMood | null {
+  if (!storyMoodOn() || story.topic.category === POLITICS_CATEGORY) return null;
+  const saved = story.research as { mood?: string; focus?: string; subject?: string; summary?: string } | null;
+  return storyMoodFor(saved?.mood, [story.topic.title, saved?.focus, saved?.subject, saved?.summary].filter(Boolean).join(" "));
+}
+
 /**
  * Voice: read every scene aloud, glue the audio together, and make subtitles
  * from the exact time of every word.
@@ -437,7 +450,10 @@ const voice: Step = async (data) => {
   // the English video the other voice. Story 1: Nepali Aoede, English Charon; story 2: the opposite...
   const storiesBefore = await prisma.story.count({ where: { createdAt: { lt: story.createdAt } } });
   // Nepal News & Politics: a calm news-reader voice instead of the lively storyteller.
-  const mood = story.topic.category === POLITICS_CATEGORY ? "news" : "default";
+  // STORY MOOD: the feeling of this story (the same in both languages and in the music).
+  const feeling = moodOf(story);
+  const mood = story.topic.category === POLITICS_CATEGORY ? "news" : (feeling ?? "default");
+  if (feeling) console.log(`[mood] ${language}: ${feeling}`);
   let provider = getVoiceProvider(`#${storiesBefore + (language === "en" ? 1 : 0)}`, mood);
   if (provider.name !== "mock") await assertBudget(story.workspaceId); // kill switch + budget
   if (provider.name === "azure") await assertAzureFreeQuota(story.workspaceId, characters);
@@ -455,6 +471,12 @@ const voice: Step = async (data) => {
     console.log(`Gemini voice limit reached, using the backup voice (${fallback.name}) for this video.`);
     provider = fallback;
     vo = await makeVoiceover(provider, language, variant.scenes);
+  }
+
+  if (provider.name === "gemini") {
+    if (feeling) vo = await clearVoice(vo);
+    // Gemini gives no word times: the free Edge voice reads the same text and its times are moved to this voice.
+    if (realWordTimesOn()) vo = await useRealWordTimes(vo, language, variant.scenes, edgeVoice());
   }
 
   // VOICE PACE (2026-12-24): one voice is much slower than the other, so the real length is brought to 25-30 s here.
@@ -919,6 +941,10 @@ const render: Step = async (data) => {
         news: await prepareNews(story, language, variant.style as Partial<V2Text> | null, job.dir, job.url, long, !long && isPersonShort(story)),
         ...(long ? fullVideoExtras(story.research, variant.style as Partial<V2Text> | null, variant.scenes, language, durationMs) : {}),
         cinema: cine ? { grade: gradeFor((story.research as { grade?: string } | null)?.grade, `${baseFocus} ${story.topic.title}`) } : null,
+        mood: (() => {
+          const name = moodOf(story);
+          return name ? { name, seed: story.id } : null;
+        })(),
         // FIX LIST (2026-12-10): zoom + text pop at 4 s on V3 shorts (RETENTION_RULES=off = no beat).
         beat: v3Render && retentionRulesOn(),
       });

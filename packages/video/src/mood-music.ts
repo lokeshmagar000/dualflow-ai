@@ -6,8 +6,7 @@
  * videos with the same mood do not have the same tune. The same seed always gives the same track.
  * The track is stereo: the voice stays in the middle and the music opens to both sides.
  */
-export const MUSIC_MOODS = ["mystery", "pride", "wonder", "calm", "tension", "sad"] as const;
-export type MusicMood = (typeof MUSIC_MOODS)[number];
+import type { StoryMood } from "@dualflow/shared";
 
 export interface Stereo {
   left: Float32Array;
@@ -37,7 +36,7 @@ interface Recipe {
   pad: number;
 }
 
-const RECIPES: Record<MusicMood, Recipe> = {
+const RECIPES: Record<StoryMood, Recipe> = {
   mystery: {
     bpm: 72, lead: "bell", busy: 0.22, shaker: 0, pulse: 0.05, pad: 0.075,
     chords: [[50, 57, 65], [50, 58, 65], [48, 55, 64], [50, 57, 62]],
@@ -112,7 +111,7 @@ function addRoom(x: Float32Array, amount: number, offset: number): void {
 }
 
 /** The whole track. `seed` = the story (any text). */
-export function moodMusic(mood: MusicMood, seconds: number, seed = ""): Stereo {
+export function moodMusic(mood: StoryMood, seconds: number, seed = ""): Stereo {
   const r = RECIPES[mood];
   const n = Math.max(1, Math.round(RATE * seconds));
   const left = new Float32Array(n);

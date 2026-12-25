@@ -117,6 +117,12 @@ export const ResearchSchema = z.object({
     .describe(
       "The documentary colour look for the whole video, ONE of: wildlife (animals, forests), ocean (sea, underwater), mountain (Himalaya, snow), sky (space, night sky), history (old times, kings, wars), culture (festivals, temples, food), city (towns, economy, modern life), science (anything else)",
     ),
+  mood: z
+    .string()
+    .optional()
+    .describe(
+      "The ONE feeling of the whole story, for the voice and the music: mystery (a secret, something unknown or sacred), pride (a record, a hero, Nepal's achievement), wonder (a surprising, fun fact), calm (nature, beauty, quiet places), tension (danger, survival, a race against time), sad (a loss, something dying out)",
+    ),
   thumbnailQuery: z
     .string()
     .describe(

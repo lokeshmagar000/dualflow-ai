@@ -14,7 +14,8 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { ambienceFor, nepaliSpokenNumbers, numbersIn, spokenNumbers } from "./cinema";
-import { firstSecondsOn, nepaliDigits, subjectRulesOn } from "@dualflow/shared";
+import { firstSecondsOn, nepaliDigits, subjectRulesOn, type StoryMood } from "@dualflow/shared";
+import { moodMusic, toStereoWav } from "./mood-music";
 import { ambience, ding, heartbeat, hit, impact, musicBed, newsBed, newsSting, pop, riser, toWav, whoosh } from "./sfx";
 import type { Media, VideoWord } from "./types";
 import { BEAT_TEXT_MS, plain, type CameraMove, type Grade, type TransitionKind, type V2Beat, type V2Card, type V2CardKind, type V2NewsCard, type V2Props } from "./v2types";
@@ -151,6 +152,8 @@ export type V2Input = {
   maxCards?: number;
   /** Replaces the "Follow for Part 2" pill (null = no pill). */
   follow?: { atMs: number; text: string } | null;
+  /** STORY MOOD: the feeling of the music. `seed` = the story, so each story has its own tune. Left out = the old music. */
+  mood?: { name: StoryMood; seed: string } | null;
   /** CINEMATIC documentary look: the video's colour grade (null / left out = Style V2 look). */
   cinema?: { grade: Grade } | null;
   /** FIX LIST (2026-12-10): add the 4-second beat (zoom + text pop). Left out / false = no beat. */
@@ -238,7 +241,10 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
   for (const [name, s] of Object.entries(fx)) await writeFile(path.join(job.dir, `${name}.wav`), toWav(s));
   // A plain set of graphics (full facts / person video) is not a news video: normal music, no sting.
   const isNews = Boolean(input.news) && !input.news?.plain;
-  await writeFile(path.join(job.dir, "music.wav"), toWav((isNews ? newsBed : musicBed)(input.durationMs / 1000 + 1)));
+  // STORY MOOD: a stereo track that fits the feeling, with its own tune for each story. No mood = the old loop.
+  const musicSeconds = input.durationMs / 1000 + 1;
+  const mood = isNews ? null : input.mood;
+  await writeFile(path.join(job.dir, "music.wav"), mood ? toStereoWav(moodMusic(mood.name, musicSeconds, mood.seed)) : toWav((isNews ? newsBed : musicBed)(musicSeconds)));
   if (isNews) await writeFile(path.join(job.dir, "sting.wav"), toWav(newsSting()));
 
   // Key words: only the ones really spoken (the AI sometimes changes a word).
