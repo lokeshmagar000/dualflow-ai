@@ -221,6 +221,8 @@ jobs:
       # A full video renders one language at a time (two big renders at once ran out of memory).
       WORKER_CONCURRENCY: ${{ (inputs.full_video || github.event.schedule == '5 16 * * 4') && '1' || '2' }}
       WORKER_MAX_MINUTES: ${{ (inputs.full_video || github.event.schedule == '5 16 * * 4') && '270' || '80' }}
+      # A normal run leaves the steps of a full video for its own run ("Full video - resume", started by the backup timer).
+      FULL_VIDEO_STEPS: ${{ (inputs.full_video || inputs.remake_latest || inputs.redo_nepali || github.event.schedule == '5 16 * * 4') && 'on' || 'off' }}
       # A full video's render job runs long: never take it for a crashed job (see packages/queue).
       QUEUE_LOCK_MINUTES: ${{ (inputs.full_video || github.event.schedule == '5 16 * * 4') && '280' || '20' }}
       # Uploads to social channels (see docs/social-setup.md). Off until PUBLISH_ENABLED=true.
