@@ -16,6 +16,8 @@ import path from "node:path";
 import type { VideoFormat } from "./types";
 import { commonsSubjectPhotos, tagsNameSubject, FREE_PHOTO_HEADERS, freePhotoSources, fromAnotherPlace, isNepalTopic, nepalQuery, searchCommons, searchCommonsVideos, searchUnsplash, trackUnsplashUse, type FreeCandidate } from "./freephotos";
 import { onSubjectOn, subjectRulesOn } from "@dualflow/shared";
+import { clipLibraryOn, libraryClips } from "./clip-library";
+import { keywords } from "./stock-words";
 
 export type FoundMedia = {
   /** File name inside the job folder. */
@@ -200,17 +202,6 @@ export function pickFile<T extends { width: number; height: number }>(files: T[]
   return sharpEnough[0] ?? ok.sort((a, b) => sharpnessOf(b.width, b.height, tall) - sharpnessOf(a.width, a.height, tall))[0];
 }
 
-const STOP_WORDS = new Set(["a", "an", "the", "of", "in", "on", "at", "with", "and", "or", "to", "for", "from", "by"]);
-
-/** The meaningful words of a search phrase: "yaks on a snowy hill" -> ["yak", "snowy", "hill"]. */
-function keywords(text: string): string[] {
-  return text
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((w) => w.length > 1 && !STOP_WORDS.has(w))
-    .map((w) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w));
-}
-
 /** How much of the search phrase the clip's tags really mention (0 = nothing, 1 = every word). */
 export function tagMatch(query: string, tags: string): number {
   const want = keywords(query);
@@ -237,6 +228,48 @@ export function rankCandidates(query: string, candidates: Candidate[], minSecond
       return { ...c, score, match };
     })
     .sort((a, b) => b.score - a.score);
+}
+
+/** Pixabay's answer as candidates. */
+function pixabayClips(hits: PixabayVideo[] | undefined, tall: boolean): Candidate[] {
+  return (hits ?? []).flatMap((v) => {
+    // The smallest file that is still sharp at our size (a wide clip in a tall Short needs a bigger one).
+    const sizes = Object.values(v.videos ?? {}).filter((f) => f?.url && f.width > 0);
+    const best = pickFile(sizes, tall);
+    if (!best) return [];
+    return [
+      {
+        id: v.id,
+        kind: "video" as const,
+        tags: v.tags ?? "",
+        duration: v.duration,
+        rightShape: best.height > best.width === tall,
+        downloadUrl: best.url,
+        sourceUrl: v.pageURL,
+        preview: best.thumbnail ?? v.videos?.tiny?.thumbnail ?? v.videos?.small?.thumbnail,
+        sharpness: sharpnessOf(best.width, best.height, tall),
+      },
+    ];
+  });
+}
+
+/** CLIP LIBRARY: clips from our own checked list that fit the searches. A failed one is skipped. */
+async function libraryCandidates(queries: string[], topic: string, used: Set<number>, tall: boolean): Promise<Candidate[]> {
+  if (!clipLibraryOn() || !process.env.PIXABAY_API_KEY) return [];
+  const key = encodeURIComponent(process.env.PIXABAY_API_KEY);
+  const found = await Promise.all(
+    libraryClips(queries, topic, used).map(async (clip) => {
+      try {
+        const { hits } = await pixabay<{ hits: PixabayVideo[] }>(`https://pixabay.com/api/videos/?key=${key}&id=${clip.id}`);
+        // Our own words first: Pixabay's tags are often wrong or missing.
+        return pixabayClips(hits, tall).map((c) => ({ ...c, provider: "pixabay" as const, tags: `${clip.words}, ${c.tags}` }));
+      } catch (err) {
+        console.warn(`[clips] clip ${clip.id} of our list could not be read (${(err as Error).message}).`);
+        return [];
+      }
+    }),
+  );
+  return found.flat();
 }
 
 /** Search one site for clips (or photos, when `photos` is true). */
@@ -273,25 +306,7 @@ async function search(
     const { hits } = await pixabay<{ hits: PixabayVideo[] }>(
       `https://pixabay.com/api/videos/?key=${key}&q=${q}&safesearch=true&per_page=20`,
     );
-    return (hits ?? []).flatMap((v) => {
-      // The smallest file that is still sharp at our size (a wide clip in a tall Short needs a bigger one).
-      const sizes = Object.values(v.videos ?? {}).filter((f) => f?.url && f.width > 0);
-      const best = pickFile(sizes, tall);
-      if (!best) return [];
-      return [
-        {
-          id: v.id,
-          kind: "video" as const,
-          tags: v.tags ?? "",
-          duration: v.duration,
-          rightShape: best.height > best.width === tall,
-          downloadUrl: best.url,
-          sourceUrl: v.pageURL,
-          preview: best.thumbnail ?? v.videos?.tiny?.thumbnail ?? v.videos?.small?.thumbnail,
-          sharpness: sharpnessOf(best.width, best.height, tall),
-        },
-      ];
-    });
+    return pixabayClips(hits, tall);
   }
 
   const key = process.env.PEXELS_API_KEY!;
@@ -871,6 +886,14 @@ export async function findCheckedMedia(
   const freeOn = free.unsplash || free.commons;
   for (const { query, found } of await freePhotoSearches(queries, topic, format === "SHORT", subjectOn)) {
     for (const c of rankCandidates(query, found.filter((c) => !used.has(c.id)), minSeconds).slice(0, 6)) {
+      const prev = pool.get(c.id);
+      if (!prev || prev.score < c.score) pool.set(c.id, c);
+    }
+  }
+  // Our own list of real Nepal clips (CLIP_LIBRARY=off = search only).
+  const library = await libraryCandidates(queries, `${topic} ${mustShow}`, used, format === "SHORT");
+  for (const query of queries) {
+    for (const c of rankCandidates(query, library, minSeconds)) {
       const prev = pool.get(c.id);
       if (!prev || prev.score < c.score) pool.set(c.id, c);
     }

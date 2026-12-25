@@ -64,7 +64,11 @@ export function ThumbnailFull(props: ThumbnailProps & { media: Media }) {
   const x = aspect ? aimX(media.subjectX, aspect, width / height) : 50;
 
   // The number (if any) is the hero; the other words are one quiet line. No number: the last word is yellow.
-  const { number, words } = splitHeadline(props.headline, "number");
+  // PHOTO DEPTH: the number stands behind the subject, so only the other words stay at the bottom.
+  const behind = wide ? null : (props.behind ?? null);
+  const split = splitHeadline(props.headline, "number");
+  const number = behind ? null : split.number;
+  const words = behind ? props.headline.trim().split(/\s+/).filter((w) => w !== behind.number) : split.words;
   const font = ne ? CLEAN_NE.font : HEADLINE.en;
   const weight = ne ? CLEAN_NE.weight : 400;
   const lineHeight = ne ? 1.3 : 1.08;
@@ -81,6 +85,8 @@ export function ThumbnailFull(props: ThumbnailProps & { media: Media }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, number, width, height]);
 
+  const numberAt = useMemo(() => (behind ? measurer(font, weight, !ne)(behind.number) : 0), [ready, behind, font, weight, ne]);
+  const behindSize = behind && numberAt ? Math.min(behind.size, (900 / numberAt) * 100) : 0;
   const onTop = media.subjectZone === "bottom" && !wide;
   // Wide: words left, or right when the subject is on the left.
   const onRight = wide && (media.subjectX ?? 50) < 38;
@@ -104,7 +110,17 @@ export function ThumbnailFull(props: ThumbnailProps & { media: Media }) {
       ) : (
         <Img src={media.src} style={photo} />
       )}
-      <AbsoluteFill style={{ opacity: props.textBlur ? 0.55 : 1, background: `linear-gradient(${onTop ? "to bottom" : "to top"}, ${shade})` }} />
+      {behind ? null : <AbsoluteFill style={{ opacity: props.textBlur ? 0.55 : 1, background: `linear-gradient(${onTop ? "to bottom" : "to top"}, ${shade})` }} />}
+      {behind && behindSize ? (
+        <>
+          <div style={{ position: "absolute", left: 0, right: 0, top: (behind.top + behind.height / 2) * u, height: 0, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: font, fontWeight: weight, fontSize: behindSize * u, lineHeight: 1, whiteSpace: "nowrap", opacity: ready ? 1 : 0 }}>
+            <BigText text={behind.number} size={behindSize * u} color={THUMB.yellow} outline={0.03} />
+          </div>
+          <Img src={behind.src} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", filter: photo.filter }} />
+          {/* The same shade again, only on the subject's side: the cutout covers the first one. */}
+          <AbsoluteFill style={{ opacity: props.textBlur ? 0.55 : 1, background: `linear-gradient(to top, ${shade})` }} />
+        </>
+      ) : null}
       <Brand name={props.brand} tag={props.brandTag} scale={u * (wide ? 0.62 : 0.8)} opacity={0.95} top={wide ? undefined : 256 * u} />
       <div
         style={{

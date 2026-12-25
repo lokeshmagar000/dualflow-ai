@@ -33,6 +33,8 @@ import {
   findCheckedMedia,
   findPhoto,
   mainThumbnailSize,
+  addPhotoDepth,
+  addThumbnailDepth,
   makeJobFolder,
   normaliseLoudness,
   prepareIntro,
@@ -1017,7 +1019,8 @@ const render: Step = async (data) => {
         const early = <T extends { startMs: number }>(list: T[]) => list.filter((s) => s.startMs < FAST_UNTIL_MS).length;
         console.log(`[first 8 s] ${language}: ${early(shown.shots)} views from ${early(props.shots)} pictures`);
       }
-      await renderVideoV2(shown, raw);
+      // PHOTO DEPTH: the photos of a short move like a filmed scene (PHOTO_DEPTH=off = flat, as before).
+      await renderVideoV2(long ? shown : await addPhotoDepth(shown, job), raw);
       if (!(await normaliseLoudness(raw, videoFile))) await copyFile(raw, videoFile);
     } else {
       await renderVideo(
@@ -1107,7 +1110,8 @@ const render: Step = async (data) => {
     const thumbCompact = (process.env.THUMB_TEXT ?? "").trim().toLowerCase() !== "big";
     // FULL PHOTO (owner, 2026-12-22): one sharp photo edge to edge, no blur bands. THUMB_LOOK=old = the look before.
     const thumbFull = (process.env.THUMB_LOOK ?? "").trim().toLowerCase() !== "old";
-    await renderThumbnail(
+    // THUMB DEPTH: a number in the headline may stand behind the subject (THUMB_DEPTH=off = as before).
+    const thumbProps = await addThumbnailDepth(
       {
         format,
         size: mainSize,
@@ -1125,8 +1129,9 @@ const render: Step = async (data) => {
         ...(thumbCompact ? { compact: true } : {}),
         ...(thumbFull ? { fullPhoto: true, textBlur: true } : {}),
       },
-      thumbFile,
+      job,
     );
+    await renderThumbnail(thumbProps, thumbFile);
 
     // Upload. The run number in the folder keeps a retry from overwriting older files.
     const folder = `stories/${story.id}/${language}/run-${data.run ?? 1}`;

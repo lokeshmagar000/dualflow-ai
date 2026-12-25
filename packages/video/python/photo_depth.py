@@ -90,8 +90,7 @@ def make_clip(model, job):
     encoder = subprocess.Popen(command, stdin=subprocess.PIPE)
     try:
         for i in range(frames):
-            p = i / (frames - 1)
-            p = (1 - np.cos(np.pi * p)) / 2  # starts and stops softly
+            p = i / (frames - 1)  # an even speed: the shot ends before the clip does
             zoom, shift = z0 + (z1 - z0) * p, (t0 + (t1 - t0) * p) * w
             # Which point of the photo comes to this place on screen? It depends on its own depth, so look a few times.
             qx, qy = px, py

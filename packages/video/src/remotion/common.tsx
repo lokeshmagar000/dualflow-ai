@@ -179,7 +179,12 @@ export function Background({
   if (media?.kind === "image") {
     return (
       <AbsoluteFill>
-        <Img src={media.src} style={fill} />
+        {media.depthSrc ? (
+          // The clip adds the depth (near things move more); the usual camera move stays on top of it.
+          <OffthreadVideo src={media.depthSrc} muted style={fill} />
+        ) : (
+          <Img src={media.src} style={fill} />
+        )}
         {media.credit ? <Credit text={media.credit} /> : null}
       </AbsoluteFill>
     );
