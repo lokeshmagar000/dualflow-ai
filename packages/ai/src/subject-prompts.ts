@@ -6,7 +6,7 @@
  * the gorge) stood in the topic, research and script prompts, so the AI made those topics again.
  * Here: one picture rule, patterns in [brackets] instead of example facts, and the video's own story shape.
  */
-import { pickScriptShape } from "@dualflow/shared";
+import { endingRule, pickScriptShape, shortUpgradesOn } from "@dualflow/shared";
 
 const HOOK_PATTERNS = `"[number] [things] in one [place]." / "[number] times [bigger/deeper/older] than [something famous]." / "[old number] left. Now [new number]."`;
 
@@ -15,6 +15,16 @@ const PICTURE_CORE = (subject: string) => `- ${subject} is on screen in EVERY sc
 - A side word never gets its own picture: "as heavy as a car" still shows ${subject}. Only when the video compares two
   things are both of them the subject.
 - A reason or a number is shown ON the subject too (few left = one alone; many = a big group).`;
+
+/** A prompt line that may be switched off. */
+const withLine = (line: string) => (line ? `${line}\n` : "");
+
+/** A graphic can only compare numbers that stand in one checked fact, so the research has to keep them together. */
+const COMPARE_FACT_RULE = () =>
+  shortUpgradesOn()
+    ? `- When a page compares the subject with something else in the same unit, or gives an old and a new count with their years, keep both
+  numbers in ONE fact. Never look for a comparison the pages do not have.`
+    : "";
 
 /** Research: the visual plan of a normal short. */
 export function subjectPlanRules(title: string): string {
@@ -30,7 +40,7 @@ STORY SHAPE of this video: ${shape.flow}. (If the facts cannot fill this shape t
 - The second-to-last scene (purpose "payoff"): ${shape.payoff}.
 - The last scene (purpose "loop_back"): ONE short question for the comments that people can answer in about 3 words.
   No "comment below", no "like and follow", no goodbye.
-- No "open_loop" scene. At most 3 numbers in the whole short. Plain words a 12-year-old knows.
+${withLine(endingRule(title))}${withLine(COMPARE_FACT_RULE())}- No "open_loop" scene. At most 3 numbers in the whole short. Plain words a 12-year-old knows.
 - A story about ONE real person: Who > What makes them a legend > Payoff. Every claim about them needs a source; never round up
   or invent counts. The "who" scene sets "newsPhoto" to their full name + what they are, so a REAL photo is found.
 
@@ -63,7 +73,7 @@ export function subjectScriptRules(title: string): string {
 - The LAST scene is ONE short question for the comments that people can answer in about 3 words, ending with "?".
   Ask about THIS subject. No "comment below", no "like and follow", no goodbye, never a summary of the title.
   commentQuestion = this same question.
-- A story about ONE real person: who they are, what makes them a legend ONLY as the facts state it, one strong payoff line, the question.
+${withLine(endingRule(title))}- A story about ONE real person: who they are, what makes them a legend ONLY as the facts state it, one strong payoff line, the question.
 - NEVER write "But that's not even the strangest part", "but that's not all" or "but wait".
 - At most 3 numbers in the WHOLE short. Plain words a 12-year-old knows (explain science with an everyday picture, not a term).
 - No filler ("interestingly", "let's find out"). Each fact only once. Energetic, curious, spoken style.`;

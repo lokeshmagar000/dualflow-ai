@@ -40,6 +40,8 @@ export type V2Shot = {
   move?: CameraMove;
   transition?: TransitionKind;
   focusPull?: boolean;
+  /** SHORT UPGRADES: how much closer this photo is shown (1.35 = 35%), so a photo that stays changes its view. */
+  crop?: number;
 };
 
 /**
@@ -79,6 +81,8 @@ export type V2NewsCard = {
   flags: string[];
   points: { when: string; label: string }[];
   photo?: { src: string; credit: string } | null;
+  /** compare only: show the unit after the number ("m", "मिटर"). Left out = no unit, as in full videos. */
+  unit?: string;
 };
 
 /** News look: the red bar at the top ("NEWS EXPLAINED · 23 Nov 2026") and the graphics. */
@@ -110,6 +114,8 @@ export type V2Props = {
   emphasis: string[];
   /** The hook text on the very first frame: 1-2 short lines. `highlight` = which line is marigold. */
   hook: { lines: string[]; highlight: number };
+  /** SHORT UPGRADES: the whole hook can be read on frame 1, on a soft shade. Always send it (see beat). */
+  hookFirstFrame?: boolean;
   /** Short topic chip at the top after the hook (so late viewers know what this is about). */
   topic: string;
   cards: V2Card[];
@@ -160,8 +166,10 @@ export const BEAT_TEXT_MS = 1700;
 export const PAYOFF_POP_MS = 2000;
 
 /** When a big text (number card, 4-second pop, payoff pop) is on the upper part of the screen. */
-export function bigTextTimes(p: Pick<V2Props, "cards" | "beat" | "payoffPop">): { startMs: number; endMs: number }[] {
+export function bigTextTimes(p: Pick<V2Props, "cards" | "beat" | "payoffPop" | "news">): { startMs: number; endMs: number }[] {
   const out = p.cards.map((c) => ({ startMs: c.startMs, endMs: c.endMs }));
+  // A documentary graphic sits there too: captions placed high (subject at the bottom) were drawn over it.
+  if (p.news?.plain) out.push(...p.news.cards.map((c) => ({ startMs: c.startMs, endMs: c.endMs })));
   if (p.beat?.text) {
     const at = p.beat.textAtMs ?? p.beat.atMs;
     out.push({ startMs: at, endMs: at + BEAT_TEXT_MS });

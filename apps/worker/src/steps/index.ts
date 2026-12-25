@@ -10,8 +10,8 @@
  * Phase 1C: render makes the real .mp4 and thumbnail (Remotion + free Pexels clips).
  */
 import { prisma, Prisma } from "@dualflow/db";
-import { findHashtags, findTopicPerson, notesWithPerson, packHeadlines, personFromNotes, researchTopic, writeScript, type Research, type TopicSource } from "@dualflow/ai";
-import { RETENTION_SECONDS, titleRulesOn, followLine, limitHashtags, postHashtags, socialTagsOn, retentionRulesOn, subjectCheckRule, subjectRulesOn, namedQueries, wantClipNext, clipShare, contentRules, hookIsStrong, namesSubject, subjectWords, GROWTH_CATEGORY, growthSeries, seriesFollowText, seriesLabel, seriesPlaylist, seriesTitle, previousEpisodeLine, postTextDigits, nepaliDigits } from "@dualflow/shared";
+import { shortGraphicsFor, findHashtags, findTopicPerson, notesWithPerson, packHeadlines, personFromNotes, researchTopic, writeScript, type Research, type TopicSource } from "@dualflow/ai";
+import { asShortGraphic, shortGraphics, shortUpgradesOn, RETENTION_SECONDS, titleRulesOn, followLine, limitHashtags, postHashtags, socialTagsOn, retentionRulesOn, subjectCheckRule, subjectRulesOn, namedQueries, wantClipNext, clipShare, contentRules, hookIsStrong, namesSubject, subjectWords, GROWTH_CATEGORY, growthSeries, seriesFollowText, seriesLabel, seriesPlaylist, seriesTitle, previousEpisodeLine, postTextDigits, nepaliDigits } from "@dualflow/shared";
 import { BRAND_COLORS, brandFor, politicsSeries, POLITICS_CATEGORY, sourceLine, JOB_NAMES, videoStyle, type JobName, type Language, type PipelineJobData } from "@dualflow/shared";
 import { AIQuotaError, nextQuotaReset } from "@dualflow/ai";
 import {
@@ -35,6 +35,9 @@ import {
   prepareV2,
   splitLongShots,
   cutAtBeat,
+  fastStart,
+  reframeHeld,
+  FAST_UNTIL_MS,
   renderThumbnail,
   pickThumbnailStyle,
   renderVideo,
@@ -60,7 +63,7 @@ import { planStory } from "../publishing";
 import { planShots, type ScenePart } from "./shots";
 import { cinemaOn, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, planCamera, qcSummary, qualityCheck, shotTypeOf } from "@dualflow/video";
 import { devanagariShare } from "@dualflow/ai";
-import { agreeNumbers, checkShortFacts, fixScriptNumbers, trueCards } from "./numbers";
+import { agreeNumbers, checkShortFacts, fixScriptNumbers, trueCards, trueOnScreen } from "./numbers";
 import { factsOnly, keepStoryNumber, saysStoryNumber, storyNumberFor, storyNumberRule, type StoryNumber } from "./story-number";
 import { fetchFlag, findCommonsPhoto, type CommonsPhoto, type NewsCardInput, type V2NewsCard, type V2Props } from "@dualflow/video";
 import { fullVideoExtras, makeShorts, personPhotosFor, sharedPictures, type SavedClip } from "./full";
@@ -323,6 +326,12 @@ const script: Step = async (data) => {
     if (wrong.length) throw new Error(`The ${variant.language} script says a number the facts do not have (scene ${wrong.join(", ")}). Writing it again.`);
   }
 
+  // SHORT UPGRADES: a graphic needs checked facts, and only the numbers both languages may say.
+  if (shortGraphicsFor({ format: story.format, politics: story.topic.category === POLITICS_CATEGORY, personShort })) {
+    const claims = (saved as { factsChecked?: boolean }).factsChecked ? saved.facts.map((f) => f.claim) : [];
+    script.newsCards = claims.length ? shortGraphics(script.newsCards, script.scenes.map((s) => s.order), (value) => trueOnScreen(value, storyNumber?.allowed ?? claims)) : [];
+  }
+
   // The title, the thumbnail and the voice must say the same number (free, after the number fix).
   if (story.format === "SHORT" && story.topic.category !== POLITICS_CATEGORY && titleRulesOn()) agreeNumbers(script, variant.language as Language, storyNumber);
 
@@ -583,7 +592,9 @@ const render: Step = async (data) => {
     const split = long ? splitLongShots(lineShots, 6500, 3500) : v2 ? splitLongShots(lineShots) : lineShots.map((s) => ({ ...s, extra: false }));
     // FIX LIST (2026-12-10): on V3 shorts the picture changes exactly at 4 s (with the zoom + text pop).
     const beatCut = v2 && !long && contentRules() === "v3" && retentionRulesOn() && story.topic.category !== POLITICS_CATEGORY;
-    const shots = beatCut ? cutAtBeat(split) : split;
+    // SHORT UPGRADES (2026-12-25): a new view about every 2 seconds until 8 s, where most viewers leave.
+    const upgraded = beatCut && shortUpgradesOn();
+    const shots = upgraded ? fastStart(cutAtBeat(split)) : beatCut ? cutAtBeat(split) : split;
     const broll = ((story.research as { broll?: { query: string; mustShow?: string }[] } | null)?.broll ?? []).filter((b) => b?.query);
     let nextBroll = 0;
     // No repeats: pictures used by other videos in the last 30 days are skipped (NO_REPEAT_DAYS).
@@ -921,6 +932,7 @@ const render: Step = async (data) => {
         cinema: cine ? { grade: gradeFor((story.research as { grade?: string } | null)?.grade, `${baseFocus} ${story.topic.title}`) } : null,
         // FIX LIST (2026-12-10): zoom + text pop at 4 s on V3 shorts (RETENTION_RULES=off = no beat).
         beat: v3Render && retentionRulesOn(),
+        hookFirstFrame: upgraded,
       });
       fullProps = props;
       if (cine) {
@@ -968,7 +980,12 @@ const render: Step = async (data) => {
         });
       }
       const raw = path.join(job.dir, "video-raw.mp4");
-      await renderVideoV2(props, raw);
+      const shown = upgraded ? { ...props, shots: reframeHeld(props.shots) } : props;
+      if (upgraded) {
+        const early = <T extends { startMs: number }>(list: T[]) => list.filter((s) => s.startMs < FAST_UNTIL_MS).length;
+        console.log(`[first 8 s] ${language}: ${early(shown.shots)} views from ${early(props.shots)} pictures`);
+      }
+      await renderVideoV2(shown, raw);
       if (!(await normaliseLoudness(raw, videoFile))) await copyFile(raw, videoFile);
     } else {
       await renderVideo(
@@ -1288,13 +1305,16 @@ async function prepareNews(
 ) {
   if (story.topic.category !== POLITICS_CATEGORY) {
     // Full videos (FULL_CARDS) and person shorts (PERSON_SHORTS) get the plain documentary cards.
-    if (!(long && fullCardsOn()) && !personShort) return null;
+    const graphics = !long && !personShort; // SHORT UPGRADES: the script step only keeps them for a normal short
+    if (long && !fullCardsOn()) return null;
+    if (graphics && !shortUpgradesOn()) return null;
     const cards: NewsCardInput[] = (text?.newsCards ?? [])
       // Flags and people photos are politics graphics (the person's photos come from the person pack).
       .filter((c) => c.kind !== "photo" && c.kind !== "flags")
-      .map((c) => ({ order: c.order, kind: c.kind, title: c.title, by: c.by, date: c.date, from: c.from, to: c.to, flags: [], points: c.points, photo: null }));
+      .map((c) => ({ order: c.order, kind: c.kind, title: c.title, by: c.by, date: c.date, from: c.from, to: c.to, flags: [], points: c.points, photo: null }))
+      .map((c) => (graphics ? asShortGraphic(c, language) : c));
     if (cards.length) console.log(`[cards] ${language}: ${cards.map((c) => c.kind).join(", ")}`);
-    return cards.length ? { label: "", date: "", cards, plain: true } : null;
+    return cards.length ? { label: "", date: "", cards, plain: true, overNumbers: graphics } : null;
   }
   const series = politicsSeries(story.topic.series);
   const news = (story.topic.sources as TopicSource[] | null) ?? [];

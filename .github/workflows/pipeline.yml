@@ -161,6 +161,8 @@ jobs:
       # ON_SUBJECT=off = pictures and prompts as before; SCRIPT_SHAPES=off = always the same script shape (docs/on-subject.md).
       ON_SUBJECT: ${{ vars.ON_SUBJECT }}
       SCRIPT_SHAPES: ${{ vars.SCRIPT_SHAPES }}
+      # SHORT_UPGRADES=off = first 8 seconds, hook text, graphics and last question as before 2026-12-26 (docs/short-upgrades.md).
+      SHORT_UPGRADES: ${{ vars.SHORT_UPGRADES }}
       # SHORT_FACTS=off = normal shorts are researched as before 2026-12-22 (docs/short-facts.md).
       SHORT_FACTS: ${{ vars.SHORT_FACTS }}
       # VOICE_PACE=off = the voice keeps its own speed (docs/night-fixes-2026-12-24.md).

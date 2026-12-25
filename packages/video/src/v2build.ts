@@ -17,7 +17,7 @@ import { ambienceFor, nepaliSpokenNumbers, numbersIn, spokenNumbers } from "./ci
 import { firstSecondsOn, nepaliDigits, subjectRulesOn } from "@dualflow/shared";
 import { ambience, ding, heartbeat, hit, impact, musicBed, newsBed, newsSting, pop, riser, toWav, whoosh } from "./sfx";
 import type { Media, VideoWord } from "./types";
-import { BEAT_TEXT_MS, plain, type CameraMove, type Grade, type TransitionKind, type V2Beat, type V2Card, type V2CardKind, type V2NewsCard, type V2Props } from "./v2types";
+import { BEAT_TEXT_MS, plain, type CameraMove, type Grade, type TransitionKind, type V2Beat, type V2Card, type V2CardKind, type V2NewsCard, type V2Props, type V2Shot } from "./v2types";
 
 /** The on-screen text the script step saves for each video (Variant.style). */
 export type V2Text = {
@@ -140,7 +140,7 @@ export type V2Input = {
   /** Politics videos: small "Source: ..." line shown under the topic chip. */
   source?: string;
   /** News / politics videos: the bar label, the date and the graphics (media already downloaded). */
-  news?: { label: string; date: string; cards: NewsCardInput[]; plain?: boolean } | null;
+  news?: { label: string; date: string; cards: NewsCardInput[]; plain?: boolean; overNumbers?: boolean } | null;
   /** Politics videos: the series name shown as a small label above the topic chip, e.g. "PM Files". */
   seriesChip?: string;
   /** FULL VIDEO: wide 16:9 (1920x1080) instead of a tall short. */
@@ -155,6 +155,8 @@ export type V2Input = {
   cinema?: { grade: Grade } | null;
   /** FIX LIST (2026-12-10): add the 4-second beat (zoom + text pop). Left out / false = no beat. */
   beat?: boolean;
+  /** SHORT UPGRADES: the whole hook text on frame 1. Left out / false = it rises in as before. */
+  hookFirstFrame?: boolean;
 };
 
 /** How long the follow pill stays on screen (VideoV2.tsx FollowPill). */
@@ -252,7 +254,9 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
 
   const payoff = lines.find((l) => l.purpose === "payoff") ?? lines.at(-2);
   const loop = lines.find((l) => l.purpose === "open_loop") ?? lines[Math.floor(lines.length * 0.4)];
-  const wanted = (t.cards?.length ? t.cards : t.numberCard ? [t.numberCard] : []).filter((c) => c.order > 0 && c.big);
+  // SHORT UPGRADES: a comparison says more than the single number of the same line.
+  const graphicOrders = new Set(input.news?.overNumbers ? input.news.cards.map((c) => c.order) : []);
+  const wanted = (t.cards?.length ? t.cards : t.numberCard ? [t.numberCard] : []).filter((c) => c.order > 0 && c.big && !graphicOrders.has(c.order));
   // Owner's rule (2026-12-15): a Nepali video shows ०-९. The script sometimes writes "355" on a card.
   const shownDigits = (text: string) => (language === "ne" ? nepaliDigits(text) : text);
   const used = new Set<number>();
@@ -311,6 +315,7 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
   }
 
   const timedNews = input.news ? timeNewsCards(input.news.cards, lines, cards, words) : [];
+  if (input.news?.overNumbers) for (const c of timedNews) sfx.push({ atMs: c.startMs, src: job.url("ding.wav"), volume: 0.22 });
   // FIX LIST: the 4-second beat (zoom + text pop) with a whoosh and a pop sound.
   const beat: V2Beat | null = input.beat && !input.wide && !isNews
     ? firstSecondsOn()
@@ -324,7 +329,7 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
   // Owner's Sherpa sample: the payoff gets its own big text ("Carried by Sherpas"), unless a card is on screen then.
   // The pop text can now come later than 4 s, so it counts as a card here: never two big texts at once.
   const popped = beat?.text && beat.textAtMs !== undefined ? [{ startMs: beat.textAtMs, endMs: beat.textAtMs + BEAT_TEXT_MS }] : [];
-  const payoffPop = beat ? planPayoffPop({ payoffText: t.payoffText, payoff, cards: [...cards, ...popped] }) : null;
+  const payoffPop = beat ? planPayoffPop({ payoffText: t.payoffText, payoff, cards: [...cards, ...timedNews, ...popped] }) : null;
   // FIRST 8 SECONDS: a short without an "open_loop" line showed the follow pill at 40% of the video, before the
   // payoff. Now it waits for the last seconds, when the viewer has seen what the video gives.
   const followAtEnd = Boolean(beat) && firstSecondsOn() && !lines.some((l) => l.purpose === "open_loop");
@@ -373,6 +378,7 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
     cinema,
     beat,
     payoffPop,
+    hookFirstFrame: Boolean(input.hookFirstFrame),
   };
 }
 
@@ -722,6 +728,42 @@ export function splitLongShots<T extends { startMs: number; endMs: number }>(
     }
   }
   return out;
+}
+
+/** SHORT UPGRADES: the first seconds, where most viewers leave, and the longest time one view may stay there. */
+export const FAST_UNTIL_MS = 8000;
+export const FAST_VIEW_MS = 2000;
+/** A view a little over 2 s is not cut: two pieces of 1.05 s feel hectic. */
+const FAST_SLACK_MS = 200;
+
+/** Cut `shot` into equal pieces of at most FAST_VIEW_MS when it stays too long inside the first 8 seconds. */
+function fastPieces<T extends { startMs: number; endMs: number }>(shot: T): T[] {
+  const len = shot.endMs - shot.startMs;
+  const early = Math.min(shot.endMs, FAST_UNTIL_MS) - shot.startMs;
+  if (early <= FAST_VIEW_MS + FAST_SLACK_MS) return [shot];
+  const n = Math.ceil((len - FAST_SLACK_MS) / FAST_VIEW_MS);
+  const at = (i: number) => Math.round(shot.startMs + (len * i) / n);
+  return Array.from({ length: n }, (_, i) => ({ ...shot, startMs: at(i), endMs: at(i + 1) }));
+}
+
+/** Before the pictures are searched: each extra piece (`extra: true`) asks for another view of the same line. */
+export function fastStart<T extends { startMs: number; endMs: number; extra: boolean }>(shots: T[]): T[] {
+  return shots.flatMap((s) => fastPieces(s).map((p, i) => (i ? { ...p, extra: true } : p)));
+}
+
+/** How much closer the second view of a held photo is. */
+const CROP = 1.35;
+
+/**
+ * After the search: when no new picture was found, the photo before stays (never a wrong picture). In the first 8 seconds
+ * such a photo is then shown closer, and wide again, every 2 seconds. A clip moves by itself and is left alone.
+ */
+export function reframeHeld(shots: V2Shot[]): V2Shot[] {
+  return shots.flatMap((s) =>
+    s.media?.kind !== "image"
+      ? [s]
+      : fastPieces(s).map((p, i): V2Shot => (i ? { ...p, transition: "cut", focusPull: false, move: i % 2 ? "push" : "pull", ...(i % 2 ? { crop: CROP } : {}) } : p)),
+  );
 }
 
 /**
