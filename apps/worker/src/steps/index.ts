@@ -449,9 +449,9 @@ const voice: Step = async (data) => {
   // A different voice on every video: count the stories made before this one, and give
   // the English video the other voice. Story 1: Nepali Aoede, English Charon; story 2: the opposite...
   const storiesBefore = await prisma.story.count({ where: { createdAt: { lt: story.createdAt } } });
-  // Nepal News & Politics: a calm news-reader voice instead of the lively storyteller.
   // STORY MOOD: the feeling of this story (the same in both languages and in the music).
   const feeling = moodOf(story);
+  // Nepal News & Politics: a calm news-reader voice instead of the lively storyteller.
   const mood = story.topic.category === POLITICS_CATEGORY ? "news" : (feeling ?? "default");
   if (feeling) console.log(`[mood] ${language}: ${feeling}`);
   let provider = getVoiceProvider(`#${storiesBefore + (language === "en" ? 1 : 0)}`, mood);

@@ -46,8 +46,8 @@ async function filterWav(wav: Buffer, filter: string): Promise<Buffer> {
 /** FFmpeg's atempo: the speed changes, the pitch does not. */
 const ffmpegStretch: Stretch = (wav, pace) => filterWav(wav, `atempo=${pace.toFixed(4)}`);
 
-/** STORY MOOD: less rumble and mud, clearer consonants, even loudness. The length stays the same, so all word times stay right. */
-const CLEAR_VOICE = "highpass=f=75,equalizer=f=280:t=q:w=1:g=-1.5,equalizer=f=3600:t=q:w=1:g=2,acompressor=threshold=-20dB:ratio=2:attack=12:release=140";
+/** STORY MOOD: less rumble and mud, clearer consonants, even loudness (makeup = as loud as before, so the music keeps its place). The length stays the same, so all word times stay right. */
+const CLEAR_VOICE = "highpass=f=75,equalizer=f=280:t=q:w=1:g=-1.5,equalizer=f=3600:t=q:w=1:g=2,acompressor=threshold=-20dB:ratio=2:attack=12:release=140:makeup=1.6,alimiter=limit=0.84:level=disabled";
 
 /** A cleaner voice. If FFmpeg fails, the voice is used as it is. */
 export async function clearVoice(vo: Voiceover): Promise<Voiceover> {
