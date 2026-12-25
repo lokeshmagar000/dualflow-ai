@@ -12,25 +12,6 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - run: pip install -r packages/voice/python/requirements.txt
-      - name: Free Edge voices with real word times (to measure the subtitle timing)
-        continue-on-error: true
-        run: |
-          mkdir -p tmp-part2/out
-          python - <<'PY'
-          import json, subprocess
-          T = json.load(open("tmp-part2/texts.json"))
-          V = {"ne": ["ne-NP-HemkalaNeural", "ne-NP-SagarNeural"], "en": ["en-US-JennyNeural", "en-US-GuyNeural"]}
-          for story, langs in T.items():
-              for lang, lines in langs.items():
-                  for v in V[lang]:
-                      name = f"tmp-part2/out/edge-{story}-{lang}-{v.split('-')[2]}"
-                      r = subprocess.run(["python", "packages/voice/python/edge_speak.py", name + ".mp3"], input=json.dumps({"text": "\n".join(lines), "voice": v}), capture_output=True, text=True)
-                      open(name + ".json", "w").write(r.stdout or r.stderr[-800:])
-                      print(name, r.returncode)
-          PY
       - name: Gemini voices
         continue-on-error: true
         env:
@@ -38,8 +19,6 @@ jobs:
         run: node tmp-part2/samples.mjs
       - name: Save to this branch
         run: |
-          for f in tmp-part2/out/*.pcm; do ffmpeg -v error -y -f s16le -ar 24000 -ac 1 -i "$f" "${f%.pcm}.flac" && rm "$f"; done || true
-          command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg && for f in tmp-part2/out/*.pcm; do ffmpeg -v error -y -f s16le -ar 24000 -ac 1 -i "$f" "${f%.pcm}.flac" && rm "$f"; done)
           git config user.name "github-actions[bot]"
           git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
           git add -A tmp-part2/out && git commit -m "Temporary voice samples" && git push origin "HEAD:$GITHUB_REF_NAME"
