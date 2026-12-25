@@ -45,6 +45,7 @@ import { geminiDailyLimit } from "./budget";
 import { createPoliticsTopic, isPoliticsTurn, politicsSettings } from "./politics-topic";
 import { applyDashboardAiChoice } from "./ai-choice";
 import { personFirstCheck } from "./person-first";
+import { subjectPictureCheck } from "./subject-pictures";
 import { topicNumberCheck } from "./topic-numbers";
 
 /** Midnight of today in the given time zone, as a UTC Date. */
@@ -236,6 +237,7 @@ async function main() {
         extra: [calendarNote(), pick?.note].filter(Boolean).join("\n"),
         hasPersonPhotos: personFirstCheck(),
         numberProblem: topicNumberCheck(),
+        pictureProblem: subjectPictureCheck(),
       });
       topic = await prisma.topic.create({
         data: {

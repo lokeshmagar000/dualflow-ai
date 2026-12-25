@@ -120,7 +120,7 @@ test("spliceProps: pictures, words and cards follow their piece; the end pill co
   assert.equal(out.durationMs, 20_000);
   assert.deepEqual(out.shots.map((s) => [s.startMs, s.endMs]), [[0, 10_000], [10_000, 20_000]]);
   assert.deepEqual(out.words.map((w) => [w.text, w.startMs]), [["b", 1000], ["a", 11_000]]);
-  assert.deepEqual(out.cards.map((c) => [c.startMs, c.endMs]), [[2700, 5000]]);
+  assert.deepEqual(out.cards.map((c) => [c.startMs, c.endMs]), [[2850, 5000]]);
   assert.deepEqual(out.follow, { atMs: 16_500, text: "Full video on our channel" });
   assert.deepEqual(out.hook, { lines: ["32 times", "on Everest"], highlight: 1 });
   assert.equal(out.wide, false);

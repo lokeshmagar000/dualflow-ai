@@ -40,7 +40,7 @@ test("news cards show on their line, after the hook, never on top of a number ca
   ];
   const out = timeNewsCards([{ ...base, order: 2 }, { ...base, order: 3 }, { ...base, order: 4 }], lines, [{ startMs: 9300, endMs: 11000 }]);
   assert.equal(out.length, 2);
-  assert.equal(out[0]!.startMs, 2800);
+  assert.equal(out[0]!.startMs, 2850);
   assert.ok(out.every((c) => c.startMs < 9300 || c.startMs > 11000));
 });
 

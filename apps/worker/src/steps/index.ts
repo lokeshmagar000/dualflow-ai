@@ -61,11 +61,11 @@ import { planShots, type ScenePart } from "./shots";
 import { cinemaOn, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, planCamera, qcSummary, qualityCheck, shotTypeOf } from "@dualflow/video";
 import { devanagariShare } from "@dualflow/ai";
 import { agreeNumbers, checkShortFacts, fixScriptNumbers, trueCards } from "./numbers";
-import { keepStoryNumber, saysStoryNumber, storyNumberFor, storyNumberRule, type StoryNumber } from "./story-number";
+import { factsOnly, keepStoryNumber, saysStoryNumber, storyNumberFor, storyNumberRule, type StoryNumber } from "./story-number";
 import { fetchFlag, findCommonsPhoto, type CommonsPhoto, type NewsCardInput, type V2NewsCard, type V2Props } from "@dualflow/video";
 import { fullVideoExtras, makeShorts, personPhotosFor, sharedPictures, type SavedClip } from "./full";
 import { licenceOf, recentPictureIds, withPhotoCredits } from "./recent-pictures";
-import { findNewsPhoto, newsPhotoCheck, isNepalTopic, findPersonPhotos, personNameMatches } from "@dualflow/video";
+import { findNewsPhoto, newsPhotoCheck, isNepalTopic, tagsNameSubject, findPersonPhotos, personNameMatches } from "@dualflow/video";
 import { capNamedRepeats, chapterPlanOn, heldTooLong, isComparisonSubject, onSubjectOn, pickScriptShape, subjectViews, fullCardsOn, headlinesFromSources, personCheckNote, personFirstOn, personGate, personRulesFor, personRulesOn, personShareAlikeOn, withoutPerson, type PersonCheck } from "@dualflow/shared";
 import { StopError } from "../errors";
 import { pictureSpots, type MyPicture } from "./mypictures";
@@ -317,7 +317,10 @@ const script: Step = async (data) => {
       script.cards = trueCards(script.cards, claims); // free: a card on screen must be true
       console.warn(`[numbers] ${variant.language}: lines not fixed by the AI, the free requests are needed for the other scripts.`);
     }
-    if (storyNumber) keepStoryNumber(script, variant.language as Language, storyNumber);
+    // Without a number for the story, the facts themselves decide which numbers may be said.
+    const wrong = keepStoryNumber(script, variant.language as Language, storyNumber ?? factsOnly(claims));
+    // Never a voice with a number we know is wrong. This step runs again (when the free AI limit is used up: after its reset).
+    if (wrong.length) throw new Error(`The ${variant.language} script says a number the facts do not have (scene ${wrong.join(", ")}). Writing it again.`);
   }
 
   // The title, the thumbnail and the voice must say the same number (free, after the number fix).
@@ -631,7 +634,7 @@ const render: Step = async (data) => {
     // SUBJECT RULES (D): never 3 photos in a row when a moving clip of the right thing exists.
     const preferClip = () => subjectOn && wantClipNext(media.map((m) => m?.kind ?? null));
     const findOnce = (key: string, queries: string[], mustShow: string, name: string, seconds: number) => {
-      const opts = { preferClip: preferClip() };
+      const opts = { preferClip: preferClip(), subject: keepSubject && !key.endsWith("-own") ? subject : undefined };
       return shared
         ? shared.find(key, (dir, used2) => findCheckedMedia(queries, mustShow, focus, format, dir, `m-${key}`, used2, Math.max(seconds, 4), opts), job.dir, name)
         : findCheckedMedia(queries, mustShow, focus, format, job.dir, name, used, seconds, opts);
@@ -842,6 +845,19 @@ const render: Step = async (data) => {
       }
       ({ shots: finalShots, media: finalMedia } = mergeEmptyShots(shots, media));
     }
+    // SUBJECT PICTURES (2026-12-25): how many shots really show the subject, by the photo sites' own words.
+    const subjectShots = keepSubject ? finalMedia.map((m) => Boolean(m) && (m!.provider === "mine" || tagsNameSubject(m!.tags ?? m!.sourceUrl, subject))) : null;
+    if (subjectShots) {
+      const shown = subjectShots.filter(Boolean).length;
+      console.log(`[pictures] ${language}: ${shown} of ${subjectShots.length} shots show the subject "${subject}"`);
+      // An automatic short with NOT ONE picture of its subject is not worth posting: stop here, so the story gives its place
+      // back and another topic is made (daily-count.ts). Your own ideas are always made; the quality report warns you.
+      // Sites or a picture check that did not answer (no pictures, unchecked pictures) are no reason to lose a video.
+      const looked = finalMedia.some(Boolean) && finalMedia.every((m) => !m || (m as { checked?: boolean }).checked !== false);
+      if (shown === 0 && looked && story.topic.source === "DIRECTOR") {
+        throw new StopError(`No free picture of "${subject}" was found, so this video would not show its own subject. Another topic takes its place.`);
+      }
+    }
     // Still nothing? Keep the picture before (or after) on screen: a plain colour looks cheap.
     if (v2 && !cine) {
       for (let i = 0; i < media.length; i++) media[i] ??= media.slice(0, i).reverse().find(Boolean) ?? media.slice(i + 1).find(Boolean) ?? null;
@@ -925,6 +941,7 @@ const render: Step = async (data) => {
               transition: props.shots[i]?.transition,
             };
           }),
+          ...(subjectShots ? { subject: { name: subject, shown: subjectShots.filter(Boolean).length, first: subjectShots[0] ?? false } } : {}),
           spokenLines: variant.scenes.map((sc) => sc.text),
           captionWords: words.map((w) => w.text),
           // English videos are checked against the English facts. Nepali lines say numbers as words, so the
@@ -995,7 +1012,7 @@ const render: Step = async (data) => {
     // thumbnail keeps everything inside the middle 3:4 that profile grids show.
     const photoIds = new Set<number>(subjectOn ? [...recent, ...used, ...finalMedia.map((m) => m?.id ?? 0).filter(Boolean)] : recent);
     // Picture check: the photo must really show the subject (no wrong place, no fake faces).
-    const thumbCheck = { mustShow: hero?.mustShow?.trim() || thumbQuery, topic: story.topic.title };
+    const thumbCheck = { mustShow: hero?.mustShow?.trim() || thumbQuery, topic: story.topic.title, subject: keepSubject ? subject : undefined };
     const mainSize = mainThumbnailSize(format);
     const tall = mainSize === "shorts";
     // Other words for the same subject: used when the first words only find photos the video already uses.

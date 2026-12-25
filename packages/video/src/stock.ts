@@ -14,7 +14,7 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { VideoFormat } from "./types";
-import { FREE_PHOTO_HEADERS, freePhotoSources, fromAnotherPlace, isNepalTopic, nepalQuery, searchCommons, searchCommonsVideos, searchUnsplash, trackUnsplashUse, type FreeCandidate } from "./freephotos";
+import { commonsSubjectPhotos, tagsNameSubject, FREE_PHOTO_HEADERS, freePhotoSources, fromAnotherPlace, isNepalTopic, nepalQuery, searchCommons, searchCommonsVideos, searchUnsplash, trackUnsplashUse, type FreeCandidate } from "./freephotos";
 import { onSubjectOn, subjectRulesOn } from "@dualflow/shared";
 
 export type FoundMedia = {
@@ -41,6 +41,8 @@ export type FoundMedia = {
   subjectZone?: "top" | "middle" | "bottom";
   /** Thumbnail photos: where the subject is from left (0) to right (100). */
   subjectX?: number;
+  /** The photo site's own words, to see whether the picture is named as the subject. */
+  tags?: string;
 };
 
 /** Which stock site to use, or null for colour backgrounds. */
@@ -443,7 +445,7 @@ export async function findPhoto(
    * Wrong subjects, cut-outs on plain backgrounds and fake faces of real people fail.
    * Left out (or the check is off): the first photo is used, like before.
    */
-  check?: { mustShow: string; topic: string },
+  check?: { mustShow: string; topic: string; /** Its own Commons photos join the list. */ subject?: string },
 ): Promise<FoundMedia | null> {
   const provider = stockProvider();
   if (!provider || !query.trim()) return null;
@@ -480,6 +482,10 @@ export async function findPhoto(
     // In a Nepal video they go FIRST (real Nepal photos), the ones tagged Nepal before the rest.
     const topic = check?.topic ?? query;
     const freeFound = (await freePhotoSearches([query], topic, tall)).flatMap((f) => f.found);
+    if (check?.subject) {
+      const own = (await commonsSubjectPhotos(check.subject, tall)).photos.filter((c) => tagsNameSubject(c.tags, check.subject!) && !freeFound.some((f) => f.id === c.id));
+      freeFound.push(...own.map((c) => withSharpness(c, tall)));
+    }
     if (freeFound.length) {
       const extra = freeFound.map((c) => ({
         id: c.id,
@@ -663,6 +669,8 @@ ${
   DIFFERENT country than the topic, even if the asked thing is in it (for example the moon over a
   Japanese castle in a video about Nepal). Sky, moon, sun, nature and maps with no foreign landmarks are fine.
 - Text, logos or sports balls that only print the thing fail.
+- A product is not the real thing: FAIL jewellery, souvenirs, shop items and close-ups of a person's body or clothes when the
+  line is about a fossil, an animal, nature or a place (an ammonite pendant on a necklace is NOT a fossil in the mountains).
 - FAIL a nice but GENERIC scene that does not show the asked thing (a random city, crowd, office or
   landscape when the line is about a dam, a railway, a temple...). The viewer must SEE what they hear.
 - FAIL any "cut-out" picture: an object alone on a plain or single-colour background (white, black,
@@ -818,7 +826,11 @@ export async function findCheckedMedia(
    * SUBJECT RULES (D): preferClip = the last shots were photos, so a moving clip that passes the
    * check wins over a photo (one extra batch of clips is checked if the first had none).
    */
-  opts: { preferClip?: boolean } = {},
+  opts: {
+    preferClip?: boolean;
+    /** ON SUBJECT: the picture must show this subject, so its own Commons photos join and pictures named after it go first. */
+    subject?: string;
+  } = {},
 ): Promise<(FoundMedia & { checked: boolean }) | null> {
   const provider = stockProvider();
   const subjectOn = subjectRulesOn();
@@ -863,6 +875,13 @@ export async function findCheckedMedia(
       if (!prev || prev.score < c.score) pool.set(c.id, c);
     }
   }
+  const named = (c: Candidate) => Boolean(opts.subject) && tagsNameSubject(c.tags, opts.subject!);
+  if (opts.subject && free.commons) {
+    const tall = format === "SHORT";
+    const own = (await commonsSubjectPhotos(opts.subject, tall)).photos.filter((c) => !used.has(c.id)).map((c) => withSharpness(c, tall));
+    for (const c of rankCandidates(opts.subject, own.filter(named), minSeconds).slice(0, 6)) if (!pool.has(c.id)) pool.set(c.id, c);
+  }
+  if (opts.subject) for (const c of pool.values()) if (named(c)) c.score += 2;
   // Nepal videos: pictures tagged Nepal (any site) move up, so real Nepal pictures are checked first.
   const nepal = freeOn && isNepalTopic(`${topic} ${mustShow}`);
   if (nepal) for (const c of pool.values()) if (nepalTagged(c)) c.score += 1.5;
@@ -887,6 +906,7 @@ export async function findCheckedMedia(
       checked,
       sharpness: pick.sharpness,
       subjectZone: pick.zone,
+      tags: pick.tags,
       ...(pick.credit ? { creditLine: pick.credit } : {}),
     };
   };
@@ -916,6 +936,8 @@ export async function findCheckedMedia(
     let passed: Candidate[];
     try {
       passed = await checkPictures(batch, mustShow, topic);
+      // The light AI model sometimes passes a wrong picture: one that its own site names as the subject wins.
+      if (passed.some(named)) passed = passed.filter(named);
     } catch {
       // Gemini is not answering at all: only take a picture whose tags name EVERY search word
       // (strict, so we still avoid wrong pictures), else nothing.
@@ -964,4 +986,30 @@ export function newsPhotoCheck(mustShow: string, topic: string): ((list: { previ
     const candidates: Candidate[] = list.map((p) => ({ id: p.index, kind: "image", tags: "", duration: 0, rightShape: true, downloadUrl: p.preview, sourceUrl: "", preview: p.preview }));
     return (await checkPictures(candidates, `${mustShow} (a real news photo of this)`, topic)).map((c) => c.id);
   };
+}
+
+/**
+ * TOPIC CHECK (no AI request): how many free pictures do the sites name as this subject? Stops counting at `enough`.
+ * `sure` = every site that was needed answered, so a small count really means "few pictures exist".
+ */
+export async function countSubjectPictures(subject: string, enough: number): Promise<{ count: number; sure: boolean }> {
+  const ids = new Set<string>();
+  let sure = true;
+  for (const site of stockProviders()) {
+    for (const photos of site === "pexels" ? [false] : [false, true]) {
+      if (ids.size >= enough) return { count: ids.size, sure };
+      try {
+        for (const c of await search(site, subject, "SHORT", photos)) if (tagsNameSubject(c.tags, subject)) ids.add(`${site}:${c.id}`);
+      } catch (err) {
+        sure = false;
+        console.warn(`${site}: could not count pictures of "${subject}" (${(err as Error).message}).`);
+      }
+    }
+  }
+  if (ids.size < enough && freePhotoSources().commons) {
+    const commons = await commonsSubjectPhotos(subject, true);
+    for (const c of commons.photos) if (tagsNameSubject(c.tags, subject)) ids.add(`commons:${c.id}`);
+    sure &&= commons.sure;
+  }
+  return { count: ids.size, sure };
 }

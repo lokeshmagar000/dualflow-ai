@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { agreeNumbers, checkShortFacts, fixScriptNumbers } from "./numbers";
-import { keepStoryNumber, numberPhrase, saysStoryNumber, storyNumberFor, storyNumberRule } from "./story-number";
+import { factsOnly, keepStoryNumber, numberPhrase, saysStoryNumber, storyNumberFor, storyNumberRule } from "./story-number";
 import { numbersOf } from "../topic-numbers";
 
 /* The two stories of the night 2026-12-24/25, with the facts that were saved for them. */
@@ -122,4 +122,47 @@ test("a sentence from a page about another animal is not added as a fact", () =>
   const plan = { summary: "Tahr climb cliffs.", facts: [{ claim: "Tahr hooves have a rubbery pad.", sourceUrl: "" }], visualPlan: [] };
   const r = checkShortFacts(plan, { pages }, TAHR);
   assert.deepEqual(r.research.facts.map((f) => f.claim), ["Tahr hooves have a rubbery pad."]);
+});
+
+/* 2026-12-25, the two gaps after PR #97. */
+const line = (order: number, text: string) => ({ order, text, parts: [] });
+
+test("a line that is one wrong sentence never stays: right hook, right question, middle line left out", () => {
+  const story = storyNumberFor(tahrFacts, TAHR)!;
+  const s = make({
+    title: "Nepal's tahr leap at 4,500 m",
+    hookOptions: ["3,000 m up, tahr leap.", "Tahr walk on walls."],
+    commentQuestion: "Could you climb this?",
+    cards: [{ order: 3, big: "4,500 m", small: "", kind: "number" }] as unknown as Any["cards"],
+    scenes: [line(1, "At 3,000 meters, tahr leap."), line(2, "Hooves grip."), line(3, "They fall 700 meters."), line(4, "Snow never stops them."), line(5, "Would you go up 3,000 meters?")] as Any["scenes"],
+  });
+  assert.deepEqual(keepStoryNumber(s, "en", story), []);
+  // The title has the story's number, so it is a better hook than an option without a number.
+  assert.deepEqual(s.scenes.map((x) => [x.order, x.text]), [[1, "Nepal's tahr leap at 4,500 m."], [2, "Hooves grip."], [4, "Snow never stops them."], [5, "Could you climb this?"]]);
+  assert.equal(s.cards.length, 0);
+});
+
+test("a short of 4 lines keeps its length: the wrong line is reported, so the step writes it again", () => {
+  const story = storyNumberFor(tahrFacts, TAHR)!;
+  const s = make({ scenes: [line(1, "At 4,500 meters, tahr leap."), line(2, "They fall 700 meters."), line(3, "Hooves grip."), line(4, "Would you?")] as Any["scenes"] });
+  assert.deepEqual(keepStoryNumber(s, "en", story), [2]);
+});
+
+test("small measures: true ones may be said in both languages, invented ones are taken out", () => {
+  const story = storyNumberFor([...tahrFacts, "Horns grow up to 11 cm"], TAHR)!;
+  assert.equal(story.lead, "4500");
+  const s = make({ title: "4,500 m", scenes: [line(1, "४,५०० मिटरमा झारल।"), line(2, "सिङ एघार सेन्टिमिटर हुन्छ। यो नौ मिटर उफ्रिन्छ।")] as Any["scenes"] });
+  assert.deepEqual(keepStoryNumber(s, "ne", story), []);
+  assert.equal(s.scenes[1]!.text, "सिङ एघार सेन्टिमिटर हुन्छ।");
+  // A story with only a small measure: it is the number of both languages.
+  const small = storyNumberFor(["The runway drops 12 percent", "Pilots train for 3 months"], "Lukla's steep runway")!;
+  assert.equal(small.lead, "12 percent");
+  assert.ok(saysStoryNumber("बाह्र प्रतिशत भिरालो", small) && !saysStoryNumber("तीन महिना", small));
+  assert.match(storyNumberRule(small), /same one\): 12 percent[\s\S]*3 months/);
+});
+
+test("facts without any number: an invented one is still taken out", () => {
+  const s = make({ title: "Yaks", scenes: [line(1, "Yaks love snow."), line(2, "Thick fur helps. They weigh 900 kilos.")] as Any["scenes"] });
+  assert.deepEqual(keepStoryNumber(s, "en", factsOnly(["Yaks have thick fur"])), []);
+  assert.deepEqual(s.scenes.map((x) => x.text), ["Yaks love snow.", "Thick fur helps."]);
 });

@@ -9,7 +9,7 @@
  */
 import { nepaliDigits, type Language } from "@dualflow/shared";
 import type { Script } from "@dualflow/ai";
-import { unsupportedNumbers } from "@dualflow/video";
+import { smallMeasures, unsupportedNumbers } from "@dualflow/video";
 import { numbersOf } from "../topic-numbers";
 
 export type StoryNumber = {
@@ -17,7 +17,10 @@ export type StoryNumber = {
   lead: string;
   /** The checked fact it comes from: it says what the number measures. */
   claim: string;
-  /** Every number above 12 the two scripts may say: the lead and the others of the same fact or the topic's title. */
+  /**
+   * Every number the two scripts may say: the lead, the others of the same fact or the topic's title, and the small
+   * measures of all facts with their unit ("8 meters").
+   */
   allowed: string[];
   /** The facts for the number fix: the lead's fact and the facts without another number. */
   facts: string[];
@@ -32,7 +35,7 @@ const RANGE = /(\d[\d,]*(?:\.\d+)?)(?:\s*(?:m|km|cm|kg|metres|meters|kilograms|k
 /** "Rose from 121 to 355" is a before and an after, not a range: both numbers are the story. */
 const CHANGE = /\b(rose|risen|grew|grown|increas\w*|climbed|jumped|fell|fallen|dropped|declin\w*|shr[aiu]nk\w*|doubled|tripled)\b/i;
 
-/** The one number of a story, or null when no checked fact has a number above 12. */
+/** The one number of a story, or null when no checked fact has a number above 12 or a small measure ("8 meters"). */
 export function storyNumberFor(facts: string[], topicTitle: string): StoryNumber | null {
   const inTitle = numbersOf(topicTitle);
   const claims = facts.map((claim) => {
@@ -47,23 +50,32 @@ export function storyNumberFor(facts: string[], topicTitle: string): StoryNumber
   // The topic's own number when a fact confirms it, else the first fact with a real number (a year only if nothing else).
   const best =
     withNumber.find((c) => c.numbers.some((n) => inTitle.includes(n))) ?? withNumber.find((c) => c.numbers.some((n) => !isYear(n))) ?? withNumber[0];
-  if (!best) return null;
+  const measures = [...new Set(claims.flatMap((c) => smallMeasures(c.claim)))];
+  if (!best) {
+    // Only small measures ("8 meters deep"): the topic's own one, else the first. Both languages get the same.
+    const lead = smallMeasures(topicTitle).find((m) => measures.includes(m)) ?? measures[0];
+    if (!lead) return null;
+    return { lead, claim: claims.find((c) => smallMeasures(c.claim).includes(lead))!.claim, allowed: measures, facts: claims.map((c) => c.claim) };
+  }
   const lead = best.numbers.find((n) => inTitle.includes(n)) ?? best.numbers.find((n) => !isYear(n)) ?? best.numbers[0]!;
   const confirmedInTitle = inTitle.filter((n) => withNumber.some((c) => c.numbers.includes(n)));
-  const allowed = [...new Set([lead, ...best.numbers, ...confirmedInTitle])];
+  const allowed = [...new Set([lead, ...best.numbers, ...confirmedInTitle, ...measures])];
   return { lead, claim: best.claim, allowed, facts: [best.claim, ...claims.filter((c) => c !== best && c.numbers.every((n) => allowed.includes(n))).map((c) => c.claim)] };
 }
 
 /** Does this text say the story's number, in digits or in words, in either language? */
-export const saysStoryNumber = (text: string, story: StoryNumber): boolean => numbersOf(text).includes(story.lead);
+export const saysStoryNumber = (text: string, story: StoryNumber): boolean => !story.lead || numbersOf(text).includes(story.lead) || smallMeasures(text).includes(story.lead);
+
+/** "4500" -> "4,500", a year or a small measure ("8 meters") as it is. */
+const shown = (n: string) => (isYear(n) || !Number(n) ? n : Number(n).toLocaleString("en-US"));
 
 /** What the script writer is told. The other language's writer gets exactly the same text. */
 export function storyNumberRule(story: StoryNumber): string {
   const others = story.allowed.filter((n) => n !== story.lead);
-  return `THE STORY'S NUMBER (the Nepali and the English video must say the same one): ${Number(story.lead).toLocaleString("en-US")}
+  return `THE STORY'S NUMBER (the Nepali and the English video must say the same one): ${shown(story.lead)}
 - It comes from this fact: "${story.claim}". Say it ONLY for what this fact measures (the date of a collision is not the age of a fossil).
 - Scene 1, every hookOption, the title, every titleOption, the thumbnailHeadline and the hookLines use this number.
-- ${others.length ? `The only other numbers above 12 you may say: ${others.map((n) => (isYear(n) ? n : Number(n).toLocaleString("en-US"))).join(", ")}.` : "Say no other number above 12."} If another fact has a number, tell that fact without it.
+- ${others.length ? `The only other numbers above 12 or small measures you may say: ${others.map(shown).join(", ")}.` : "Say no other number above 12 and no other measure."} If another fact has a number, tell that fact without it.
 - Never swap it for a rounded number, the other end of a range or another unit (feet, miles).`;
 }
 
@@ -72,16 +84,31 @@ export function numberPhrase(text: string): string {
   return text.match(/[\d०-९][\d०-९,]*(?:\.[\d०-९]+)?(?:\s*(?:hundred|thousand|million|billion|lakh|crore|सय|हजार|लाख|करोड|अर्ब)(?![\p{L}\p{M}]))?/iu)?.[0] ?? "";
 }
 
-type StoryScript = Pick<Script, "scenes" | "cards" | "title" | "thumbnailHeadline" | "description" | "hookLines"> & Partial<Pick<Script, "hookOptions" | "titleOptions" | "topicChip" | "popText" | "payoffText">>;
+/** A short with fewer lines than this is no story. */
+const MIN_SCENES = 4;
+
+/** For a story whose facts have no number to lead with: only what the facts say may be said. */
+export const factsOnly = (facts: string[]): StoryNumber => ({ lead: "", claim: "", allowed: facts, facts });
+
+type StoryScript = Pick<Script, "scenes" | "cards" | "title" | "thumbnailHeadline" | "description" | "hookLines"> & Partial<Pick<Script, "commentQuestion" | "hookOptions" | "titleOptions" | "topicChip" | "popText" | "payoffText">>;
 
 /**
  * The last step, free (no AI request): what the number fix could not repair, or when no request was left for it.
- * A wrong number is taken out, never changed into another one. Returns the scenes that still have a wrong number.
+ * A wrong number is taken out, never changed into another one. When the whole line is one wrong sentence, the line is
+ * replaced by a right one the writer also gave (hook, question), or a middle line is left out.
+ * Returns the scenes that still have a wrong number; the caller must not make a video from them.
  */
 export function keepStoryNumber(script: StoryScript, language: Language, story: StoryNumber): number[] {
   const wrong = (text: string | undefined) => unsupportedNumbers([text ?? ""], story.allowed).length > 0;
   const withoutWrong = (text: string) => text.split(/(?<=[.!?।])\s+/).filter((s) => !wrong(s)).join(" ").trim();
   const left: number[] = [];
+  const last = Math.max(...script.scenes.map((s) => s.order));
+  /** A right line for a scene that is one wrong sentence, from texts the AI already wrote. */
+  const instead = (order: number): string | undefined => {
+    const lines = order === 1 ? [...(script.hookOptions ?? []), ...(script.titleOptions ?? []), script.title] : order === last ? [script.commentQuestion ?? ""] : [];
+    const good = lines.map((t) => t.trim()).filter((t) => t && !wrong(t));
+    return good.find((t) => saysStoryNumber(t, story)) ?? good[0];
+  };
   script.scenes = script.scenes.map((s) => {
     if (s.order === 1 && !saysStoryNumber(s.text, story)) {
       const hook = (script.hookOptions ?? []).find((h) => saysStoryNumber(h, story) && !wrong(h));
@@ -93,6 +120,11 @@ export function keepStoryNumber(script: StoryScript, language: Language, story: 
     if (!wrong(s.text)) return s;
     const text = withoutWrong(s.text);
     if (!text) {
+      const other = instead(s.order);
+      if (other) {
+        console.log(`[numbers] ${language}: scene ${s.order} was one sentence with another number ("${s.text}"), using "${other}"`);
+        return { ...s, text: /[.!?।]$/.test(other) ? other : `${other}${language === "ne" ? "।" : "."}`, parts: [] };
+      }
       left.push(s.order);
       return s;
     }
@@ -101,6 +133,15 @@ export function keepStoryNumber(script: StoryScript, language: Language, story: 
     const parts = s.parts.filter((p) => text.includes(p.text));
     return { ...s, text, parts: parts.map((p) => p.text).join(" ") === text ? parts : [] };
   });
+  // A middle line can go when the story still has a start, a middle and an end. The other lines keep their order numbers,
+  // because the picture plan is linked to them.
+  for (const order of [...left]) {
+    if (order === 1 || order === last || script.scenes.length <= MIN_SCENES) continue;
+    console.log(`[numbers] ${language}: scene ${order} was left out, its only sentence has another number ("${script.scenes.find((s) => s.order === order)!.text}")`);
+    script.scenes = script.scenes.filter((s) => s.order !== order);
+    script.cards = script.cards.filter((c) => c.order !== order);
+    left.splice(left.indexOf(order), 1);
+  }
   script.cards = script.cards.filter((c) => !wrong(c.big));
   // On-screen texts. The title comes from the writer's other titles, else its number becomes the story's number.
   if (wrong(script.title)) {
@@ -111,7 +152,7 @@ export function keepStoryNumber(script: StoryScript, language: Language, story: 
       script.title = better;
     }
   }
-  const lead = Number(story.lead).toLocaleString("en-US");
+  const lead = shown(story.lead).replace(/[^\d,.]+$/, "");
   if (wrong(script.thumbnailHeadline)) {
     const number = numberPhrase(wrong(script.title) ? "" : script.title);
     const shown = number || (saysStoryNumber(script.scenes[0]?.text ?? "", story) ? lead : "");
