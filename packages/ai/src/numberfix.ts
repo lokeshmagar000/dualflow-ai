@@ -47,6 +47,8 @@ export function numberFixPrompt(language: Language, facts: string[], lines: Line
     system: "You are a careful fact-checking editor for a documentary YouTube channel. You fix numbers, nothing else.",
     prompt: `These narration lines of a video say numbers that are NOT in the checked facts below.
 Rewrite ONLY these lines so every number is one from the facts, or say it without a number ("many times", "for years").
+- A number may only be used for what its fact measures: the length of a runway is never the height of the airport.
+  When the facts do not have the number for this thing, say the line without a number.
 - Keep the meaning, the tone and about the same length (the voice timing must not change much).
 - Keep the SAME number of pieces, in the same order; each piece keeps its subject (it has its own picture).
 - Write in ${lang}. Never add a new claim.${lines.some((l) => l.source) ? `\n- A line marked "names a source" must say the fact without the website, guide or source it came from. Keep the doubt: a claim that is not proven gets "probably" (Nepali: "सम्भवतः"), a belief gets "people believe" (Nepali: "मानिन्छ").` : ""}${language === "ne" ? `\n- Decimals are read digit by digit, each digit once: 110.76 = "एक सय दस दशमलव सात छ".` : ""}${lines.some((l) => l.order >= ON_SCREEN_LINE) ? `\n- Scenes ${ON_SCREEN_LINE} and above are READ on screen (title, headline), not spoken: write their numbers as digits and keep them as short as they are.` : ""}

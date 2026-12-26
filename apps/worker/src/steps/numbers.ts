@@ -37,6 +37,12 @@ export function applyNumberFixes(scenes: Scene[], fixes: { order: number; parts:
     const parts = byOrder.get(s.order);
     if (!parts) return s;
     const text = parts.join(" ").replace(/\s+/g, " ").trim();
+    // STORY NUMBER: the AI put the story's number in the place of another true one ("elevation 2,860 m" became "elevation
+    // 527 m", the length of Lukla's runway, 2026-12-26). A fix may take a number out, never bring the story's number in.
+    if (story && s.order !== 1 && story.lead && saysStoryNumber(text, story) && !saysStoryNumber(s.text, story)) {
+      kept.push(s.order);
+      return s;
+    }
     if (!text || unsupportedNumbers([text], facts).length || (story && s.order === 1 && !saysStoryNumber(text, story))) {
       kept.push(s.order);
       return s;

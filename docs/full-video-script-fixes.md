@@ -14,6 +14,7 @@ The faults found when the full video about Muktinath was reviewed. No new settin
 | The year 2026 counted up | The script called it a number, and years rolled too | A year stands still, also in Nepali digits |
 | A yak for a minister's visit, dollars for rupees | The extra pictures ("broll") can land under any line | Extra pictures show only the subject and its place; rupees for money |
 | Subtitle on the route card | Captions did not know the card was there | Already fixed by PR #99 (live since 26 December); checked again here |
+| Nepali Lukla short: "the airport is at 527 m" (it is 2,860 m) | The number fix put the story's number (the runway) in the place of the height | A fix may take a number out, but never bring the story's number into a line that did not have it |
 
 The story rules are not used for news videos: there the voice must say who reported a claim.
 `CHAPTER_PLAN=off` turns off the story rules and the source check, together with the other chapter rules.
