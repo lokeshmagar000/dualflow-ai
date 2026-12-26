@@ -83,3 +83,13 @@ export function splitHeadline(headline: string, style: ThumbnailStyle): { number
   }
   return { number, words, key: Math.max(0, words.length - 1) };
 }
+
+/**
+ * FULL PHOTO: the headline around its number, in reading order. The number is drawn big, but it stays at its place in the
+ * sentence: "एउटै जन्मस्थल, १५ देश" was drawn as "१५ / एउटै जन्मस्थल, / देश" (Lumbini, 2026-12-26).
+ */
+export function aroundNumber(headline: string): { before: string[]; number: string | null; after: string[] } {
+  const words = headline.trim().split(/\s+/).filter(Boolean);
+  const i = words.findIndex((w) => /^[0-9०-९]+[%+]?$/.test(w));
+  return i < 0 ? { before: [], number: null, after: words } : { before: words.slice(0, i), number: words[i]!, after: words.slice(i + 1) };
+}

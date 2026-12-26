@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { aimX, pickThumbnailStyle, splitHeadline } from "./thumbstyle";
+import { aimX, aroundNumber, pickThumbnailStyle, splitHeadline } from "./thumbstyle";
 
 test("the headline decides the style first", () => {
   assert.equal(pickThumbnailStyle({ headline: "3 hidden secrets", seed: "a" }), "number");
@@ -48,4 +48,11 @@ test("full photo: a wide photo in a tall frame is cropped around the subject, ne
   assert.ok(Math.abs(left + visible / 2 - 0.63) < 0.01);
   // A tall photo in a wide frame is only cut at the top and bottom.
   assert.equal(aimX(10, tall, 1280 / 720), 50);
+});
+
+test("full photo: the big number stays at its place in the sentence (Lumbini, 2026-12-26)", () => {
+  assert.deepEqual(aroundNumber("एउटै जन्मस्थल, १५ देश"), { before: ["एउटै", "जन्मस्थल,"], number: "१५", after: ["देश"] });
+  assert.deepEqual(aroundNumber("3 hidden secrets"), { before: [], number: "3", after: ["hidden", "secrets"] });
+  assert.deepEqual(aroundNumber("Only 95%"), { before: ["Only"], number: "95%", after: [] });
+  assert.deepEqual(aroundNumber("Who built here?"), { before: [], number: null, after: ["Who", "built", "here?"] });
 });
