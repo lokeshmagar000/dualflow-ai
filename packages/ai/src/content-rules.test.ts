@@ -18,7 +18,7 @@ import {
   subjectWords,
   thumbnailMatchesTitle,
 } from "@dualflow/shared";
-import { applyV3, type Script } from "./script";
+import { applyV3, type Script, retryNote, v3Problems } from "./script";
 import { topicProblem } from "./topic";
 import type { Research } from "./research";
 
@@ -205,4 +205,15 @@ test("applyV3 cleans the title and description and matches the thumbnail to the 
 test("applyV3 says when no hook has a number or comparison", () => {
   const { hookStrong } = applyV3(script({ hookOptions: ["Meet a big animal.", "Look at this."], scenes: [{ order: 1, text: "Welcome to Nepal.", parts: [] }] }), research);
   assert.equal(hookStrong, false);
+});
+
+test("applyV3: the hook with the story's number wins over a stronger hook with another number (2026-12-25)", () => {
+  const says752 = (line: string) => line.includes("752");
+  const s = script({ hookOptions: ["100 rhinos left. That is less than one school.", "Nepal has 752 rhinos now."] });
+  s.scenes[0]!.text = "Only 100 rhinos left.";
+  assert.equal(applyV3(s, research, says752).script.scenes[0]!.text, "Nepal has 752 rhinos now.");
+  // None has it: the strongest stays, and the script is asked for once more.
+  const none = applyV3(s, research, () => false);
+  assert.ok(v3Problems(none, undefined, () => false).includes("the hook does not say the story's number"));
+  assert.match(retryNote(["the hook does not say the story's number"]), /THE STORY'S NUMBER/);
 });

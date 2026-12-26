@@ -17,17 +17,22 @@
  *                                       (default "Aoede,Charon": a woman and a man).
  *                                       With several, each story gets one of them, so
  *                                       videos are sometimes female, sometimes male.
- *   GEMINI_TTS_MODEL                    model (default gemini-3.1-flash-tts-preview)
+ *   GEMINI_TTS_MODEL                    model (default: the 3.8 voices for a story mood, then the older ones)
  *   GEMINI_TTS_STYLE                    how to speak, e.g. "calm, like a news reader"
  */
-import type { Language } from "@dualflow/shared";
+import type { Language, StoryMood } from "@dualflow/shared";
 import type { SpeechResult, VoiceProvider, WordTiming } from "./types";
 import { VoiceConfigError } from "./azure";
 import { estimateWords } from "./mock";
-import { BYTES_PER_SAMPLE, pcmDurationMs, SAMPLE_RATE } from "./wav";
+import { BYTES_PER_SAMPLE, pcmDurationMs, SAMPLE_RATE, wavToPcm } from "./wav";
 
 const API = "https://generativelanguage.googleapis.com/v1beta/models";
+const INTERACTIONS = "https://generativelanguage.googleapis.com/v1beta/interactions";
 const DEFAULT_MODELS = ["gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts"];
+/** STORY MOOD: the owner chose the Lite voice by ear (2026-12-25). Free: 10 requests a day for each model. */
+const MOOD_MODELS = ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"];
+/** These models read EVERYTHING in the text aloud, also "Read this like...". The style must be sent apart from the text. */
+const takesStyleApart = (model: string) => /^gemini-3\.8/.test(model);
 const LANGUAGE_NAME: Record<Language, string> = { ne: "Nepali", en: "English" };
 /** Longest text we send in one request; longer videos are split into a few requests. */
 const MAX_CHARS = Number(process.env.GEMINI_TTS_MAX_CHARS ?? 1500);
@@ -43,8 +48,19 @@ export interface ManyResult {
 }
 
 /** Ask Gemini to read `text` aloud. Returns raw 24 kHz 16-bit mono PCM. */
-/** "news" = calm, clear news reader (Nepal News & Politics videos). */
-export type VoiceMood = "default" | "news";
+/** "news" = calm, clear news reader (Nepal News & Politics videos). A story mood = the 3.8 voices with that feeling. */
+export type VoiceMood = "default" | "news" | StoryMood;
+
+const REAL_PERSON = "Sounds like a real person, not an announcer. Brisk, natural conversation pace with only short pauses.";
+/** How the 3.8 voices speak for each story mood. They hear this, but never say it. */
+const MOOD_STYLE: Record<StoryMood, string> = {
+  mystery: `A storyteller sharing a true mystery with one friend, close to the microphone. Curious and full of wonder, with tension that grows towards the surprising part. ${REAL_PERSON}`,
+  pride: `A proud Nepali storyteller. Warm, bright and heartfelt, with a smile in the voice, building up to a last line that rings with pride. ${REAL_PERSON}`,
+  wonder: `A cheerful, curious storyteller who has just found out something amazing and cannot wait to share it. Bright, playful and surprised by the key facts. ${REAL_PERSON}`,
+  calm: `A gentle nature storyteller. Soft, warm and relaxed, in love with the beauty of the place, never sleepy. ${REAL_PERSON}`,
+  tension: `A storyteller in a tense, dangerous moment. Low, focused and urgent, with sharp stress on the key words. Never shouting. ${REAL_PERSON}`,
+  sad: `A caring storyteller telling a true, sad story with respect. Soft, sincere and quietly moved, with a little hope at the end. Never crying or theatrical. ${REAL_PERSON}`,
+};
 
 /** How Gemini should speak for a news video (GEMINI_TTS_STYLE_NEWS changes it). */
 export function newsStyle(language: Language) {
@@ -64,10 +80,19 @@ async function requestAudio(text: string, language: Language, voice: string, moo
       ? `Read this aloud in natural, warm ${LANGUAGE_NAME[language]}, like a friendly YouTube storyteller. Pause clearly (about half a second) at every blank line. Read only the text`
       : // Style V2: livelier, a little faster, with stress on the key words.
         `Read this aloud in natural ${LANGUAGE_NAME[language]}, like an energetic, curious YouTube Shorts storyteller sharing a surprising secret: lively and a little fast, with clear stress on the key words. Pause clearly (about half a second) at every blank line. Read only the text`);
-  const models = process.env.GEMINI_TTS_MODEL ? [process.env.GEMINI_TTS_MODEL] : DEFAULT_MODELS;
+  const moodStyle = mood === "default" || mood === "news" ? null : MOOD_STYLE[mood];
+  const models = process.env.GEMINI_TTS_MODEL ? [process.env.GEMINI_TTS_MODEL] : moodStyle ? [...MOOD_MODELS, ...DEFAULT_MODELS] : DEFAULT_MODELS;
 
   let last = "";
   for (const model of models) {
+    if (takesStyleApart(model)) {
+      const answer = await askWithStyleApart(model, text, voice, moodStyle ?? process.env.GEMINI_TTS_STYLE ?? "", key);
+      const problem = answer.pcm ? soundsWrong(answer.pcm, text, language) : answer.problem;
+      if (answer.pcm && !problem) return answer.pcm;
+      last = `${model}: ${problem}`;
+      console.warn(`[voice] ${last}. Trying the next voice model.`);
+      continue; // the older models are always behind this one
+    }
     let res: Response;
     try {
       res = await fetch(`${API}/${encodeURIComponent(model)}:generateContent`, {
@@ -106,6 +131,46 @@ async function requestAudio(text: string, language: Language, voice: string, moo
   if (/HTTP 429/.test(last)) throw new VoiceQuotaError(`Gemini free voice limit reached (${last}).`);
   throw new Error(`Gemini voice failed (will retry): ${last}`);
 }
+
+/** Ask a 3.8 voice (Interactions API): the words and the way to say them are sent apart. */
+async function askWithStyleApart(model: string, text: string, voice: string, style: string, key: string): Promise<{ pcm?: Buffer; problem?: string }> {
+  try {
+    const res = await fetch(INTERACTIONS, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({
+        model,
+        store: false,
+        input: [{ type: "text", text, ...(style ? { annotations: [{ type: "speech_metadata", style }] } : {}) }],
+        response_format: { type: "audio" },
+        generation_config: { speech_config: [{ voice }] },
+      }),
+      signal: AbortSignal.timeout(120_000),
+    });
+    if (!res.ok) return { problem: `HTTP ${res.status} ${(await res.text()).replace(/\s+/g, " ").slice(0, 500)}` };
+    const data = (await res.json()) as { steps?: { content?: { type?: string; data?: string }[] }[] };
+    const audio = data.steps?.flatMap((s) => s.content ?? []).find((c) => c.type === "audio" && c.data)?.data;
+    if (!audio) return { problem: "the answer had no audio" };
+    const file = Buffer.from(audio, "base64");
+    if (file.toString("ascii", 0, 4) !== "RIFF") return { pcm: file }; // raw PCM, as the older models give
+    const [channels, rate] = [file.readUInt16LE(22), file.readUInt32LE(24)];
+    if (channels !== 1 || rate !== SAMPLE_RATE) return { problem: `unexpected audio (${channels} channels, ${rate} Hz)` };
+    return { pcm: wavToPcm(file) };
+  } catch (err) {
+    return { problem: (err as Error).message };
+  }
+}
+
+/**
+ * A voice that also reads its instructions, repeats itself or stops early has a length that cannot be right.
+ * Measured on 2026-12-25 (4 good and 4 bad recordings), length against our estimate:
+ * Nepali good 1.1-1.2, bad 2.2-2.3; English good 0.7-0.9, bad 1.6-1.9.
+ */
+function soundsWrong(pcm: Buffer, text: string, language: Language): string | undefined {
+  const ratio = pcmDurationMs(pcm) / speakingWeight(text, language);
+  return ratio > MOST_LENGTH[language] || ratio < 0.45 ? `the voice is ${ratio.toFixed(1)}x the expected length` : undefined;
+}
+const MOST_LENGTH: Record<Language, number> = { ne: 1.75, en: 1.3 };
 
 /** Estimated word times for `text`, stretched to fit `durationMs` exactly. */
 export function fitWords(text: string, language: Language, durationMs: number): WordTiming[] {

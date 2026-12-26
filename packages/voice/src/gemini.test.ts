@@ -4,8 +4,9 @@
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { geminiVoice, pickVoice, splitAtPauses, fitWords, speakingWeight, trimSilence, VoiceQuotaError } from "./gemini";
+import { spokenNumber } from "./mock";
 import { makeVoiceover } from "./voiceover";
-import { pcmDurationMs, SAMPLE_RATE, silence } from "./wav";
+import { pcmDurationMs, pcmToWav, SAMPLE_RATE, silence } from "./wav";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -116,4 +117,90 @@ test("'#N' takes the voices in turn, so every video changes voice", () => {
   assert.equal(pickVoice("Aoede,Charon", "#0"), "Aoede");
   assert.equal(pickVoice("Aoede,Charon", "#1"), "Charon");
   assert.equal(pickVoice("Aoede,Charon", "#2"), "Aoede");
+});
+
+/** STORY MOOD: a fake for both ways to ask. `answers` = what each model gives back. */
+function fakeMoodVoices(answers: Record<string, Buffer | number>) {
+  const calls: { model: string; url: string; body: any }[] = [];
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body));
+    const model = body.model ?? decodeURIComponent(url).match(/models\/([^:]+)/)![1]!;
+    calls.push({ model, url, body });
+    const answer = answers[model] ?? 429;
+    if (typeof answer === "number") return new Response("{}", { status: answer });
+    const data = answer.toString("base64");
+    return Response.json(body.model ? { steps: [{ content: [{ type: "audio", mime_type: "audio/wav", data }] }] } : { candidates: [{ content: { parts: [{ inlineData: { data } }] } }] });
+  }) as typeof fetch;
+  return calls;
+}
+const LITE = "gemini-3.8-flash-lite-tts";
+const LINE = "नेपालको यो हिमालको चुचुरोमा आजसम्म कसैले पाइला टेकेको छैन।";
+
+test("a story mood uses the 3.8 voice, and its instructions are never in the spoken text", async () => {
+  process.env.GEMINI_API_KEY = "test-key";
+  const pcm = tone(speakingWeight(LINE, "ne"));
+  const calls = fakeMoodVoices({ [LITE]: pcmToWav(pcm) });
+  const out = await geminiVoice(undefined, "mystery").speak(LINE, "ne");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]!.body.input[0].text, LINE);
+  assert.match(calls[0]!.body.input[0].annotations[0].style, /mystery/);
+  assert.ok(out.pcm.equals(pcm), "the WAV header must be taken off, or it clicks");
+});
+
+test("a 3.8 voice that is far too long (it read its instructions too) is not used", async () => {
+  const good = tone(speakingWeight(LINE, "ne"));
+  const calls = fakeMoodVoices({ [LITE]: pcmToWav(tone(speakingWeight(LINE, "ne") * 2.3)), "gemini-3.8-flash-tts": pcmToWav(good) });
+  assert.ok((await geminiVoice(undefined, "pride").speak(LINE, "ne")).pcm.equals(good));
+  assert.deepEqual(calls.map((c) => c.model), [LITE, "gemini-3.8-flash-tts"]);
+});
+
+test("3.8 voices used up or changed: the voice from before speaks, in its old way", async () => {
+  const pcm = tone(2000);
+  const calls = fakeMoodVoices({ [LITE]: 400, "gemini-3.8-flash-tts": 429, "gemini-3.1-flash-tts-preview": pcm });
+  assert.ok((await geminiVoice(undefined, "sad").speak(LINE, "ne")).pcm.equals(pcm));
+  assert.match(calls[2]!.body.contents[0].parts[0].text, /^Read this aloud/);
+  fakeMoodVoices({});
+  await assert.rejects(geminiVoice(undefined, "sad").speak(LINE, "ne"), VoiceQuotaError);
+});
+
+test("no mood (STORY_MOOD=off) and news never ask a 3.8 voice", async () => {
+  for (const mood of ["default", "news"] as const) {
+    const calls = fakeMoodVoices({ "gemini-3.1-flash-tts-preview": tone(1000) });
+    await geminiVoice(undefined, mood).speak(LINE, "ne");
+    assert.deepEqual(calls.map((c) => c.model), ["gemini-3.1-flash-tts-preview"]);
+  }
+});
+
+test("a big number takes as long as its words, so the cuts after it are right (test video, 2026-12-25)", () => {
+  // The English Everest voice: where it was silent, in seconds. Scene 2 ends with the number, at 12.1.
+  const quiet = [[1.45, 1.75], [4.9, 5.15], [7.9, 8.35], [8.95, 9.15], [12.1, 12.7], [16.9, 17.15], [22.75, 23.35], [26.15, 26.45], [27.35, 27.6], [28.5, 29.05]];
+  const pieces: Buffer[] = [];
+  let at = 0;
+  for (const [from, to] of quiet) {
+    pieces.push(tone((from! - at) * 1000), silence((to! - from!) * 1000));
+    at = to!;
+  }
+  pieces.push(tone((29.7 - at) * 1000));
+  const scenes = [
+    "Everest's height changed: 8,848.86 metres.",
+    "Nepal and China jointly announced it in December 2020. New figure: 8,848.86 metres.",
+    "China's older figure, 8,844.43 metres, measured only bare rock. Snow was left out.",
+    "The new figure adds the snow that sits on top of the rock.",
+    "Nepal's own surveyors stood on the summit in 2019. A first for Nepal.",
+    "Snow or rock height: which is right?",
+  ];
+  let end = 0;
+  const cuts = splitAtPauses(Buffer.concat(pieces), scenes.map((s) => speakingWeight(s, "en"))).map((p) => Math.round((end += pcmDurationMs(p)) / 100) / 10);
+  assert.ok(Math.abs(cuts[0]! - 5) < 0.2, `scene 1 ends at ${cuts[0]}`);
+  assert.ok(Math.abs(cuts[1]! - 12.4) < 0.4, `scene 2 ends at ${cuts[1]} (it was 9.05)`);
+  console.log("cuts", cuts.join(" "));
+});
+
+test("numbers as they are said", () => {
+  assert.equal(spokenNumber("8,848.86")!.join(" "), "eight thousand eight hundred forty eight point eight six");
+  assert.equal(spokenNumber("2020.")!.join(" "), "twenty twenty");
+  assert.equal(spokenNumber("२०२०")!.join(" "), "twenty twenty");
+  assert.equal(spokenNumber("95%")!.join(" "), "ninety five percent");
+  assert.equal(spokenNumber("2000")!.join(" "), "two thousand");
+  assert.equal(spokenNumber("snow"), null);
 });

@@ -159,7 +159,7 @@ export async function renderVideoV2(props: V2Props, outFile: string) {
 /** Render the thumbnail to `outFile` (.jpg). */
 export async function renderThumbnail(props: ThumbnailProps, outFile: string) {
   const serveUrl = await getBundle();
-  const inputProps = { ...withDefaults(props), compact: props.compact ?? false };
+  const inputProps = { ...withDefaults(props), compact: props.compact ?? false, fullPhoto: props.fullPhoto ?? false, textBlur: props.textBlur ?? false, behind: props.behind ?? null };
   const composition = await selectComposition({ serveUrl, id: "Thumbnail", inputProps, browserExecutable: browserExecutable() });
   await renderStill({
     serveUrl,

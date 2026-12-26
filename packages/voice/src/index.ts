@@ -30,6 +30,8 @@ export { edgeVoice, decodeToPcm } from "./edge";
 export { geminiVoice, pickVoice, VoiceQuotaError, splitAtPauses, fitWords, newsStyle, type VoiceMood } from "./gemini";
 import type { VoiceMood } from "./gemini";
 export { makeVoiceover, SCENE_GAP_MS, type Voiceover, type SceneTiming } from "./voiceover";
+export { clearVoice, fitPace, paceFor, voicePaceOn } from "./pace";
+export { realWordTimesOn, useRealWordTimes } from "./align";
 export { buildCues, toSrt, toVtt, formatTime, type Cue } from "./subtitles";
 export { pcmToWav, wavToPcm, silence, pcmDurationMs } from "./wav";
 export type { VoiceProvider, WordTiming, SpeechResult } from "./types";

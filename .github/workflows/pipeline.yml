@@ -144,14 +144,52 @@ jobs:
       PERSON_SHORTS: ${{ vars.PERSON_SHORTS }}
       # Person videos (full + shorts): PERSON_NO_PHOTO=go = make it even with no free photo of the person.
       PERSON_NO_PHOTO: ${{ vars.PERSON_NO_PHOTO }}
+      # PERSON_SHARE_ALIKE=on = also use CC BY-SA photos of the person (default off: owner decides).
+      PERSON_SHARE_ALIKE: ${{ vars.PERSON_SHARE_ALIKE }}
       # PERSON_FIRST=off = the person photo check runs only after the research (docs/person-first.md).
       PERSON_FIRST: ${{ vars.PERSON_FIRST }}
+      # TOPIC_REPEAT=off = the AI may pick a subject again; TOPIC_REPEAT_DAYS = days a subject is blocked (default 45).
+      TOPIC_REPEAT: ${{ vars.TOPIC_REPEAT }}
+      TOPIC_REPEAT_DAYS: ${{ vars.TOPIC_REPEAT_DAYS }}
+      # TITLE_RULES=v1 = titles as before; TOPIC_FOCUS=off = no weekly limit for world topics (docs/titles-and-topics.md).
+      TITLE_RULES: ${{ vars.TITLE_RULES }}
+      TOPIC_FOCUS: ${{ vars.TOPIC_FOCUS }}
+      # SOCIAL_TAGS=off = 3 hashtags on a short and no line with our own handles (before 2026-12-23). docs/social-tags.md
+      SOCIAL_TAGS: ${{ vars.SOCIAL_TAGS }}
+      # FIRST_SECONDS=off = pop text, follow pill and scene 2 as before 2026-12-22 (docs/first-seconds.md).
+      FIRST_SECONDS: ${{ vars.FIRST_SECONDS }}
+      # ON_SUBJECT=off = pictures and prompts as before; SCRIPT_SHAPES=off = always the same script shape (docs/on-subject.md).
+      ON_SUBJECT: ${{ vars.ON_SUBJECT }}
+      SCRIPT_SHAPES: ${{ vars.SCRIPT_SHAPES }}
+      # SHORT_UPGRADES=off = first 8 seconds, hook text, graphics and last question as before 2026-12-26 (docs/short-upgrades.md).
+      SHORT_UPGRADES: ${{ vars.SHORT_UPGRADES }}
+      # SHORT_FACTS=off = normal shorts are researched as before 2026-12-22 (docs/short-facts.md).
+      SHORT_FACTS: ${{ vars.SHORT_FACTS }}
+      # VOICE_PACE=off = the voice keeps its own speed (docs/night-fixes-2026-12-24.md).
+      VOICE_PACE: ${{ vars.VOICE_PACE }}
+      # STORY_MOOD=off = the voice and music from before 2026-12-26; REAL_WORD_TIMES=off = estimated subtitle times (docs/voice-and-sound.md).
+      STORY_MOOD: ${{ vars.STORY_MOOD }}
+      REAL_WORD_TIMES: ${{ vars.REAL_WORD_TIMES }}
+      # MAP_ZOOM=off = no map; COUNT_UP=off = the old rolling digits; REAL_SOUNDS=off = the code-made sounds (docs/looks-and-map.md).
+      MAP_ZOOM: ${{ vars.MAP_ZOOM }}
+      COUNT_UP: ${{ vars.COUNT_UP }}
+      REAL_SOUNDS: ${{ vars.REAL_SOUNDS }}
+      # PHOTO_DEPTH=off = photos move flat; THUMB_DEPTH=off = no number behind the subject; CLIP_LIBRARY=off = search only (docs/clips-and-depth.md).
+      PHOTO_DEPTH: ${{ vars.PHOTO_DEPTH }}
+      THUMB_DEPTH: ${{ vars.THUMB_DEPTH }}
+      CLIP_LIBRARY: ${{ vars.CLIP_LIBRARY }}
+      # VIDEO_LOOKS = the designs to choose from: documentary, magazine, cinema, pop. Empty = documentary.
+      VIDEO_LOOKS: ${{ vars.VIDEO_LOOKS }}
+      # GEMINI_VISION_MODEL=gemini-flash-latest = Flash checks the pictures first, as before 2026-12-22.
+      GEMINI_VISION_MODEL: ${{ vars.GEMINI_VISION_MODEL }}
       # FULL_RESEARCH=strict = a full video with no web search stops (as before 2026-12-21).
       FULL_RESEARCH: ${{ vars.FULL_RESEARCH }}
       # Seconds Gemini may take to answer with Google Search (default 150).
       GEMINI_SEARCH_TIMEOUT_SECONDS: ${{ vars.GEMINI_SEARCH_TIMEOUT_SECONDS }}
       # THUMB_TEXT=big = the big thumbnail words and red number box from before 2026-12-11.
       THUMB_TEXT: ${{ vars.THUMB_TEXT }}
+      # THUMB_LOOK=old = photo in the middle, blur, sun rays and frame (before 2026-12-22). docs/thumbnail-full-photo.md
+      THUMB_LOOK: ${{ vars.THUMB_LOOK }}
       CHANNEL_NAME: ${{ vars.CHANNEL_NAME || 'DualFlow' }}
       # Look of the video: Word Pop subtitles and a 2-second intro with sound (README "Video look").
       SUBTITLE_STYLE: ${{ vars.SUBTITLE_STYLE || 'word-pop' }}
@@ -198,6 +236,8 @@ jobs:
       # A full video renders one language at a time (two big renders at once ran out of memory).
       WORKER_CONCURRENCY: ${{ (inputs.full_video || github.event.schedule == '5 16 * * 4') && '1' || '2' }}
       WORKER_MAX_MINUTES: ${{ (inputs.full_video || github.event.schedule == '5 16 * * 4') && '270' || '80' }}
+      # A normal run leaves the steps of a full video for its own run ("Full video - resume", started by the backup timer).
+      FULL_VIDEO_STEPS: ${{ (inputs.full_video || inputs.remake_latest || inputs.redo_nepali || github.event.schedule == '5 16 * * 4') && 'on' || 'off' }}
       # A full video's render job runs long: never take it for a crashed job (see packages/queue).
       QUEUE_LOCK_MINUTES: ${{ (inputs.full_video || github.event.schedule == '5 16 * * 4') && '280' || '20' }}
       # Uploads to social channels (see docs/social-setup.md). Off until PUBLISH_ENABLED=true.
@@ -259,6 +299,27 @@ jobs:
           pnpm install --frozen-lockfile
           pip install -r packages/voice/python/requirements.txt
           ffmpeg -version >/dev/null && ffmpeg -version | head -n 1
+      # PHOTO DEPTH: a free model that sees what is near and far in a photo (Depth Anything V2 Small, Apache-2.0, 99 MB).
+      # Not needed for a video: when a step here fails, photos and thumbnails look as before.
+      - uses: actions/cache@v4
+        id: depth
+        continue-on-error: true
+        with:
+          path: ~/.cache/depth
+          key: depth-anything-v2-vits-d2b11a11
+      - name: Photo depth model
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          pip install -q -r packages/video/python/requirements.txt
+          FILE="$HOME/.cache/depth/vits.onnx"
+          SUM=d2b11a11c1d4a12b47608fa65a17ee9a4c605b55ee1730c8e3b526304f2562be
+          mkdir -p "$(dirname "$FILE")"
+          if ! echo "$SUM  $FILE" | sha256sum -c --status 2>/dev/null; then
+            curl -fsSL --retry 3 -o "$FILE" https://github.com/fabio-sim/Depth-Anything-ONNX/releases/download/v2.0.0/depth_anything_v2_vits.onnx
+            echo "$SUM  $FILE" | sha256sum -c || { rm -f "$FILE"; exit 1; }
+          fi
+          echo "DEPTH_MODEL=$FILE" >> "$GITHUB_ENV"
       - name: Check settings
         run: |
           if [ -z "$DATABASE_URL" ]; then echo "::error::Add the DATABASE_URL secret (see README, Free plan setup)"; exit 1; fi

@@ -39,12 +39,14 @@
 import { prisma, recordStoryMade, shortStoriesMadeSince } from "@dualflow/db";
 import { enqueue, isResting } from "@dualflow/queue";
 import { GEMINI_REQUESTS_PER_STORY, GROWTH_CATEGORY, JOB_NAMES, LANGUAGES } from "@dualflow/shared";
-import { aiProvider, currentQuotaDayStart, nextQuotaReset, suggestTopic, topicNotes } from "@dualflow/ai";
-import { calendarNote, growthSettings, nextSeriesEpisode } from "./growth-topic";
+import { aiProvider, currentQuotaDayStart, nextQuotaReset, RECENT_TOPICS, suggestTopic, topicNotes } from "@dualflow/ai";
+import { calendarNote, growthSettings, nextSeriesEpisode, WORLD_SERIES } from "./growth-topic";
 import { geminiDailyLimit } from "./budget";
 import { createPoliticsTopic, isPoliticsTurn, politicsSettings } from "./politics-topic";
 import { applyDashboardAiChoice } from "./ai-choice";
 import { personFirstCheck } from "./person-first";
+import { subjectPictureCheck } from "./subject-pictures";
+import { topicNumberCheck } from "./topic-numbers";
 
 /** Midnight of today in the given time zone, as a UTC Date. */
 export function startOfLocalDay(timeZone: string, now = new Date()): Date {
@@ -115,7 +117,7 @@ async function main() {
 
   // Bulk uploads (your own finished videos) are stories too, but they are not counted.
   const made = { workspaceId: workspace.id, topic: { source: { not: "UPLOAD" as const } } };
-  const generating = await prisma.story.findMany({ where: { ...made, status: "GENERATING" }, select: { id: true, run: true } });
+  const generating = await prisma.story.findMany({ where: { ...made, status: "GENERATING" }, select: { id: true, run: true, format: true } });
   let busy = 0;
   let waitingUntil: Date | null = null;
   for (const s of generating) {
@@ -132,6 +134,11 @@ async function main() {
       });
       await prisma.variant.updateMany({ where: { storyId: s.id, status: "GENERATING" }, data: { status: "FAILED" } });
       console.log(`Story ${s.id} was stuck (no step left in the queue). Marked as failed.`);
+      continue;
+    }
+    // A full video is made in its own run, so it never stops the two shorts of the night.
+    if (s.format === "LONG") {
+      console.log(`Full video ${s.id} is still being made in its own run. Not waiting for it.`);
       continue;
     }
     // Resting because the AI was busy (resume.ts): it continues by itself later,
@@ -220,17 +227,22 @@ async function main() {
       const recent = await prisma.topic.findMany({
         where: { workspaceId: workspace.id, source: { not: "UPLOAD" } },
         orderBy: { createdAt: "desc" },
-        take: 60,
-        select: { title: true },
+        take: RECENT_TOPICS,
+        select: { title: true, createdAt: true },
       });
       const brand = await prisma.brandProfile.findUnique({ where: { workspaceId: workspace.id } });
       const pick = await nextSeriesEpisode(workspace.id, await growthSettings(workspace.id));
       const { idea, costs } = await suggestTopic({
-        recentTitles: recent.map((t) => t.title),
+        recentTitles: recent.slice(0, 60).map((t) => t.title),
+        recent,
         niche: process.env.AUTO_TOPIC_NICHE || brand?.niche || undefined,
         series: pick ? { name: pick.series.nameEn, episode: pick.episode, brief: pick.series.brief } : undefined,
+        // World Mystery and Festival Facts may be about the world; every other video follows the weekly limit.
+        worldAllowed: pick?.series.id === WORLD_SERIES || Boolean(pick?.series.calendar),
         extra: [calendarNote(), pick?.note].filter(Boolean).join("\n"),
         hasPersonPhotos: personFirstCheck(),
+        numberProblem: topicNumberCheck(),
+        pictureProblem: subjectPictureCheck(),
       });
       topic = await prisma.topic.create({
         data: {

@@ -20,16 +20,29 @@ import {
   pickBestHook,
   pivotAndEndingRules,
   retentionProblems,
+  firstSecondsOn,
+  shortUpgradesOn,
+  SHORT_MAX_GRAPHICS,
+  onSubjectOn,
   retentionRulesOn,
+  RETENTION_LINE_WORDS,
   RETENTION_TARGET_WORDS,
+  TOO_SHORT,
   scriptProblems,
   stripLabels,
   subjectWords,
   subjectRulesOn,
   thumbnailMatchesTitle,
+  pickTitle,
+  titleProblems,
+  titleRulesOn,
+  TITLE_PROMPT,
+  titleWithNepal,
   videoStyle,
   type Language,
 } from "@dualflow/shared";
+import { SUBJECT_META_RULES, subjectPartsRules, subjectScriptRules } from "./subject-prompts";
+import { isBusyError } from "./busy";
 import { claude, currentModel, fallbackOptions } from "./client";
 import { claudeCost, type CostLine } from "./cost";
 import type { Research } from "./research";
@@ -38,7 +51,8 @@ import { withGeminiBackup } from "./provider";
 import { askGeminiJson } from "./gemini";
 
 export const ScriptSchema = z.object({
-  title: z.string().describe("Video title in the target language, max 90 characters"),
+  title: z.string().describe("Video title in the target language, max 90 characters (shorter when the rules say so)"),
+  titleOptions: z.array(z.string()).optional().describe("Only when the rules ask for it: 3 more titles, target language, in the way the rules say"),
   description: z.string().describe("Video description in the target language, 2-4 short paragraphs"),
   hashtags: z
     .array(z.string())
@@ -99,7 +113,7 @@ export const ScriptSchema = z.object({
     )
     .default([])
     .describe("0-3 animated cards for striking numbers, years, dates or times that the narration says (at most one per scene)"),
-  followText: z.string().default("").describe("Short follow message, target language, e.g. 'Follow for Part 2'"),
+  followText: z.string().default("").describe("Short follow message, target language, e.g. 'Follow for more facts'"),
   payoffText: z
     .string()
     .default("")
@@ -107,7 +121,7 @@ export const ScriptSchema = z.object({
   popText: z
     .string()
     .default("")
-    .describe("SHORTS: 1-3 words, target language, that pop big on screen at second 4: the key word of the 'why' (e.g. 'Himalayan forests', 'हिमाली जङ्गल'). Empty for full videos"),
+    .describe("SHORTS: 1-3 words, target language, that pop big on screen around second 4: strong words of scene 2 (e.g. 'Himalayan forests', 'हिमाली जङ्गल'). Empty for full videos"),
   commentQuestion: z
     .string()
     .default("")
@@ -160,6 +174,11 @@ export const ScriptSchema = z.object({
     .describe("FULL VIDEOS with hook moments only (otherwise empty): one on-screen hook per hook moment, same order, target language, under 8 words, the number or comparison first"),
 });
 export type Script = z.infer<typeof ScriptSchema>;
+
+/** TITLE_RULES=v1 = the block as it is; otherwise its two title lines are replaced by the new title rules. */
+function withTitleRules(block: string): string {
+  return titleRulesOn() ? block.replace(/^- title:.*\n {2}No clickbait.*$/m, TITLE_PROMPT) : block;
+}
 
 /** Language-specific writing rules. The Nepali rules are what make the voice sound natural. */
 const STYLE: Record<Language, string> = {
@@ -247,9 +266,18 @@ const RETENTION_SCRIPT_RULES = `- Scene 1 is the hook: one sentence under 8 word
   3 legend the record / rescue / first, ONLY as the facts state it (never "40+" or other counts the facts do not give)
   4 payoff "Everest is not conquered by boots. It is carried by Sherpas."
   5 ask    "Who is your Himalayan hero?"
-- payoffText: 2-4 words that pop big when the "payoff" scene starts (e.g. "Carried by Sherpas"), target language.
+- payoffText: 2-4 words that pop big when the "payoff" scene starts (e.g. "Carried by Sherpas"), target language. A value with its unit is never cut short.
 - At most 3 numbers in the WHOLE short. Plain words a 12-year-old knows (explain science with an everyday picture, not a term).
 - No filler ("interestingly", "let's find out"). Each fact only once. Energetic, curious, spoken style.`;
+
+/**
+ * FIRST 8 SECONDS (2026-12-22): viewers leave while scene 2 is spoken, because it often says the hook again in
+ * other words. No example facts here on purpose: the AI copies them. FIRST_SECONDS=off = not in the prompt.
+ */
+const SECOND_LINE_RULES = `- SCENE 2 decides if the viewer stays (seconds 3-8). Its FIRST sentence is at most 9 words and gives something NEW:
+  the reason, a contrast, a danger, or somebody (a person, an animal, the mountain) DOING something the viewer can picture.
+  WRONG: the hook's claim again in other words, a second number about the same thing, a definition, an "official" height or date.
+  Test: cover the hook. If scene 2 tells the viewer the same thing, write it again.`;
 
 /** Fix list: the caption is 2 lines + question + max 3 hashtags (no labels, no 10+ hashtags). */
 const RETENTION_META_RULES = `Title, description, hashtags and thumbnail (they must match the video exactly):
@@ -303,6 +331,14 @@ type ScriptInput = {
   headlines?: { title: string; publisher: string }[];
   /** PERSON SHORTS: a short about one real person (gets 1-3 documentary cards, like a full video). */
   personShort?: boolean;
+  /** SHORT FACTS: numbers from the topic or the plan that no real page confirms. The script must not say them. */
+  avoidNumbers?: string[];
+  /** STORY NUMBER: the one number both languages say. `rule` goes into the prompt, `hookOk` checks an opening line. */
+  storyNumber?: { rule: string; hookOk: (line: string) => boolean };
+  /** May a script that is ONLY too short be asked again (1 more AI request)? The worker says yes when enough free requests are left. */
+  mayAskLonger?: boolean;
+  /** How long to wait before asking a busy AI for the longer version again (default 30 s). */
+  busyWaitMs?: number;
 };
 
 /** The same prompt is used by Claude and by Gemini. */
@@ -318,11 +354,15 @@ function scriptPrompt(input: ScriptInput): { system: string; prompt: string } {
   const v3 = isV3(input);
   // FIX LIST (2026-12-10): 25-30 s, surprise first, question at the end (V3 shorts only).
   const fix = v3 && retentionRulesOn();
+  // ON SUBJECT (ON_SUBJECT=off = the older blocks): one picture rule and no example facts. A person short keeps its own
+  // rules, because its pictures must NOT name the person (stock sites have no real people).
+  const clean = fix && onSubjectOn() && !input.personShort;
   const subject = research.subject?.trim() || research.focus?.trim() || input.title;
   const length =
     input.format === "SHORT"
       ? fix
-        ? `The whole script must take about 25-30 seconds to speak: about ${RETENTION_TARGET_WORDS[language]} ${language === "ne" ? "Nepali" : "English"} words IN TOTAL. Shorter is better than longer.`
+        ? `The whole script must take about 25-30 seconds to speak: about ${RETENTION_TARGET_WORDS[language]} ${language === "ne" ? "Nepali" : "English"} words IN TOTAL.
+Under 25 seconds is too short: write ${RETENTION_LINE_WORDS[language]} words for EACH scene between the hook and the last question (two short sentences: the point, then a detail from the facts that shows it). Never fill with empty words.`
         : videoStyle() === "v2"
         ? "The whole script must take about 30-45 seconds to speak."
         : "The whole script must take about 40-55 seconds to speak."
@@ -350,16 +390,20 @@ Rules (the picture changes with every scene, so the words must fit the picture):
 - Each entry says ONLY that scene's "say" idea, and talks about what is "on screen" at that moment.
   Never talk about the next scene's thing early, and never go back to an earlier one.
 - Each entry: one or two short sentences, at most ${MAX_SCENE_WORDS[language]} words.
-${long ? LONG_SCRIPT_RULES : fix ? RETENTION_SCRIPT_RULES : v3 ? V3_SCRIPT_RULES(input.title) : videoStyle() === "v2" ? V2_SCRIPT_RULES : CLASSIC_SCRIPT_RULES}
+${long ? LONG_SCRIPT_RULES : fix ? `${clean ? subjectScriptRules(input.title) : RETENTION_SCRIPT_RULES}${firstSecondsOn() ? `\n${SECOND_LINE_RULES}` : ""}` : v3 ? V3_SCRIPT_RULES(input.title) : videoStyle() === "v2" ? V2_SCRIPT_RULES : CLASSIC_SCRIPT_RULES}
 - Plain spoken words only: no emojis, hashtags, brackets, stage directions or "Scene 1:" labels.
 
-${v3 ? `${V3_PARTS_RULES(subject)}
+${clean ? `${subjectPartsRules(subject)}
 
-${fix ? RETENTION_META_RULES : V3_META_RULES}
+${withTitleRules(SUBJECT_META_RULES)}
+
+` : v3 ? `${V3_PARTS_RULES(subject)}
+
+${withTitleRules(fix ? RETENTION_META_RULES : V3_META_RULES)}
 
 Ignore the older picture rules below where they disagree with the two blocks above.
 
-` : ""}Pictures inside a line ("parts"):
+` : ""}${clean ? "" : `Pictures inside a line ("parts"):
 - Cut each line into 1-3 parts, word for word, so that the picture can change the moment
   the narrator names a new thing. In Style V2 cut every line of more than 6 words into 2-3 parts, and give
   each part a DIFFERENT picture: when a line keeps talking about one thing (for example Nepal's flag),
@@ -375,16 +419,16 @@ Ignore the older picture rules below where they disagree with the two blocks abo
 - mustShow says exactly what that picture must show (a picture check rejects wrong pictures).
 ${videoStyle() === "v2" ? "" : '- The call to action is one part, visualQuery "smartphone like button".'}
 
-On-screen text (target language):
+`}On-screen text (target language):
 - hookLines: 1-2 short lines for the first frame (a promise or shock, 2-4 words each). hookHighlight: the line with the surprise.
 - topicChip: 2-3 words naming the topic.
 - emphasis: 1-2 key words per scene, copied exactly as written in the narration.
 - cards: for each striking number, year, date or time in the narration (${long ? "4-8" : v3 ? `0-${MAX_SHORT_CARDS}` : "0-3"} in total), an animated card
   on that scene: kind "number" (counts up), "year" (digits roll), "date" (calendar flips), "time" (clock turns).${subjectRulesOn() ? CARD_TIMING_RULES : ""}
-${subjectRulesOn() ? `- title: name the subject (${subject}) in its first words, in the target language, and keep the big number when the story has one.\n` : ""}- followText: ${long ? 'a short "Subscribe for more" message.' : 'a short "Follow for Part 2" message.'}
+${titleRulesOn() && !input.politics ? (v3 ? "" : `${TITLE_PROMPT}\n`) : subjectRulesOn() ? `- title: name the subject (${subject}) in its first words, in the target language, and keep the big number when the story has one.\n` : ""}- followText: ${long ? 'a short "Subscribe for more" message.' : 'a short "Follow for more facts" message. Never promise a "Part 2": there is none.'}
 - commentQuestion: one easy question about this topic for the pinned comment (answerable in 1-3 words).
-${fix ? "- popText: 1-3 words that pop big on screen at second 4 (the key word of the 'why' scene, target language).\n" : ""}
-${input.politics ? NEWS_CARD_RULES(input) : fullCardsFor(input) ? FULL_CARD_RULES(input) : "- newsCards and people: leave empty."}
+${fix ? (firstSecondsOn() ? "- popText: 1-3 words copied EXACTLY, letter for letter, from the first sentence of scene 2 (its strongest words). They pop big while the voice says them.\n" : "- popText: 1-3 words that pop big on screen at second 4 (the key word of the 'why' scene, target language).\n") : ""}
+${input.politics ? NEWS_CARD_RULES(input) : fullCardsFor(input) ? FULL_CARD_RULES(input) : shortGraphicsFor(input) ? SHORT_GRAPHIC_RULES : "- newsCards and people: leave empty."}
 
 Summary:
 ${research.summary}
@@ -395,7 +439,7 @@ ${factsText}
 Scenes:
 ${scenesText}
 ${chaptersText}${hooksText}
-${LANGUAGE_REMINDER[language]}${input.extraNote ? `\n\n${input.extraNote}` : ""}`,
+${LANGUAGE_REMINDER[language]}${input.avoidNumbers?.length ? `\n\nNOT CONFIRMED by any page: ${input.avoidNumbers.join(", ")}. Never use these numbers anywhere (narration, title, description, hook, cards), even if the topic or a scene has them. Use a number from the facts, or say it without one.` : ""}${input.storyNumber ? `\n\n${input.storyNumber.rule}` : ""}${input.extraNote ? `\n\n${input.extraNote}` : ""}`,
   };
 }
 
@@ -444,6 +488,20 @@ export function fullCardsFor(input: Pick<ScriptInput, "format" | "politics" | "p
   if (input.format === "SHORT") return Boolean(input.personShort) && personShortsOn();
   return input.format === "LONG" && fullCardsOn();
 }
+
+/** SHORT UPGRADES (2026-12-25; SHORT_UPGRADES=off = none): a normal short may show one comparison or timeline. */
+export function shortGraphicsFor(input: Pick<ScriptInput, "format" | "politics" | "personShort">): boolean {
+  return isV3(input) && !input.personShort && shortUpgradesOn();
+}
+
+const SHORT_GRAPHIC_RULES = `- newsCards: 0-${SHORT_MAX_GRAPHICS} graphic, only when ONE fact below really compares or changes; otherwise leave it empty (most videos).
+  Put it on the scene that says it, never on scene 1 or the last scene, and give that scene no entry in "cards". Kinds:
+  compare: 2-3 bars of the same measure. points: when = the number as digits WITH its unit, the same unit in every bar
+    ("[number] m"), label = who or what (1-3 words). The video's subject first.
+  timeline: 2-3 years from the facts, oldest first. points: when = the year, label = what happened (2-4 words).
+  title = 2-4 words. Never the two ends of a range ("3,000-4,500 m"), never a number that is not in the facts.
+  Do NOT use any other kind. Titles, labels and units in the target language.
+- people: leave empty.`;
 
 /** PERSON SHORTS: at most 3 cards in a 25-30 s short (a card every few seconds would hide the pictures). */
 export const PERSON_SHORT_MAX_CARDS = 3;
@@ -556,6 +614,7 @@ function normalise(script: Script, format: "SHORT" | "LONG" = "SHORT"): Script {
   return {
     ...script,
     title: nfc(script.title),
+    titleOptions: script.titleOptions?.map(nfc),
     description: nfc(script.description),
     thumbnailHeadline: nfc(script.thumbnailHeadline),
     hashtags: script.hashtags.map(nfc),
@@ -670,6 +729,21 @@ export function isV3(input: Pick<ScriptInput, "format" | "politics">): boolean {
   return contentRules() === "v3" && videoStyle() === "v2" && input.format === "SHORT" && !input.politics;
 }
 
+const cleanTitle = (title: string) => stripLabels(title).replace(/\s*#[\p{L}\p{M}\p{N}_]+/gu, "").trim();
+
+/** TITLE RULES: the best of the AI's title and its titleOptions (plain code, no AI call). TITLE_RULES=v1 = the AI's title. */
+export function bestTitle(script: Pick<Script, "title" | "titleOptions" | "topicChip">, research: Pick<Research, "subject" | "focus"> & Partial<Pick<Research, "facts" | "summary">>): string {
+  const own = cleanTitle(script.title);
+  if (!titleRulesOn()) return own;
+  const known = research.facts?.length ? factNumbers({ facts: research.facts, summary: research.summary ?? "" }) : undefined;
+  const nepal = /nepal/i.test([research.subject, research.focus, research.summary ?? "", ...(research.facts ?? []).map((f) => f.claim)].join(" "));
+  const ctx = { subject: subjectWords(research.subject, research.focus, script.topicChip), known, nepal };
+  const best = titleWithNepal(pickTitle([own, ...(script.titleOptions ?? []).map(cleanTitle)], ctx), { nepal, subject: subjectWords(research.subject) });
+  const left = titleProblems(best);
+  console.log(`[title] "${best}"${best !== own ? ` instead of "${own}"` : ""}${left.length ? ` (still: ${left.join(", ")})` : ""}`);
+  return best;
+}
+
 /**
  * CONTENT RULES V3, after the AI answered (plain code, no AI call, so it is free):
  *   1. HOOK: scene 1 becomes the strongest of the AI's hook options (number first, short, names the subject).
@@ -680,7 +754,7 @@ export function isV3(input: Pick<ScriptInput, "format" | "politics">): boolean {
  *   5. THUMBNAIL words repeat the title's number.
  * `hookStrong` = false when even the best hook has no number or comparison (the caller asks once more).
  */
-export function applyV3(script: Script, research: Pick<Research, "subject" | "focus" | "visualPlan">): { script: Script; hookStrong: boolean; hookScore: number } {
+export function applyV3(script: Script, research: Pick<Research, "subject" | "focus" | "visualPlan"> & Partial<Pick<Research, "facts" | "summary">>, hookOk?: (line: string) => boolean): { script: Script; hookStrong: boolean; hookScore: number } {
   const subject = subjectWords(research.subject, research.focus);
   const out: Script = { ...script, scenes: script.scenes.map((sc) => ({ ...sc, parts: sc.parts.map((p) => ({ ...p })) })) };
 
@@ -689,7 +763,10 @@ export function applyV3(script: Script, research: Pick<Research, "subject" | "fo
   let hookStrong = true;
   let hookScore = 0;
   if (first && first.order === 1) {
-    const best = pickBestHook([first.text, ...(out.hookOptions ?? [])].map(cleanLine), { subject: [...subject, ...subjectWords(out.topicChip)] });
+    const hooks = [first.text, ...(out.hookOptions ?? [])].map(cleanLine);
+    // STORY NUMBER: a hook with the number both languages use wins over a "stronger" one with another number.
+    const right = hookOk ? hooks.filter((h) => h && hookOk(h)) : [];
+    const best = pickBestHook(right.length ? right : hooks, { subject: [...subject, ...subjectWords(out.topicChip)] });
     if (best) {
       hookScore = best.score;
       hookStrong = hookIsStrong(best.text);
@@ -727,7 +804,7 @@ export function applyV3(script: Script, research: Pick<Research, "subject" | "fo
   }
 
   // 4. Clean title and description.
-  out.title = stripLabels(out.title).replace(/\s*#[\p{L}\p{M}\p{N}_]+/gu, "").trim();
+  out.title = bestTitle(out, research);
   out.description = stripLabels(out.description)
     .split("\n")
     .map((l) => l.replace(/(^|\s)#[\p{L}\p{M}\p{N}_]+/gu, "").trimEnd())
@@ -750,13 +827,15 @@ export function applyV3(script: Script, research: Pick<Research, "subject" | "fo
 }
 
 const WEAK_HOOK = "the hook has no big number or comparison";
+const NO_STORY_NUMBER = "the hook does not say the story's number";
 
 /** What is still wrong with a V3 short after applyV3 (empty = fine). */
-export function v3Problems(p: { script: Script; hookStrong: boolean }, fix?: { language: Language }): string[] {
+export function v3Problems(p: { script: Script; hookStrong: boolean }, fix?: { language: Language }, hookOk?: (line: string) => boolean): string[] {
   const lines = [...p.script.scenes].sort((a, b) => a.order - b.order).map((sc) => sc.text);
   const out = [...(p.hookStrong ? [] : [WEAK_HOOK]), ...scriptProblems({ lines, title: p.script.title })];
   // FIX LIST (2026-12-10): surprise-first hook, 25-30 s, a short question at the end.
   if (fix) for (const r of retentionProblems({ lines, language: fix.language })) if (!(r.includes("surprise") && out.includes(WEAK_HOOK))) out.push(r);
+  if (hookOk && lines[0] && !hookOk(lines[0])) out.push(NO_STORY_NUMBER);
   return out;
 }
 
@@ -765,10 +844,12 @@ export function retryNote(problems: string[]): string {
   const say: string[] = [];
   for (const p of problems) {
     if (p === WEAK_HOOK) say.push("Scene 1 and every hookOption MUST say the big number or comparison from the facts in the first 4 words.");
+    else if (p === NO_STORY_NUMBER) say.push("Scene 1 and every hookOption MUST say THE STORY'S NUMBER given above, and no other number.");
     else if (p.startsWith("worn-out line")) say.push(`Your last answer used a worn-out line (${p.replace("worn-out line: ", "")}). Write the middle scene in fresh words that fit THIS subject.`);
     else if (p.includes("repeats the title")) say.push('Your last line repeated the title. End with ONE new vivid detail or a short question that flows back into the hook; never start it with "That\'s why".');
-    else if (p.includes("surprise first")) say.push('Scene 1 must SAY THE SURPRISE in its first 4 words (a number, a record or a comparison, e.g. "9% of Earth\'s birds live here."). Never start with "Discover", "Learn", "Meet" or "Did you know".');
+    else if (p.includes("surprise first")) say.push('Scene 1 must SAY THE SURPRISE in its first 4 words (a number, a record or a comparison). Never start with "Discover", "Learn", "Meet" or "Did you know".');
     else if (p.startsWith("too long")) say.push(`Your script was ${p.replace("too long ", "")}: it must take only 25-30 seconds. Keep ONE fact and its payoff, cut every side fact, and use shorter sentences.`);
+    else if (p.startsWith(TOO_SHORT)) say.push(`Your script was ${p.replace(`${TOO_SHORT} `, "")}: it must take 25-30 seconds. Give each middle scene a second short sentence with one more detail FROM THE FACTS. No new numbers, no empty words, and keep the hook short.`);
     else if (p.includes("short question")) say.push('The LAST scene must be ONE short question people can answer in about 3 words, ending with "?" (e.g. "Which one would you visit?").');
   }
   return `Fix these in your new answer:\n- ${say.join("\n- ")}`;
@@ -778,23 +859,43 @@ export async function writeScript(input: ScriptInput): Promise<{ script: Script;
   const result = await writeScriptChecked(input);
   if (isV3(input) && !isMockAI()) {
     const fix = retentionRulesOn() ? { language: input.language } : undefined;
-    let polished = applyV3(result.script, input.research);
-    const problems = v3Problems(polished, fix);
-    if (problems.length) {
+    const hookOk = input.storyNumber?.hookOk;
+    let polished = applyV3(result.script, input.research, hookOk);
+    const problems = v3Problems(polished, fix, hookOk);
+    // Only too short: a video that is a few seconds short is better than a night video lost to the free limit.
+    const onlyShort = problems.length > 0 && problems.every((p) => p.startsWith(TOO_SHORT));
+    if (onlyShort && !input.mayAskLonger) {
+      console.warn(`Script (${input.language}): ${problems.join("; ")}. Kept: the free AI requests are needed for the other scripts.`);
+    } else if (problems.length) {
       // A weak hook, a worn-out middle line or an ending that repeats the title: ask ONCE more with every
       // reason in one note (one extra AI call at most, so the free Gemini limit is not used up).
       console.warn(`Script (${input.language}): ${problems.join("; ")}. Asking once more.`);
-      const again = await writeScriptOnce({ ...input, extraNote: retryNote(problems) });
-      const second = applyV3(again.script, input.research);
+      const askAgain = () => writeScriptOnce({ ...input, extraNote: retryNote(problems) });
+      const again = await askAgain().catch(async (err: Error) => {
+        // "Busy" (503) often lasts only seconds, and an unanswered request is not counted: one more try after a short wait.
+        if (!onlyShort || !isBusyError(err)) throw err;
+        console.warn(`Script (${input.language}): the AI is busy, asking for the longer version once more in a moment.`);
+        await new Promise((r) => setTimeout(r, input.busyWaitMs ?? 30_000));
+        return askAgain();
+      }).catch((err: Error) => {
+        // Only a short script and the AI is busy now: use the script we have instead of starting the step again.
+        if (!onlyShort) throw err;
+        console.warn(`Script (${input.language}): no longer version (${err.message.slice(0, 120)}). Kept the first one.`);
+        return { script: result.script, costs: [] as CostLine[] };
+      });
+      const second = applyV3(again.script, input.research, hookOk);
       result.costs.push(...again.costs);
       // Keep the answer with fewer problems (a tie: the stronger hook).
-      const secondProblems = v3Problems(second, fix);
+      const secondProblems = v3Problems(second, fix, hookOk);
       if (secondProblems.length < problems.length || (secondProblems.length === problems.length && second.hookScore >= polished.hookScore)) polished = second;
-      const left = v3Problems(polished, fix);
+      const left = v3Problems(polished, fix, hookOk);
       if (left.length) console.warn(`Script (${input.language}): still ${left.join("; ")} (kept the better answer).`);
     }
     result.script = polished.script;
+  } else if (!input.politics && !isMockAI() && titleRulesOn()) {
+    result.script.title = bestTitle(result.script, input.research); // full videos
   }
+  if (result.costs.length) console.log(`Script (${input.language}): written by ${[...new Set(result.costs.map((c) => c.provider))].join(", ")} (${result.costs.length} request(s)).`);
   // News graphics only for news / politics videos, and only the ones we can trust.
   result.script.newsCards =
     (input.politics || fullCardsFor(input)) && !isMockAI()
@@ -807,7 +908,9 @@ export async function writeScript(input: ScriptInput): Promise<{ script: Script;
         )
       : input.politics || fullCardsFor(input)
         ? result.script.newsCards
-        : [];
+        : shortGraphicsFor(input) && !isMockAI()
+          ? trustedNewsCards(result.script.newsCards.filter((c) => c.kind === "compare" || c.kind === "timeline"), input.research, [], SHORT_MAX_GRAPHICS, true) // the worker checks the numbers again
+          : [];
   if (input.format !== "LONG") result.script.chapterTitles = [];
   else {
     result.script.popText = "";

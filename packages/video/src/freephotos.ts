@@ -39,6 +39,36 @@ export function isNepalTopic(text: string): boolean {
   return NEPAL_WORDS.test(text) || /नेपाल/.test(text);
 }
 
+/** Countries and landmarks that are not Nepal, in the words photo sites use. India, Tibet and China are left to the picture check. */
+const OTHER_PLACES =
+  /\b(africa|african|kenya|tanzania|serengeti|botswana|namibia|zimbabwe|zambia|uganda|kruger|masai mara|maasai mara|amboseli|dolomites?|alps|switzerland|swiss|austria|italy|italian|france|germany|norway|iceland|scotland|patagonia|andes|peru|chile|argentina|canada|canadian|alaska|yosemite|colorado|new zealand|japan|japanese|korea|thailand|vietnam|indonesia|bali|sri lanka)\b/gi;
+
+/**
+ * True when the photo site itself says the picture is from another country: an African elephant was the thumbnail of a
+ * Nepal video (2026-12-24). A picture also tagged Nepal is fine, and so is a place the video talks about ("vs the Alps").
+ */
+export function fromAnotherPlace(tags: string, topic: string): boolean {
+  if (!isNepalTopic(topic) || isNepalTopic(tags)) return false;
+  const said = topic.toLowerCase();
+  return [...tags.matchAll(OTHER_PLACES)].some((m) => !said.includes(m[0].toLowerCase()));
+}
+
+/** Words of pictures that carry somebody's own message (a flag, banner or shirt with a slogan). */
+const OTHER_MESSAGES = /\b(vegan\w*|veganism|animal rights|protest\w*|slogans?|charity|fundrais\w*|sponsor\w*|advert\w*|greenpeace|peta)\b/gi;
+/** Land and water that Nepal does not have (Mustang is dry, but its photos say Mustang or Nepal). */
+const NOT_NEPAL_LAND = /\b(sahara|deserts?|sand dunes?|dunes?|beach(es)?|oceans?|seaside|coastline|palm trees?|savannah?)\b/gi;
+
+/**
+ * True when the photo site's own words show that the picture is about something else: a climber with a "VEGAN" flag and
+ * a man in a brown desert stood for lines about Everest's height (test video of 2026-12-25). Words that the video
+ * itself uses are fine ("fossils from an ancient ocean").
+ */
+export function aboutSomethingElse(tags: string, topic: string): boolean {
+  const said = topic.toLowerCase();
+  const strange = (words: RegExp) => [...tags.matchAll(words)].some((m) => !said.includes(m[0].toLowerCase().replace(/(es|s)$/, "")));
+  return strange(OTHER_MESSAGES) || (isNepalTopic(topic) && !isNepalTopic(tags) && strange(NOT_NEPAL_LAND));
+}
+
 /** The search words for the free sites: add "Nepal" for Nepal videos (unless the words already say it). */
 export function nepalQuery(query: string, topic: string): string {
   const q = query.trim();
@@ -272,31 +302,127 @@ export function commonsCandidates(pages: CommonsPage[], tall: boolean): FreeCand
   return out;
 }
 
+/** Commons answered, but its search is overloaded: that is NOT "no photos exist". */
+export class CommonsBusyError extends Error {}
+const COMMONS_BUSY = /too-busy|ratelimited|maxlag|readonly/i;
+const COMMONS_BUSY_WAITS_MS = [2500, 5000];
+/** Searches in a row that stayed busy. After 3 we stop waiting, so a bad night never adds many minutes. */
+let commonsBusyStreak = 0;
+/** For tests: start a new run. */
+export function resetCommons(): void {
+  commonsBusyStreak = 0;
+  subjectCache.clear();
+}
+
+/**
+ * One Commons API answer. The API reports an overloaded search as HTTP 200 with an "error" inside
+ * ("cirrussearch-too-busy-error"). Until 2026-12-25 that was read as "0 photos", without a word in the log: the
+ * Himalayan tahr video had no tahr, although Commons has many free photos of it.
+ */
+export async function commonsJson<T>(params: Record<string, string>, waits = COMMONS_BUSY_WAITS_MS): Promise<T> {
+  const url = `https://commons.wikimedia.org/w/api.php?${new URLSearchParams({ format: "json", origin: "*", ...params })}`;
+  const isSearch = params.generator === "search";
+  for (let attempt = 0; ; attempt++) {
+    const res = await commonsGet(url);
+    if (!res.ok) throw new Error(String(res.status));
+    const data = (await res.json()) as T & { error?: { code?: string; info?: string } };
+    if (!data.error) {
+      if (isSearch) commonsBusyStreak = 0;
+      return data;
+    }
+    const code = data.error.code ?? "unknown error";
+    if (!COMMONS_BUSY.test(code)) throw new Error(code);
+    if (attempt >= waits.length || (isSearch && commonsBusyStreak >= 3)) {
+      if (isSearch) commonsBusyStreak++;
+      throw new CommonsBusyError(`busy: ${code}`);
+    }
+    await wait(waits[attempt]!);
+  }
+}
+
+/** What we ask Commons about every photo. 1920 wide for both shapes: a landscape photo is then ~1280 high, sharp enough in a tall Short too. */
+const PHOTO_INFO = {
+  action: "query",
+  prop: "imageinfo",
+  iiprop: "url|size|extmetadata",
+  iiextmetadatafilter: "LicenseShortName|Artist|ImageDescription|Categories|NonFree",
+  iiurlwidth: String(thumbWidth(1920)),
+};
+type PhotoAnswer = { query?: { pages?: Record<string, CommonsPage> } };
+const pagesOf = (d: PhotoAnswer) => Object.values(d.query?.pages ?? {});
+
+/** Most photos on Commons are share-alike (not free for us), so 50 results are read, not 20. */
+const photoSearch = (query: string) =>
+  commonsJson<PhotoAnswer>({ ...PHOTO_INFO, generator: "search", gsrsearch: `${query.trim().slice(0, 100)} filetype:bitmap`, gsrnamespace: "6", gsrlimit: "50" }).then(pagesOf);
+
+/* ---- The subject's own photos ---- */
+
+export type SubjectPhotos = { photos: FreeCandidate[]; /** false = a request failed, so "none found" proves nothing. */ sure: boolean };
+const subjectCache = new Map<string, Promise<SubjectPhotos>>();
+
+/**
+ * Free photos of the subject itself ("Himalayan tahr"), without scene words and without "Nepal": long searches found
+ * nothing. It also reads the subject's category and the files whose name starts with it; these two do not use the
+ * overloaded search. Asked once per subject and run (4 small requests, no key, no AI).
+ */
+export function commonsSubjectPhotos(subject: string, tall: boolean): Promise<SubjectPhotos> {
+  const name = subject.replace(/^(the|a|an)\s+/i, "").replace(/\s+/g, " ").trim().slice(0, 80);
+  if (!freePhotoSources().commons || !name) return Promise.resolve({ photos: [], sure: false });
+  const key = `${tall}:${name.toLowerCase()}`;
+  let job = subjectCache.get(key);
+  if (!job) subjectCache.set(key, (job = readSubjectPhotos(name, tall)));
+  return job;
+}
+
+async function readSubjectPhotos(name: string, tall: boolean): Promise<SubjectPhotos> {
+  const first = name[0]!.toUpperCase() + name.slice(1);
+  const titled = name.replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase()); // file names are case-sensitive: "Himalayan Tahr of Kedarnath.jpg"
+  const byName = (prefix: string) => commonsJson<PhotoAnswer>({ ...PHOTO_INFO, generator: "allimages", gaiprefix: prefix.replace(/ /g, "_"), gailimit: "50" }).then(pagesOf);
+  const jobs = [
+    () => photoSearch(name),
+    () => commonsJson<PhotoAnswer>({ ...PHOTO_INFO, generator: "categorymembers", gcmtitle: `Category:${first}`, gcmtype: "file", gcmlimit: "50" }).then(pagesOf),
+    () => byName(first),
+    ...(titled !== first ? [() => byName(titled)] : []),
+  ];
+  const found = new Map<number, FreeCandidate>();
+  let sure = true;
+  for (const job of jobs) {
+    try {
+      for (const c of commonsCandidates(await job(), tall)) if (!found.has(c.id)) found.set(c.id, c);
+    } catch (err) {
+      sure = false;
+      console.warn(`commons: photos of "${name}": one list failed (${(err as Error).message}).`);
+    }
+  }
+  console.log(`commons: ${found.size} free photo(s) of "${name}"${sure ? "" : " (not every list answered)"}.`);
+  return { photos: [...found.values()], sure };
+}
+
+/** The words that name the subject, without place words: "Himalayan tahr" -> tahr. "Fossils of Mustang" -> fossils. */
+function subjectNameWords(subject: string): string[] {
+  const words = (t: string) => t.toLowerCase().replace(/['’]s\b/g, "").match(/[\p{L}\p{M}\p{N}]+/gu)?.filter((w) => w.length > 2 && !/^(the|and|for|with)$/.test(w)) ?? [];
+  const main = words(subject.split(/\s+(?:of|in|at|on|from|near)\s+/i)[0]!);
+  const own = main.filter((w) => !NEPAL_WORDS.test(w));
+  return own.length ? own : words(subject);
+}
+const singular = (w: string) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w);
+
+/**
+ * Do the photo site's own words name the subject? Its last word ("tahr", "airport") or at least half of its words.
+ * "Himalayan" alone is not enough: hikers in the Himalaya passed the AI check as a Himalayan tahr (2026-12-25).
+ */
+export function tagsNameSubject(tags: string, subject: string): boolean {
+  const want = subjectNameWords(subject).map(singular);
+  if (!want.length) return false;
+  const have = new Set((tags.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).map(singular));
+  return have.has(want.at(-1)!) || want.filter((w) => have.has(w)).length / want.length >= 0.5;
+}
+
 /** Search Wikimedia Commons photos. Returns [] when it fails (never stops the video). */
 export async function searchCommons(query: string, tall: boolean): Promise<FreeCandidate[]> {
   if (!freePhotoSources().commons || !query.trim()) return [];
-  const q = new URLSearchParams({
-    action: "query",
-    format: "json",
-    generator: "search",
-    gsrsearch: `${query.trim().slice(0, 100)} filetype:bitmap`,
-    gsrnamespace: "6",
-    gsrlimit: "20",
-    prop: "imageinfo",
-    iiprop: "url|size|extmetadata",
-    iiextmetadatafilter: "LicenseShortName|Artist|ImageDescription|Categories|NonFree",
-    // 1920 wide for both shapes: a landscape photo is then ~1280 high, sharp enough in a tall Short too.
-    iiurlwidth: String(thumbWidth(1920)),
-    origin: "*",
-  });
   try {
-    const res = await commonsGet(`https://commons.wikimedia.org/w/api.php?${q}`);
-    if (!res.ok) {
-      console.warn(`commons: search "${query}" failed (${res.status}).`);
-      return [];
-    }
-    const data = (await res.json()) as { query?: { pages?: Record<string, CommonsPage> } };
-    return commonsCandidates(Object.values(data.query?.pages ?? {}), tall);
+    return commonsCandidates(await photoSearch(query), tall);
   } catch (err) {
     console.warn(`commons: search "${query}" failed (${(err as Error).message}).`);
     return [];
@@ -374,26 +500,18 @@ export function commonsVideoCandidates(pages: CommonsVideoPage[], tall: boolean)
 /** Search Wikimedia Commons videos. Returns [] when it fails (never stops the video). */
 export async function searchCommonsVideos(query: string, tall: boolean): Promise<FreeCandidate[]> {
   if (!freePhotoSources().commons || !query.trim()) return [];
-  const q = new URLSearchParams({
-    action: "query",
-    format: "json",
-    generator: "search",
-    gsrsearch: `${query.trim().slice(0, 100)} filetype:video`,
-    gsrnamespace: "6",
-    gsrlimit: "15",
-    prop: "videoinfo",
-    viprop: "url|size|mediatype|derivatives|extmetadata",
-    viextmetadatafilter: "LicenseShortName|Artist|ImageDescription|Categories|NonFree",
-    viurlwidth: "500",
-    origin: "*",
-  });
   try {
-    const res = await commonsGet(`https://commons.wikimedia.org/w/api.php?${q}`);
-    if (!res.ok) {
-      console.warn(`commons: video search "${query}" failed (${res.status}).`);
-      return [];
-    }
-    const data = (await res.json()) as { query?: { pages?: Record<string, CommonsVideoPage> } };
+    const data = await commonsJson<{ query?: { pages?: Record<string, CommonsVideoPage> } }>({
+      action: "query",
+      generator: "search",
+      gsrsearch: `${query.trim().slice(0, 100)} filetype:video`,
+      gsrnamespace: "6",
+      gsrlimit: "15",
+      prop: "videoinfo",
+      viprop: "url|size|mediatype|derivatives|extmetadata",
+      viextmetadatafilter: "LicenseShortName|Artist|ImageDescription|Categories|NonFree",
+      viurlwidth: "500",
+    });
     return commonsVideoCandidates(Object.values(data.query?.pages ?? {}), tall);
   } catch (err) {
     console.warn(`commons: video search "${query}" failed (${(err as Error).message}).`);

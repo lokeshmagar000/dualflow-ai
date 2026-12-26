@@ -9,6 +9,7 @@
  *
  * Pure function, no AI calls, works for old videos too (it reads what is already saved).
  */
+import { FOLLOW_MARK } from "./brand";
 import { hookIsStrong, stripLabels } from "./content-rules";
 
 export type FacebookCheckItem = { key: string; label: string; ok: boolean; note: string };
@@ -56,7 +57,9 @@ export function facebookCheck(v: FacebookCheckInput): FacebookCheck {
   );
 
   // 2. No labels or file names in the saved text (Copy caption removes labels, a pasted old file does not).
-  const raw = [v.title ?? "", v.description ?? ""].join("\n");
+  // Our own handle line is left out: its @names are in English letters on the Nepali page too.
+  const description = (v.description ?? "").split("\n").filter((l) => !l.startsWith(FOLLOW_MARK)).join("\n");
+  const raw = [v.title ?? "", description].join("\n");
   const label = LABEL.test(raw);
   const file = FILE_NAME.test(raw);
   add("fbClean", "Caption has no labels or file names", !label && !file, label ? 'has a "TITLE:"-style label: paste only from Copy caption' : file ? "has a file name in it" : "clean");

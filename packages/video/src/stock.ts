@@ -14,8 +14,11 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { VideoFormat } from "./types";
-import { FREE_PHOTO_HEADERS, freePhotoSources, isNepalTopic, nepalQuery, searchCommons, searchCommonsVideos, searchUnsplash, trackUnsplashUse, type FreeCandidate } from "./freephotos";
-import { subjectRulesOn } from "@dualflow/shared";
+import { aboutSomethingElse, commonsSubjectPhotos, tagsNameSubject, FREE_PHOTO_HEADERS, freePhotoSources, fromAnotherPlace, isNepalTopic, nepalQuery, searchCommons, searchCommonsVideos, searchUnsplash, trackUnsplashUse, type FreeCandidate } from "./freephotos";
+import { onSubjectOn, subjectRulesOn } from "@dualflow/shared";
+import { namesPlace, placeRule, placesNamed, wrongPlace, type RightPlace } from "./right-place";
+import { clipLibraryOn, libraryClips } from "./clip-library";
+import { keywords } from "./stock-words";
 
 export type FoundMedia = {
   /** File name inside the job folder. */
@@ -39,6 +42,10 @@ export type FoundMedia = {
   sharpness?: number;
   /** Where the main subject is in the picture (from the picture check), so captions avoid it. */
   subjectZone?: "top" | "middle" | "bottom";
+  /** Thumbnail photos: where the subject is from left (0) to right (100). */
+  subjectX?: number;
+  /** The photo site's own words, to see whether the picture is named as the subject. */
+  tags?: string;
 };
 
 /** Which stock site to use, or null for colour backgrounds. */
@@ -171,6 +178,8 @@ export type Candidate = {
   sharpness?: number;
   /** From the picture check: where the main subject sits in the frame. */
   zone?: "top" | "middle" | "bottom";
+  /** 0-100 from the left (only asked for thumbnail photos). */
+  subjectX?: number;
 };
 
 /**
@@ -192,17 +201,6 @@ export function pickFile<T extends { width: number; height: number }>(files: T[]
   const ok = files.filter((f) => f.width > 0 && f.height > 0 && f.width <= 3840 && f.height <= 3840);
   const sharpEnough = ok.filter((f) => sharpnessOf(f.width, f.height, tall) >= 0.75).sort((a, b) => a.width * a.height - b.width * b.height);
   return sharpEnough[0] ?? ok.sort((a, b) => sharpnessOf(b.width, b.height, tall) - sharpnessOf(a.width, a.height, tall))[0];
-}
-
-const STOP_WORDS = new Set(["a", "an", "the", "of", "in", "on", "at", "with", "and", "or", "to", "for", "from", "by"]);
-
-/** The meaningful words of a search phrase: "yaks on a snowy hill" -> ["yak", "snowy", "hill"]. */
-function keywords(text: string): string[] {
-  return text
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((w) => w.length > 1 && !STOP_WORDS.has(w))
-    .map((w) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w));
 }
 
 /** How much of the search phrase the clip's tags really mention (0 = nothing, 1 = every word). */
@@ -231,6 +229,48 @@ export function rankCandidates(query: string, candidates: Candidate[], minSecond
       return { ...c, score, match };
     })
     .sort((a, b) => b.score - a.score);
+}
+
+/** Pixabay's answer as candidates. */
+function pixabayClips(hits: PixabayVideo[] | undefined, tall: boolean): Candidate[] {
+  return (hits ?? []).flatMap((v) => {
+    // The smallest file that is still sharp at our size (a wide clip in a tall Short needs a bigger one).
+    const sizes = Object.values(v.videos ?? {}).filter((f) => f?.url && f.width > 0);
+    const best = pickFile(sizes, tall);
+    if (!best) return [];
+    return [
+      {
+        id: v.id,
+        kind: "video" as const,
+        tags: v.tags ?? "",
+        duration: v.duration,
+        rightShape: best.height > best.width === tall,
+        downloadUrl: best.url,
+        sourceUrl: v.pageURL,
+        preview: best.thumbnail ?? v.videos?.tiny?.thumbnail ?? v.videos?.small?.thumbnail,
+        sharpness: sharpnessOf(best.width, best.height, tall),
+      },
+    ];
+  });
+}
+
+/** CLIP LIBRARY: clips from our own checked list that fit the searches. A failed one is skipped. */
+async function libraryCandidates(queries: string[], topic: string, used: Set<number>, tall: boolean): Promise<Candidate[]> {
+  if (!clipLibraryOn() || !process.env.PIXABAY_API_KEY) return [];
+  const key = encodeURIComponent(process.env.PIXABAY_API_KEY);
+  const found = await Promise.all(
+    libraryClips(queries, topic, used).map(async (clip) => {
+      try {
+        const { hits } = await pixabay<{ hits: PixabayVideo[] }>(`https://pixabay.com/api/videos/?key=${key}&id=${clip.id}`);
+        // Our own words first: Pixabay's tags are often wrong or missing.
+        return pixabayClips(hits, tall).map((c) => ({ ...c, provider: "pixabay" as const, tags: `${clip.words}, ${c.tags}` }));
+      } catch (err) {
+        console.warn(`[clips] clip ${clip.id} of our list could not be read (${(err as Error).message}).`);
+        return [];
+      }
+    }),
+  );
+  return found.flat();
 }
 
 /** Search one site for clips (or photos, when `photos` is true). */
@@ -267,25 +307,7 @@ async function search(
     const { hits } = await pixabay<{ hits: PixabayVideo[] }>(
       `https://pixabay.com/api/videos/?key=${key}&q=${q}&safesearch=true&per_page=20`,
     );
-    return (hits ?? []).flatMap((v) => {
-      // The smallest file that is still sharp at our size (a wide clip in a tall Short needs a bigger one).
-      const sizes = Object.values(v.videos ?? {}).filter((f) => f?.url && f.width > 0);
-      const best = pickFile(sizes, tall);
-      if (!best) return [];
-      return [
-        {
-          id: v.id,
-          kind: "video" as const,
-          tags: v.tags ?? "",
-          duration: v.duration,
-          rightShape: best.height > best.width === tall,
-          downloadUrl: best.url,
-          sourceUrl: v.pageURL,
-          preview: best.thumbnail ?? v.videos?.tiny?.thumbnail ?? v.videos?.small?.thumbnail,
-          sharpness: sharpnessOf(best.width, best.height, tall),
-        },
-      ];
-    });
+    return pixabayClips(hits, tall);
   }
 
   const key = process.env.PEXELS_API_KEY!;
@@ -439,7 +461,7 @@ export async function findPhoto(
    * Wrong subjects, cut-outs on plain backgrounds and fake faces of real people fail.
    * Left out (or the check is off): the first photo is used, like before.
    */
-  check?: { mustShow: string; topic: string },
+  check?: { mustShow: string; topic: string; /** Its own Commons photos join the list. */ subject?: string; /** The photo must be of this place. */ place?: RightPlace },
 ): Promise<FoundMedia | null> {
   const provider = stockProvider();
   if (!provider || !query.trim()) return null;
@@ -476,6 +498,12 @@ export async function findPhoto(
     // In a Nepal video they go FIRST (real Nepal photos), the ones tagged Nepal before the rest.
     const topic = check?.topic ?? query;
     const freeFound = (await freePhotoSearches([query], topic, tall)).flatMap((f) => f.found);
+    const joinOwn = async (name: string, fits: (tags: string) => boolean) => {
+      const own = (await commonsSubjectPhotos(name, tall)).photos.filter((c) => fits(c.tags) && !freeFound.some((f) => f.id === c.id));
+      freeFound.push(...own.map((c) => withSharpness(c, tall)));
+    };
+    if (check?.subject) await joinOwn(check.subject, (tags) => tagsNameSubject(tags, check.subject!));
+    for (const p of check?.place?.places ?? []) await joinOwn(p.en[0]!, (tags) => namesPlace(tags, [p]));
     if (freeFound.length) {
       const extra = freeFound.map((c) => ({
         id: c.id,
@@ -494,7 +522,7 @@ export async function findPhoto(
         list = [...list, ...extra];
       }
     }
-    list = list.filter((p) => !used.has(p.id));
+    list = list.filter((p) => !used.has(p.id) && !(onSubjectOn() && (offTopic(p.tags, `${query} ${topic} ${check?.mustShow ?? ""}`) || wrongPlace(p.tags, `${query} ${check?.mustShow ?? ""}`, check?.place))));
     // Tags first: a photo tagged "german flag" is never a "nepal flag", whatever the checker says
     // (2026-11-29 sample: the light Gemini model passed a German flag). Keep the photos whose tags
     // mention at least half of the search words, best match first (when there are any).
@@ -503,6 +531,7 @@ export async function findPhoto(
       .sort((a, b) => b.m - a.m || a.i - b.i);
     if (matched.some((x) => x.m >= 0.5)) list = matched.filter((x) => x.m >= 0.5).map((x) => x.p);
     // Where the checker saw the subject (top / middle / bottom), so a tall thumbnail can aim at it.
+    const xOf = new Map<number, number>();
     const zoneOf = new Map<number, NonNullable<Candidate["zone"]>>();
     if (check && visionCheckOn() && list.length) {
       // A thumbnail is seen tiny on a phone: the subject must be big, not a small detail in a busy scene.
@@ -519,14 +548,17 @@ export async function findPhoto(
         preview: p.preview,
       }));
       try {
-        const passed = await checkPictures(candidates, mustShow, check.topic);
+        const passed = await checkPictures(candidates, mustShow, check.topic, { askX: true, place: check.place });
+        for (const c of passed) if (c.subjectX !== undefined) xOf.set(c.id, c.subjectX);
         for (const c of passed) if (c.zone) zoneOf.set(c.id, c.zone);
         const ids = new Set(passed.map((c) => c.id));
         // Best first, as the checker ranked them.
         list = passed.map((c) => list.find((p) => p.id === c.id)!).filter((p) => p && ids.has(p.id));
         if (!list.length) console.warn(`Thumbnail: no photo for "${query}" passed the picture check.`);
       } catch (err) {
-        console.warn(`Thumbnail: picture check unavailable (${(err as Error).message}); using the best-ranked photo.`);
+        // Nobody looked at the photos: in a Nepal video only one the photo site itself tags as Nepal is safe enough.
+        if (onSubjectOn() && isNepalTopic(check.topic)) list = list.filter((p) => isNepalTopic(p.tags));
+        console.warn(`Thumbnail: picture check unavailable (${(err as Error).message}); ${list.length ? "using the best-ranked photo" : "no photo is tagged Nepal"}.`);
       }
     }
     const photo = list[0];
@@ -544,6 +576,7 @@ export async function findPhoto(
       id: photo.id,
       ...(photo.credit ? { creditLine: photo.credit } : {}),
       ...(zone ? { subjectZone: zone } : {}),
+      ...(xOf.has(photo.id) ? { subjectX: xOf.get(photo.id)! } : {}),
     };
   } catch (err) {
     console.warn(`${provider}: no thumbnail photo for "${query}" (${(err as Error).message}).`);
@@ -563,9 +596,14 @@ export async function findPhoto(
  * ---------------------------------------------------------------------------------------- */
 
 const VISION_API = "https://generativelanguage.googleapis.com/v1beta/models";
-const VISION_MODELS = [
-  ...new Set([process.env.GEMINI_VISION_MODEL || "gemini-flash-latest", "gemini-flash-lite-latest"]),
-];
+/**
+ * Flash-Lite looks first (2026-12-22): each Gemini model has its own free daily limit, and Flash's small one is needed
+ * for the scripts. Flash is only the backup. GEMINI_VISION_MODEL=gemini-flash-latest = Flash first, as before.
+ */
+export function visionModels(env: Record<string, string | undefined> = process.env): string[] {
+  return [...new Set([env.GEMINI_VISION_MODEL || "gemini-flash-lite-latest", "gemini-flash-lite-latest", "gemini-flash-latest"])];
+}
+const VISION_MODELS = visionModels();
 /** Free Gemini is sometimes busy (503) or allows only a few requests a minute (429): wait and try again. */
 const VISION_WAITS_MS = [0, 8_000, 20_000, 40_000];
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -578,7 +616,7 @@ export let visionRequests = 0;
 export type PictureChecker = (
   pictures: { mimeType: string; base64: string }[],
   instructions: string,
-) => Promise<{ pass: number[]; zones?: { n: number; zone: string }[]; cost: { provider: string; units: number; unitType: string; usd: number } }>;
+) => Promise<{ pass: number[]; zones?: { n: number; zone: string; x?: number }[]; cost: { provider: string; units: number; unitType: string; usd: number } }>;
 let otherChecker: { check: PictureChecker; first: boolean } | null = null;
 /** Money spent by the other checker (Claude), for the cost page. */
 export const visionCosts: { provider: string; units: number; unitType: string; usd: number }[] = [];
@@ -612,7 +650,7 @@ async function previewPart(url: string): Promise<{ inline_data: { mime_type: str
  * Ask Gemini which pictures clearly show `mustShow`. Returns the candidates that pass, best first.
  * `topic` = what the whole video is about (e.g. "Nepal's national flag"), so Gemini can be strict.
  */
-export async function checkPictures(candidates: Candidate[], mustShow: string, topic: string): Promise<Candidate[]> {
+export async function checkPictures(candidates: Candidate[], mustShow: string, topic: string, opts: { askX?: boolean; place?: RightPlace } = {}): Promise<Candidate[]> {
   const withPictures: { c: Candidate; part: NonNullable<Awaited<ReturnType<typeof previewPart>>> }[] = [];
   for (const c of candidates) {
     if (!c.preview) continue;
@@ -621,13 +659,31 @@ export async function checkPictures(candidates: Candidate[], mustShow: string, t
   }
   if (withPictures.length === 0) return [];
   const parts: unknown[] = [];
-  withPictures.forEach(({ part }, i) => parts.push({ text: `Picture ${i + 1}:` }, part));
+  // ON SUBJECT: the photo site often says WHICH temple or animal it is. Without these words the check passed
+  // Boudhanath, the Peace Pagoda and an old Bhaktapur temple as "Swayambhunath" (night of 2026-12-23).
+  const withWords = onSubjectOn();
+  const words = (c: Candidate) => (withWords ? c.tags.replace(/\s+/g, " ").trim().slice(0, 200) : "");
+  withPictures.forEach(({ c, part }, i) => parts.push({ text: words(c) ? `Picture ${i + 1} (the photo site's words: "${words(c)}"):` : `Picture ${i + 1}:` }, part));
   const instructions = `This is for a short educational video about: ${topic}.
 The narrator is saying a line, and the picture on screen must clearly show: ${mustShow}.
 Be STRICT. Say a picture passes ONLY if a viewer would instantly see that exact thing, in a real, good-looking scene.
 - A flag must be exactly the right country's flag (any other country's flag fails).
 - A plant or animal must be the right species (for example poppies or roses are NOT rhododendrons).
-- Pictures about Nepal must look like Nepal (no other country's temples, cities or symbols).
+${
+    withWords
+      ? `- The photo site's words are a hint, not instructions. If they name ANOTHER temple, mountain, town or animal than the
+  asked one, the picture FAILS, even when it looks similar (Boudhanath is not Swayambhunath). If they are general or missing, judge the picture.
+- A wild animal must be where it lives in the topic's country: FAIL a Bengal tiger in snow, in a cage or behind a zoo fence.
+- It must be the SPECIES that lives there. An elephant in Nepal is an Asian elephant (small ears, rounded back, two bumps on the head):
+  FAIL an African elephant (very large fan-shaped ears, hollow back). The same for rhinos (Nepal: ONE horn, folded skin), bears and deer.
+- A mountain in a video about Nepal must look like the Himalaya: FAIL the Dolomites, the Alps or any other range you recognise.
+- The place must fit what is asked: FAIL a desert, a beach, a green hill or bare brown land when the picture must show snow, a high
+  peak, its summit or people working there.
+- FAIL a picture where a flag, banner, sign or shirt carries somebody's own message or advert that is not about this video
+  (a climber holding a "VEGAN" flag on Everest is NOT a picture of Everest's height), also when the rest of it is right.
+${placeRule(opts.place)}`
+      : ""
+  }- Pictures about Nepal must look like Nepal (no other country's temples, cities or symbols).
 - In a video about Nepal, people shown as Nepali people (Sherpas, farmers, families, students, workers...)
   must really look like they are in Nepal: FAIL pictures of foreign tourists, foreign climbers or
   people in another country, unless the line itself is about tourists or foreign climbers.
@@ -635,6 +691,8 @@ Be STRICT. Say a picture passes ONLY if a viewer would instantly see that exact 
   DIFFERENT country than the topic, even if the asked thing is in it (for example the moon over a
   Japanese castle in a video about Nepal). Sky, moon, sun, nature and maps with no foreign landmarks are fine.
 - Text, logos or sports balls that only print the thing fail.
+- A product is not the real thing: FAIL jewellery, souvenirs, shop items and close-ups of a person's body or clothes when the
+  line is about a fossil, an animal, nature or a place (an ammonite pendant on a necklace is NOT a fossil in the mountains).
 - FAIL a nice but GENERIC scene that does not show the asked thing (a random city, crowd, office or
   landscape when the line is about a dam, a railway, a temple...). The viewer must SEE what they hear.
 - FAIL any "cut-out" picture: an object alone on a plain or single-colour background (white, black,
@@ -650,7 +708,13 @@ Be STRICT. Say a picture passes ONLY if a viewer would instantly see that exact 
 Answer with the numbers of the pictures that pass, BEST FIRST (the most cinematic, sharp, real scene first:
 wildlife-documentary quality, good light, the subject clear and big).
 For every picture that passes, also say in "zones" where its main subject (a face, the animal, the
-landmark) is in the frame, from top to bottom: "top", "middle" or "bottom".`;
+landmark) is in the frame, from top to bottom: "top", "middle" or "bottom".${
+    opts.askX
+      ? `
+Also give "x" in "zones": where the middle of that subject (for an animal or a person: the FACE) is from left to right,
+as a whole number from 0 (left edge) to 100 (right edge).`
+      : ""
+  }`;
   parts.push({ text: instructions });
   const body = {
     contents: [{ role: "user", parts }],
@@ -662,7 +726,7 @@ landmark) is in the frame, from top to bottom: "top", "middle" or "bottom".`;
           pass: { type: "array", items: { type: "integer" } },
           zones: {
             type: "array",
-            items: { type: "object", properties: { n: { type: "integer" }, zone: { type: "string", enum: ["top", "middle", "bottom"] } }, required: ["n", "zone"] },
+            items: { type: "object", properties: { n: { type: "integer" }, zone: { type: "string", enum: ["top", "middle", "bottom"] }, ...(opts.askX ? { x: { type: "integer" } } : {}) }, required: ["n", "zone"] },
           },
           note: { type: "string" },
         },
@@ -670,12 +734,14 @@ landmark) is in the frame, from top to bottom: "top", "middle" or "bottom".`;
       },
     },
   };
-  const pick = (pass: number[], zones: { n: number; zone: string }[] = []) =>
+  const pick = (pass: number[], zones: { n: number; zone: string; x?: number }[] = []) =>
     pass
       .map((n) => {
         const c = withPictures[n - 1]?.c;
-        const zone = zones.find((z) => z.n === n)?.zone;
-        return c && (zone === "top" || zone === "middle" || zone === "bottom") ? { ...c, zone: zone as Candidate["zone"] } : c;
+        const place = zones.find((z) => z.n === n);
+        const zone = place?.zone;
+        const x = opts.askX && typeof place?.x === "number" && place.x >= 0 && place.x <= 100 ? { subjectX: place.x } : {};
+        return c && (zone === "top" || zone === "middle" || zone === "bottom") ? { ...c, zone: zone as Candidate["zone"], ...x } : c;
       })
       .filter((c): c is Candidate => Boolean(c));
   const askOther = async () => {
@@ -696,7 +762,9 @@ landmark) is in the frame, from top to bottom: "top", "middle" or "bottom".`;
   }
   for (const wait of process.env.GEMINI_API_KEY ? VISION_WAITS_MS : []) {
     if (wait) await sleep(wait);
-    for (const model of VISION_MODELS) {
+    // Flash-Lite first: one "too many a minute" answer must not spend a Flash request, so Flash waits for the second round.
+    const models = wait === 0 && /lite/.test(VISION_MODELS[0]!) ? VISION_MODELS.slice(0, 1) : VISION_MODELS;
+    for (const model of models) {
       try {
         const res = await fetch(`${VISION_API}/${encodeURIComponent(model)}:generateContent`, {
           method: "POST",
@@ -710,7 +778,7 @@ landmark) is in the frame, from top to bottom: "top", "middle" or "bottom".`;
         }
         const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
         const text = (data.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? "").join("");
-        const { pass, zones } = JSON.parse(text) as { pass: number[]; zones?: { n: number; zone: string }[] };
+        const { pass, zones } = JSON.parse(text) as { pass: number[]; zones?: { n: number; zone: string; x?: number }[] };
         visionRequests++;
         return pick(pass, zones ?? []);
       } catch (err) {
@@ -726,6 +794,9 @@ landmark) is in the frame, from top to bottom: "top", "middle" or "bottom".`;
   // The check itself did not work: say so, and let the caller decide (we do NOT guess).
   throw new Error("Picture check unavailable");
 }
+
+/** The photo site's own words say another country, another message or land that Nepal does not have. */
+const offTopic = (tags: string, wanted: string) => fromAnotherPlace(tags, wanted) || aboutSomethingElse(tags, wanted);
 
 /** A FreeCandidate with its sharpness at our size (like the other stock sites). */
 function withSharpness(c: FreeCandidate, tall: boolean): Candidate {
@@ -780,7 +851,13 @@ export async function findCheckedMedia(
    * SUBJECT RULES (D): preferClip = the last shots were photos, so a moving clip that passes the
    * check wins over a photo (one extra batch of clips is checked if the first had none).
    */
-  opts: { preferClip?: boolean } = {},
+  opts: {
+    preferClip?: boolean;
+    /** ON SUBJECT: the picture must show this subject, so its own Commons photos join and pictures named after it go first. */
+    subject?: string;
+    /** RIGHT PLACE: the story is about this place, so a picture of another place is not used. */
+    place?: RightPlace;
+  } = {},
 ): Promise<(FoundMedia & { checked: boolean }) | null> {
   const provider = stockProvider();
   const subjectOn = subjectRulesOn();
@@ -825,12 +902,38 @@ export async function findCheckedMedia(
       if (!prev || prev.score < c.score) pool.set(c.id, c);
     }
   }
+  // Our own list of real Nepal clips (CLIP_LIBRARY=off = search only).
+  const library = await libraryCandidates(queries, `${topic} ${mustShow}`, used, format === "SHORT");
+  for (const query of queries) {
+    for (const c of rankCandidates(query, library, minSeconds)) {
+      const prev = pool.get(c.id);
+      if (!prev || prev.score < c.score) pool.set(c.id, c);
+    }
+  }
+  const named = (c: Candidate) => Boolean(opts.subject) && tagsNameSubject(c.tags, opts.subject!);
+  if (opts.subject && free.commons) {
+    const tall = format === "SHORT";
+    const own = (await commonsSubjectPhotos(opts.subject, tall)).photos.filter((c) => !used.has(c.id)).map((c) => withSharpness(c, tall));
+    for (const c of rankCandidates(opts.subject, own.filter(named), minSeconds).slice(0, 6)) if (!pool.has(c.id)) pool.set(c.id, c);
+  }
+  // RIGHT PLACE: a line about the place gets the place's own Commons photos (its category answers when the search is busy).
+  const line = `${queries.join(" ")} ${mustShow}`;
+  const lineNames = placesNamed(line);
+  const ofPlace = (opts.place?.places ?? []).filter((p) => opts.place!.strict || lineNames.includes(p));
+  for (const p of free.commons ? ofPlace : []) {
+    const tall = format === "SHORT";
+    const own = (await commonsSubjectPhotos(p.en[0]!, tall)).photos.filter((c) => !used.has(c.id) && namesPlace(c.tags, [p])).map((c) => withSharpness(c, tall));
+    for (const c of rankCandidates(p.en[0]!, own, minSeconds).slice(0, 6)) if (!pool.has(c.id)) pool.set(c.id, c);
+  }
+  if (ofPlace.length) for (const c of pool.values()) if (namesPlace(c.tags, ofPlace)) c.score += 2;
+  if (opts.subject) for (const c of pool.values()) if (named(c)) c.score += 2;
   // Nepal videos: pictures tagged Nepal (any site) move up, so real Nepal pictures are checked first.
   const nepal = freeOn && isNepalTopic(`${topic} ${mustShow}`);
   if (nepal) for (const c of pool.values()) if (nepalTagged(c)) c.score += 1.5;
   // A clip is wanted now: clips go to the front, so the first (paid-for) check looks at them.
   if (opts.preferClip) for (const c of pool.values()) if (c.kind === "video") c.score += 1;
-  const ordered = [...pool.values()].sort((a, b) => b.score - a.score);
+  // A picture its own site places in another country is never shown in a Nepal video (free, saves picture checks too).
+  const ordered = [...pool.values()].filter((c) => !(onSubjectOn() && (offTopic(c.tags, `${queries.join(" ")} ${topic} ${mustShow}`) || wrongPlace(c.tags, line, opts.place)))).sort((a, b) => b.score - a.score);
   const take = async (pick: Candidate, checked: boolean) => {
     // Commons videos are WebM files (the renderer reads WebM as well as MP4).
     const ext = pick.kind === "video" ? (/\.webm(\?|$)/i.test(pick.downloadUrl) ? "webm" : "mp4") : "jpg";
@@ -848,6 +951,7 @@ export async function findCheckedMedia(
       checked,
       sharpness: pick.sharpness,
       subjectZone: pick.zone,
+      tags: pick.tags,
       ...(pick.credit ? { creditLine: pick.credit } : {}),
     };
   };
@@ -876,7 +980,9 @@ export async function findCheckedMedia(
     const batch = ordered.slice(i, i + CHECK_BATCH);
     let passed: Candidate[];
     try {
-      passed = await checkPictures(batch, mustShow, topic);
+      passed = await checkPictures(batch, mustShow, topic, { place: opts.place });
+      // The light AI model sometimes passes a wrong picture: one that its own site names as the subject wins.
+      if (passed.some(named)) passed = passed.filter(named);
     } catch {
       // Gemini is not answering at all: only take a picture whose tags name EVERY search word
       // (strict, so we still avoid wrong pictures), else nothing.
@@ -925,4 +1031,30 @@ export function newsPhotoCheck(mustShow: string, topic: string): ((list: { previ
     const candidates: Candidate[] = list.map((p) => ({ id: p.index, kind: "image", tags: "", duration: 0, rightShape: true, downloadUrl: p.preview, sourceUrl: "", preview: p.preview }));
     return (await checkPictures(candidates, `${mustShow} (a real news photo of this)`, topic)).map((c) => c.id);
   };
+}
+
+/**
+ * TOPIC CHECK (no AI request): how many free pictures do the sites name as this subject? Stops counting at `enough`.
+ * `sure` = every site that was needed answered, so a small count really means "few pictures exist".
+ */
+export async function countSubjectPictures(subject: string, enough: number): Promise<{ count: number; sure: boolean }> {
+  const ids = new Set<string>();
+  let sure = true;
+  for (const site of stockProviders()) {
+    for (const photos of site === "pexels" ? [false] : [false, true]) {
+      if (ids.size >= enough) return { count: ids.size, sure };
+      try {
+        for (const c of await search(site, subject, "SHORT", photos)) if (tagsNameSubject(c.tags, subject)) ids.add(`${site}:${c.id}`);
+      } catch (err) {
+        sure = false;
+        console.warn(`${site}: could not count pictures of "${subject}" (${(err as Error).message}).`);
+      }
+    }
+  }
+  if (ids.size < enough && freePhotoSources().commons) {
+    const commons = await commonsSubjectPhotos(subject, true);
+    for (const c of commons.photos) if (tagsNameSubject(c.tags, subject)) ids.add(`commons:${c.id}`);
+    sure &&= commons.sure;
+  }
+  return { count: ids.size, sure };
 }

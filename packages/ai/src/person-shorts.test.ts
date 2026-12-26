@@ -141,6 +141,7 @@ test("no free request left: the first plan is kept (pack still returned)", async
 
 test("not a person, or PERSON_SHORTS=off: no pack, no extra request", async () => {
   useGeminiShort();
+  process.env.SHORT_FACTS = "off"; // a normal short has its own free pages now (short-facts.test.ts); this is about the person pack
   let calls = fakeWeb(["notes", plan("", "rhinos")]);
   await researchTopic({ title: "Rhinos of Chitwan", format: "SHORT" });
   assert.equal(calls.some((c) => c.url.includes("wikipedia.org")), false);

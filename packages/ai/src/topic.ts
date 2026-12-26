@@ -14,13 +14,19 @@ import { claudeCost, type CostLine } from "./cost";
 import { isMockAI } from "./mock";
 import { withGeminiBackup } from "./provider";
 import { askGeminiJson } from "./gemini";
+import { notesWithPerson } from "./topic-person";
+import { hasBigNumberOrRecord, topicFocusNote, topicFocusOn, worldTopicThisWeek } from "./topic-focus";
+import { spareTopics } from "./spare-topics";
+import { repeatedTopic, topicRepeatOn, usedSubjectsNote, type RecentTopic } from "./topic-repeat";
 import {
   contentRules,
+  hasNepalLink,
   hookIsStrong,
   hookSaysSurpriseFirst,
   isDateHistoryTopic,
   isWeakTopic,
   LOSING_EXAMPLES,
+  onSubjectOn,
   retentionRulesOn,
   RETENTION_LOSERS,
   RETENTION_WINNERS,
@@ -39,8 +45,12 @@ export const TopicIdeaSchema = z.object({
     .string()
     .default("")
     .describe("ONLY when the video is about ONE real, named person: their name exactly as the title of their English Wikipedia article, e.g. 'Kami Rita'. Empty string for every other topic"),
+  subject: z
+    .string()
+    .default("")
+    .describe("What the camera films in the whole video, in English, 1-3 words, the common name photo sites use, e.g. 'Himalayan tahr', 'Lukla airport', 'yak'. No numbers, no verbs"),
 });
-export type TopicIdea = z.infer<typeof TopicIdeaSchema>;
+export type TopicIdea = Omit<z.infer<typeof TopicIdeaSchema>, "subject"> & { subject?: string };
 
 /**
  * What the channel is about. Change it with the AUTO_TOPIC_NICHE setting.
@@ -105,7 +115,10 @@ So:
 /** The system prompt for the current content rules. */
 function systemPrompt() {
   if (contentRules() !== "v3") return SYSTEM;
-  return retentionRulesOn() ? `${SYSTEM}\n${RETENTION_RULES_TEXT}` : `${SYSTEM}\n${V3_RULES}`;
+  if (!retentionRulesOn()) return `${SYSTEM}\n${V3_RULES}`;
+  // ON SUBJECT (ON_SUBJECT=off = without this line): the AI kept picking the examples themselves.
+  const fresh = onSubjectOn() ? "\n- Every subject named above as an example or a winner is ALREADY USED. Copy the style, never the subject or its number." : "";
+  return `${SYSTEM}\n${RETENTION_RULES_TEXT}${fresh}`;
 }
 
 /** A growth-plan series episode the topic must fit (packages/shared/src/growth.ts). */
@@ -136,54 +149,35 @@ const PRACTICE_TOPICS = [
   "Why the Moon always shows us the same face",
 ];
 
+/** How many times the AI may be asked for one topic (each ask = 1 request). */
+const MAX_TOPIC_ASKS = 3;
+
 export async function suggestTopic(input: {
   recentTitles: string[];
+  /** The recent topics with their dates: a subject among them is not made again (topic-repeat.ts). */
+  recent?: RecentTopic[];
   niche?: string;
   /** Growth series episode this topic is for. */
   series?: TopicSeries;
+  /** true = this series asks for a world topic, so the "one world topic a week" check is skipped. */
+  worldAllowed?: boolean;
   /** More context, e.g. big days coming up. */
   extra?: string;
   /**
    * PERSON FIRST (owner, 2026-12-21): checks that free real photos of the person exist (true = yes).
-   * A topic about a person with no photo is dropped and the AI picks again once, before any research
-   * or script request is spent on it.
+   * A topic about a person with no photo is dropped before any research or script request is spent on it.
    */
   hasPersonPhotos?: (person: string) => Promise<boolean>;
-}): Promise<{ idea: TopicIdea; costs: CostLine[] }> {
-  const picked = await suggestTopicOnce(input);
-  return input.hasPersonPhotos ? personFirst(input, picked, input.hasPersonPhotos) : picked;
-}
-
-/** PERSON FIRST: drop a topic about a person who has no free real photo, and pick again (once). */
-async function personFirst(
-  input: Parameters<typeof suggestTopicOnce>[0],
-  picked: { idea: TopicIdea; costs: CostLine[] },
-  hasPhotos: (person: string) => Promise<boolean>,
-): Promise<{ idea: TopicIdea; costs: CostLine[] }> {
-  const person = (picked.idea.person ?? "").trim();
-  if (!person || (await hasPhotos(person))) return picked;
-  console.warn(`[person-first] "${picked.idea.title}": no free real photo of ${person} was found, so this topic is dropped and another is picked.`);
-  const again = await suggestTopicOnce({
-    ...input,
-    recentTitles: [picked.idea.title, ...input.recentTitles],
-    extra: [input.extra, `Do NOT pick a topic about ${person}: no free real photo of them exists. Prefer a topic about an animal, a place or nature.`]
-      .filter(Boolean)
-      .join("\n"),
-  });
-  const costs = [...picked.costs, ...again.costs];
-  const second = (again.idea.person ?? "").trim();
-  if (second && !(await hasPhotos(second))) {
-    // Still a person with no photo: the research step's photo check stops it later with a clear reason.
-    console.warn(`[person-first] The second topic is about ${second}, who also has no free photo.`);
-  }
-  return { idea: again.idea, costs };
-}
-
-async function suggestTopicOnce(input: {
-  recentTitles: string[];
-  niche?: string;
-  series?: TopicSeries;
-  extra?: string;
+  /**
+   * SHORT FACTS (2026-12-24): what is wrong with the idea's number, "" = a real page confirms it. Free, no AI request.
+   * "Over five hundred wild elephants" was invented by the topic AI (about 230 is the real estimate).
+   */
+  numberProblem?: (idea: TopicIdea) => Promise<string>;
+  /**
+   * SUBJECT PICTURES (2026-12-25): why the idea's subject cannot be shown, "" = enough free pictures exist. No AI request.
+   * The Himalayan tahr video was made without one picture of a tahr.
+   */
+  pictureProblem?: (idea: TopicIdea) => Promise<string>;
 }): Promise<{ idea: TopicIdea; costs: CostLine[] }> {
   const niche = input.niche?.trim() || DEFAULT_NICHE;
 
@@ -193,7 +187,11 @@ async function suggestTopicOnce(input: {
     return { idea: { title, notes: "Practice topic (AI_PROVIDER=mock).", hook: "", person: "" }, costs: [] };
   }
 
-  const text = prompt(niche, input.recentTitles, input.series, input.extra);
+  const recent = topicRepeatOn() ? (input.recent ?? []) : [];
+  // TOPIC FOCUS: Nepal + a number first; a topic with no Nepal link at most once a week.
+  const focus = topicFocusOn() && !input.worldAllowed;
+  const world = focus ? worldTopicThisWeek(input.recent ?? []) : null;
+  const text = prompt(niche, input.recentTitles, input.series, [input.extra, usedSubjectsNote(recent), focus ? topicFocusNote(Boolean(world)) : ""].filter(Boolean).join("\n"));
   const ask = (t: string) =>
     withGeminiBackup(
       "Topic",
@@ -203,24 +201,86 @@ async function suggestTopicOnce(input: {
         return { idea: value, costs: [cost] };
       },
     );
-  const first = await ask(text);
-  if (contentRules() !== "v3") return first;
-  // V3: a space/weather topic or a hook without a number or comparison gets ONE more try.
-  const problem = topicProblem(first.idea);
-  if (!problem) return first;
-  console.warn(`Topic: "${first.idea.title}" ${problem}. Asking once more.`);
-  const again = await ask(`${text}\n\nYour last idea "${first.idea.title}" was rejected: it ${problem}. Pick a DIFFERENT topic that follows every rule.`);
-  const costs = [...first.costs, ...again.costs];
-  // Still not right: keep the better of the two (the second unless it is a space/weather topic).
-  // Fix list: the same, but a date-history topic also counts as weak.
-  const weak = (i: TopicIdea) => isWeakTopic(i.title) || (retentionRulesOn() && isDateHistoryTopic(`${i.title}\n${i.hook ?? ""}`));
-  return { idea: weak(again.idea) && !weak(first.idea) ? first.idea : again.idea, costs };
+
+  const v3 = contentRules() === "v3";
+  const costs: CostLine[] = [];
+  const rejected: string[] = [];
+  let pickLine = "";
+  let wrongNumbers = 0;
+  let best: { idea: TopicIdea; badness: number } | null = null;
+  for (let n = 1; n <= MAX_TOPIC_ASKS; n++) {
+    let answer: { idea: TopicIdea; costs: CostLine[] };
+    try {
+      answer = await ask(rejected.length ? `${text}\n\n${rejected.join("\n")}\n${pickLine}` : text);
+    } catch (err) {
+      // No idea yet = the caller handles it (as before). A usable idea in hand is better than none.
+      if (!best || best.badness >= NO_PHOTO) throw err;
+      console.warn(`Topic: asking again failed (${(err as Error).message.slice(0, 150)}). Keeping "${best.idea.title}".`);
+      break;
+    }
+    costs.push(...answer.costs);
+    const { idea } = answer;
+
+    // A repeated subject or a person without a photo (or a 2nd world topic this week) is always asked again; a weak hook only once.
+    const repeat = repeatedTopic(idea.title, recent, { hook: idea.hook });
+    const person = (idea.person ?? "").trim();
+    const noPhoto = !repeat && Boolean(person) && input.hasPersonPhotos !== undefined && !(await input.hasPersonPhotos(person));
+    const worldAgain = world !== null && !hasNepalLink(`${idea.title}\n${idea.hook ?? ""}`);
+    const wrongNumber = !repeat && !noPhoto && !worldAgain && !person && input.numberProblem ? await input.numberProblem(idea) : "";
+    const noPictures = !repeat && !noPhoto && !worldAgain && !wrongNumber && !person && input.pictureProblem ? await input.pictureProblem(idea) : "";
+    const problem = repeat
+      ? `repeats the subject "${repeat.subject}" of our recent video "${repeat.title}"`
+      : noPhoto
+        ? `is about ${person}, and no free real photo of them exists. Do NOT pick a topic about one person now: pick an animal, a place, nature or a record`
+        : worldAgain
+          ? `has no Nepal link, and this week already has a world topic ("${world!.title}"). Name Nepal or the Nepali place in the title`
+          : wrongNumber || noPictures || (v3 ? topicProblem(idea) : "");
+    if (!problem) return { idea, costs };
+
+    const weak = v3 && (isWeakTopic(idea.title) || (retentionRulesOn() && isDateHistoryTopic(`${idea.title}\n${idea.hook ?? ""}`)));
+    const badness = noPhoto ? NO_PHOTO : repeat || worldAgain || wrongNumber || noPictures ? REPEATED : weak ? 2 : 1;
+    if (!best || badness <= best.badness) best = { idea, badness };
+    if (n > 1 && best.badness < REPEATED) break;
+    console.warn(`Topic: "${idea.title}" ${problem}.${n < MAX_TOPIC_ASKS ? " Asking once more." : ""}`);
+    // A good subject with a wrong number may come back with the real one: that needs fewer asks than a new subject.
+    pickLine = wrongNumber
+      ? "Use the same subject with a number the real pages give, or pick a different topic. Follow every rule."
+      : "Pick a DIFFERENT topic that follows every rule.";
+    // Two unconfirmed numbers = the AI is guessing: a spare topic saves the third request for the scripts.
+    if (wrongNumber && ++wrongNumbers >= 2) break;
+    rejected.push(`Your idea "${idea.title}" was rejected: it ${problem}.`);
+  }
+  if (best!.badness >= REPEATED) {
+    // Every idea was a repeat, had an unconfirmed number, or its subject cannot be shown: never make it. A spare topic costs no AI request.
+    const spares = topicRepeatOn() ? spareTopics(recent) : [];
+    let spare = spares[0] ?? null;
+    for (const s of input.pictureProblem ? spares : []) {
+      const problem = await input.pictureProblem!(s);
+      if (!problem) {
+        spare = s;
+        break;
+      }
+      console.warn(`Topic: the spare topic "${s.title}" ${problem}.`);
+    }
+    if (spare) {
+      console.warn(`Topic: no new idea from the AI, so the spare topic "${spare.title}" is used.`);
+      return { idea: spare, costs };
+    }
+    console.warn(`Topic: no better idea and no spare topic left, so "${best!.idea.title}" is used.`);
+  }
+  return { idea: best!.idea, costs };
 }
+
+/** How bad an idea is when nothing better comes (REPEATED = also a number no page confirms, or a subject without pictures): a person video without a photo would only be stopped later. */
+const REPEATED = 4;
+const NO_PHOTO = 8;
 
 /** Why a V3 topic idea is not good enough, or "" when it is fine. */
 export function topicProblem(idea: Pick<TopicIdea, "title" | "hook" | "notes">): string {
   if (isWeakTopic(idea.title)) return "is a space or weather topic (our weakest kind)";
   if (!hookIsStrong(idea.hook ?? "")) return "has no big number or comparison in its hook";
+  // A hook like "it stares at everyone" let a year become the video's number (night of 2026-12-22).
+  if (topicFocusOn() && !hasBigNumberOrRecord(`${idea.title}\n${idea.hook ?? ""}`)) return "has no big number, record or comparison (a year does not count)";
   if (retentionRulesOn()) {
     // Fix list (2026-12-10): date-history topics lose; the hook must say the surprise in its first words.
     if (isDateHistoryTopic(`${idea.title}\n${idea.hook ?? ""}`)) return "is a date-history topic (a year is not a surprise; our weakest kind)";
@@ -234,8 +294,7 @@ export function topicNotes(idea: TopicIdea): string {
   const lines = [idea.notes];
   if (idea.hook?.trim()) lines.push(`Hook idea (first 2 seconds): ${idea.hook.trim()}`);
   // PERSON FIRST: the research uses the same name the photos were found with.
-  if (idea.person?.trim()) lines.push(`The video is about: ${idea.person.trim()}.`);
-  return lines.join("\n");
+  return notesWithPerson(lines.join("\n"), idea.person);
 }
 
 async function topicWithClaude(text: string): Promise<{ idea: TopicIdea; costs: CostLine[] }> {

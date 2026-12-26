@@ -10,9 +10,12 @@ import { claude, currentModel, fallbackOptions, webSearchTool } from "./client";
 import { claudeCost, type CostLine } from "./cost";
 import { isMockAI, mockResearch } from "./mock";
 import { claudeKeySet, geminiKeySet, withGeminiBackup } from "./provider";
-import { askGemini, askGeminiJson } from "./gemini";
-import { chapterPlanOn, contentRules, fullResearchStrict, hookShortsOn, NEUTRAL_RULES, personRulesOn, personShortsOn, pivotAndEndingRules, retentionRulesOn, subjectRulesOn, videoStyle } from "@dualflow/shared";
+import { askGemini, askGeminiJson, type GeminiResult } from "./gemini";
+import { chapterPlanOn, contentRules, fullResearchStrict, hookShortsOn, NEUTRAL_RULES, onSubjectOn, personRulesOn, personShortsOn, pivotAndEndingRules, retentionRulesOn, shortFactsOn, subjectRulesOn, videoStyle } from "@dualflow/shared";
 import { fetchPersonPack, fetchTopicPack, personPackNotes, type PersonPack } from "./person-facts";
+import { fetchShortPack, shortPackNotes, usedPages, withRealLinks, type ShortPack } from "./short-facts";
+import { subjectPlanRules } from "./subject-prompts";
+import { personFromNotes } from "./topic-person";
 import type { TopicSource } from "./politics";
 
 export const ResearchSchema = z.object({
@@ -102,7 +105,7 @@ export const ResearchSchema = z.object({
     )
     .default([])
     .describe(
-      "6-10 extra ON-TOPIC pictures that mix things around the subject: its people, places, daily life, culture, nature, a map of the country. Used between the main pictures so the video never stays on one thing",
+      "6-10 extra ON-TOPIC pictures, chosen as the picture rules in the prompt say. Used between the main pictures so the video never stays on one view",
     ),
   focus: z
     .string()
@@ -113,6 +116,12 @@ export const ResearchSchema = z.object({
     .default("")
     .describe(
       "The documentary colour look for the whole video, ONE of: wildlife (animals, forests), ocean (sea, underwater), mountain (Himalaya, snow), sky (space, night sky), history (old times, kings, wars), culture (festivals, temples, food), city (towns, economy, modern life), science (anything else)",
+    ),
+  mood: z
+    .string()
+    .optional()
+    .describe(
+      "The ONE feeling of the whole story, for the voice and the music: mystery (a secret, something unknown or sacred), pride (a record, a hero, Nepal's achievement), wonder (a surprising, fun fact), calm (nature, beauty, quiet places), tension (danger, survival, a race against time), sad (a loss, something dying out)",
     ),
   thumbnailQuery: z
     .string()
@@ -494,7 +503,9 @@ function planPrompt(input: ResearchInput, notes: string) {
     : videoStyle() === "v2"
       ? contentRules() === "v3" && !input.politics
         ? retentionRulesOn()
-          ? RETENTION_PLAN_RULES
+          ? onSubjectOn() && !(personShortsOn() && personFromNotes(input.notes))
+            ? subjectPlanRules(input.title)
+            : RETENTION_PLAN_RULES
           : V3_PLAN_RULES(input.title)
         : V2_PLAN_RULES
       : CLASSIC_PLAN_RULES;
@@ -514,18 +525,63 @@ ${notes}
 }
 
 /**
+ * Notes already written in this run. When Gemini is busy at call 2, the whole step runs again; on 2026-12-23 that
+ * asked for the same notes 8 times for 2 stories. The key is the full question, so another topic never gets them.
+ */
+const notesDone = new Map<string, GeminiResult>();
+type NotesAsk = { system: string; prompt: string; search: boolean };
+
+/** Ask for the notes, or use the ones an earlier failed try already got. */
+async function notesOnce(ask: NotesAsk): Promise<GeminiResult> {
+  const key = JSON.stringify(ask);
+  const saved = notesDone.get(key);
+  if (saved) {
+    console.log("[research] Using the notes from the earlier try (no new AI request).");
+    return saved; // its cost is still new: a try that failed never saved its costs
+  }
+  const notes = await askGemini(ask);
+  notesDone.set(key, notes);
+  return notes;
+}
+
+/**
  * FREE research with Gemini: call 1 searches Google and writes notes,
  * call 2 turns the notes into facts + the visual plan (as checked JSON).
  * Set GEMINI_SEARCH=off if your free key does not allow Google Search.
  */
 async function researchWithGemini(input: ResearchInput): Promise<ResearchResult> {
   const search = (process.env.GEMINI_SEARCH ?? "on").toLowerCase() !== "off";
-  const notes = await askGemini({ system: systemFor(input), prompt: notesPrompt(input), search });
+  const ask: NotesAsk = { system: systemFor(input), prompt: notesPrompt(input), search };
+  const notes = await notesOnce(ask);
   const sourceList = notes.sources.map((s) => `- ${s.title}: ${s.url}`).join("\n");
   const allNotes = sourceList ? `${notes.text}\n\nSources found by search:\n${sourceList}` : notes.text;
 
+  // SHORT FACTS: no web page behind the notes = put free real pages on top before the plan is made (no extra AI request).
+  const shortPack = notes.sources.length === 0 ? await shortPackFor(input) : null;
+  if (shortPack) {
+    const checkedNotes = `${shortPackNotes(shortPack, input.title)}\n\n<notes_from_memory>\n${allNotes}\n</notes_from_memory>`;
+    const plan = await planWithGemini(input, checkedNotes);
+    notesDone.delete(JSON.stringify(ask)); // finished: a later remake asks again
+    const facts = withRealLinks(plan.research.facts, shortPack);
+    return { research: { ...plan.research, facts }, costs: [notes.cost, ...plan.costs], sources: usedPages(facts, shortPack), notes: checkedNotes, shortPack };
+  }
+
   const plan = await planWithGemini(input, allNotes);
+  notesDone.delete(JSON.stringify(ask));
   return { research: plan.research, costs: [notes.cost, ...plan.costs], sources: notes.sources, notes: allNotes };
+}
+
+/** The free pages for a normal short. Null for full videos, news and a known person (they have their own pack). */
+async function shortPackFor(input: ResearchInput): Promise<ShortPack | null> {
+  if (!shortFactsOn() || input.format !== "SHORT" || input.politics) return null;
+  if (personShortsOn() && personFromNotes(input.notes)) return null;
+  const pack = await fetchShortPack(input.title);
+  console.log(
+    pack
+      ? `[facts] "${input.title}": using ${pack.pages.map((p) => `${p.ref} ${p.title}`).join(" | ")}`
+      : `[facts] "${input.title}": no free page names this subject, so the facts come from the AI's memory (not checked).`,
+  );
+  return pack;
 }
 
 /** Gemini call 2 alone: research notes -> facts + visual plan. */
@@ -538,8 +594,9 @@ async function planWithGemini(input: ResearchInput, notes: string): Promise<{ re
  * `sources` = the web pages the search really used (saved for the on-screen "Source:" line).
  * `notes` = the research notes the plan was made from (PERSON SHORTS plans again with the fact pack on top).
  * `pack` = the person's free fact pack, when one was used.
+ * `shortPack` = the free pages a normal short was planned with (the worker checks every number against them).
  */
-type ResearchResult = { research: Research; costs: CostLine[]; sources: { url: string; title: string }[]; notes?: string; pack?: PersonPack | null };
+type ResearchResult = { research: Research; costs: CostLine[]; sources: { url: string; title: string }[]; notes?: string; pack?: PersonPack | null; shortPack?: ShortPack | null };
 
 export async function researchTopic(input: ResearchInput): Promise<ResearchResult> {
   const result = await researchAny(input);

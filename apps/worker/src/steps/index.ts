@@ -10,8 +10,8 @@
  * Phase 1C: render makes the real .mp4 and thumbnail (Remotion + free Pexels clips).
  */
 import { prisma, Prisma } from "@dualflow/db";
-import { findHashtags, packHeadlines, researchTopic, writeScript, type Research, type TopicSource } from "@dualflow/ai";
-import { limitHashtags, retentionRulesOn, subjectCheckRule, subjectRulesOn, namedQueries, wantClipNext, clipShare, contentRules, hookIsStrong, namesSubject, subjectWords, GROWTH_CATEGORY, growthSeries, seriesFollowText, seriesLabel, seriesPlaylist, seriesTitle, previousEpisodeLine, postTextDigits, nepaliDigits } from "@dualflow/shared";
+import { findHashtags, findTopicPerson, notesWithPerson, packHeadlines, personFromNotes, researchTopic, writeScript, type Research, type TopicSource, shortGraphicsFor } from "@dualflow/ai";
+import { RETENTION_SECONDS, titleRulesOn, followLine, limitHashtags, postHashtags, socialTagsOn, retentionRulesOn, subjectCheckRule, storyMoodFor, storyMoodOn, type StoryMood, subjectRulesOn, namedQueries, wantClipNext, clipShare, contentRules, hookIsStrong, namesSubject, subjectWords, GROWTH_CATEGORY, growthSeries, seriesFollowText, seriesLabel, seriesPlaylist, seriesTitle, previousEpisodeLine, postTextDigits, nepaliDigits, asShortGraphic, shortGraphics, shortUpgradesOn, mapZoomOn, placeLabel, storyPlace } from "@dualflow/shared";
 import { BRAND_COLORS, brandFor, politicsSeries, POLITICS_CATEGORY, sourceLine, JOB_NAMES, videoStyle, type JobName, type Language, type PipelineJobData } from "@dualflow/shared";
 import { AIQuotaError, nextQuotaReset } from "@dualflow/ai";
 import {
@@ -21,18 +21,30 @@ import {
   VoiceQuotaError,
   type Voiceover,
   type WordTiming,
+  fitPace,
+  clearVoice,
+  edgeVoice,
+  realWordTimesOn,
+  useRealWordTimes,
+  voicePaceOn,
 } from "@dualflow/voice";
 import { readFile, saveFile } from "@dualflow/storage";
 import {
   findCheckedMedia,
   findPhoto,
   mainThumbnailSize,
+  addPhotoDepth,
+  addThumbnailDepth,
   makeJobFolder,
   normaliseLoudness,
   prepareIntro,
+  lookFor,
   prepareV2,
   splitLongShots,
   cutAtBeat,
+  fastStart,
+  reframeHeld,
+  FAST_UNTIL_MS,
   renderThumbnail,
   pickThumbnailStyle,
   renderVideo,
@@ -58,12 +70,13 @@ import { planStory } from "../publishing";
 import { planShots, type ScenePart } from "./shots";
 import { cinemaOn, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, planCamera, qcSummary, qualityCheck, shotTypeOf } from "@dualflow/video";
 import { devanagariShare } from "@dualflow/ai";
-import { fixScriptNumbers } from "./numbers";
+import { agreeNumbers, checkShortFacts, fixScriptNumbers, trueCards, trueOnScreen } from "./numbers";
+import { factsOnly, keepStoryNumber, saysStoryNumber, storyNumberFor, storyNumberRule, type StoryNumber } from "./story-number";
 import { fetchFlag, findCommonsPhoto, type CommonsPhoto, type NewsCardInput, type V2NewsCard, type V2Props } from "@dualflow/video";
 import { fullVideoExtras, makeShorts, personPhotosFor, sharedPictures, type SavedClip } from "./full";
 import { licenceOf, recentPictureIds, withPhotoCredits } from "./recent-pictures";
-import { findNewsPhoto, newsPhotoCheck, isNepalTopic, findPersonPhotos, personNameMatches } from "@dualflow/video";
-import { capNamedRepeats, chapterPlanOn, fullCardsOn, headlinesFromSources, personCheckNote, personGate, personRulesFor, personRulesOn, personShareAlikeOn, withoutPerson, type PersonCheck } from "@dualflow/shared";
+import { findNewsPhoto, newsPhotoCheck, isNepalTopic, namesPlace, placesOfStory, tagsNameSubject, type RightPlace, findPersonPhotos, personNameMatches } from "@dualflow/video";
+import { capNamedRepeats, chapterPlanOn, heldTooLong, isComparisonSubject, onSubjectOn, pickScriptShape, subjectViews, fullCardsOn, headlinesFromSources, personCheckNote, personFirstOn, personGate, personRulesFor, personRulesOn, personShareAlikeOn, withoutPerson, type PersonCheck } from "@dualflow/shared";
 import { StopError } from "../errors";
 import { pictureSpots, type MyPicture } from "./mypictures";
 
@@ -87,12 +100,15 @@ async function then(data: PipelineJobData, next: JobName) {
 const research: Step = async ({ storyId, run = 1 }) => {
   const story = await prisma.story.findUniqueOrThrow({ where: { id: storyId }, include: { topic: true } });
   await assertBudget(story.workspaceId);
+  // PERSON FIRST: every path (night shorts, full videos, your own ideas, Retry) starts here, so a person
+  // without a real photo stops the video before any research request.
+  const { person: topicPerson, check: earlyCheck } = await personBeforeResearch(story);
   await assertGeminiQuota(story.workspaceId, 2); // research = 2 requests
 
   const series = story.topic.category === POLITICS_CATEGORY ? politicsSeries(story.topic.series) : undefined;
-  const { research, costs, sources, pack } = await researchTopic({
+  const { research: planned, costs, sources, pack, shortPack } = await researchTopic({
     title: story.topic.title,
-    notes: story.topic.notes,
+    notes: notesWithPerson(story.topic.notes, topicPerson),
     format: story.format,
     // Nepal Politics: neutral rules, the real news it came from, and at least 3 sources.
     politics: story.topic.category === POLITICS_CATEGORY
@@ -102,10 +118,15 @@ const research: Step = async ({ storyId, run = 1 }) => {
     allowExtraRequest: () => assertGeminiQuota(story.workspaceId, 1).then(() => true, () => false),
   });
   await recordCosts(story.workspaceId, story.id, costs);
+  if (onSubjectOn() && story.format === "SHORT" && story.topic.category !== POLITICS_CATEGORY) console.log(`[shape] "${story.topic.title}": ${pickScriptShape(story.topic.title).id}`);
+  // SHORT FACTS (SHORT_FACTS=off = not used): a number that none of the real pages has does not reach the script.
+  const shortCheck = shortPack ? checkShortFacts(planned, shortPack, story.topic.title) : null;
+  const research = shortCheck?.research ?? planned;
 
   // FULL VIDEO V2 (owner, 2026-12-14): a full video about one person needs REAL photos of that person.
   // Checked before any script or voice is paid for. No photo -> the video is not made (PERSON_NO_PHOTO=go = made anyway).
-  const personCheck = await checkPersonPhotos(story, research.person);
+  // Already checked before the research when it is the same person.
+  const personCheck = earlyCheck && (!research.person?.trim() || research.person.trim() === topicPerson) ? earlyCheck : await checkPersonPhotos(story, research.person);
 
   // Save the facts on the topic. Replacing old ones first makes a retry safe.
   await prisma.$transaction([
@@ -138,6 +159,8 @@ const research: Step = async ({ storyId, run = 1 }) => {
           people: research.people ?? "",
           // Cinematic look: the documentary colour grade of the whole video.
           grade: research.grade ?? "",
+          // STORY MOOD: the feeling of the voice and the music.
+          mood: research.mood ?? "",
           // Full video: its parts (each one can also become a short).
           chapters: research.chapters ?? [],
           // FULL VIDEO V2: the person the video is about, their photo check, and the moments that become shorts.
@@ -148,6 +171,9 @@ const research: Step = async ({ storyId, run = 1 }) => {
           personHeadlines: packHeadlines(pack),
           // The web pages the research used (shown as "Source:" in politics videos).
           sources: sources.slice(0, 12),
+          // SHORT FACTS: were the facts checked against real pages, and which numbers must not be said.
+          factsChecked: shortCheck?.checked ?? false,
+          avoidNumbers: shortCheck?.avoid ?? [],
         } as unknown as Prisma.InputJsonValue,
       },
     }),
@@ -155,6 +181,29 @@ const research: Step = async ({ storyId, run = 1 }) => {
 
   await fanOut(storyId, run, JOB_NAMES.script);
 };
+
+/**
+ * PERSON FIRST (PERSON_FIRST=off = not used): is the topic about one real person, and do we have a photo of them?
+ * Free (Wikipedia, Wikidata, Commons), except one small AI request for a title that is not in English.
+ * The name is saved in the topic's notes, so a retry does not ask again. Throws StopError when there is no photo.
+ */
+async function personBeforeResearch(story: {
+  id: string;
+  workspaceId: string;
+  topicId: string;
+  format: string;
+  topic: { title: string; notes: string | null; category: string | null; myPictures: Prisma.JsonValue | null };
+}): Promise<{ person: string; check: PersonCheck | null }> {
+  if (!personFirstOn() || !personRulesFor(story.format) || story.topic.category === POLITICS_CATEGORY) return { person: "", check: null };
+  const { person, costs } = await findTopicPerson(story.topic, () => assertGeminiQuota(story.workspaceId, 1).then(() => true, () => false));
+  await recordCosts(story.workspaceId, story.id, costs);
+  if (!person) return { person: "", check: null };
+  console.log(`[person-first] "${story.topic.title}" is about ${person}: looking for real photos before the research.`);
+  if (personFromNotes(story.topic.notes) !== person) {
+    await prisma.topic.update({ where: { id: story.topicId }, data: { notes: notesWithPerson(story.topic.notes, person) } });
+  }
+  return { person, check: await checkPersonPhotos(story, person) };
+}
 
 /**
  * FULL VIDEO V2: count the free real photos of the person (Wikipedia + Commons) and "My pictures".
@@ -190,6 +239,19 @@ function isPersonShort(story: { format: string; research: Prisma.JsonValue | nul
   return Boolean(((story.research as { person?: string } | null)?.person ?? "").trim());
 }
 
+/** Free requests left alone by the number fix of a normal short: the other language (script + one retry) and a spare. */
+const GEMINI_REQUESTS_KEPT = 3;
+
+/**
+ * STORY NUMBER: the number both languages of a normal short say. Worked out again from the saved facts each time (the
+ * same facts give the same number), so nothing new is saved. Null for other videos and for unchecked facts.
+ */
+function storyNumberOf(story: { format: string; research: Prisma.JsonValue | null; topic: { title: string; category: string | null } }): StoryNumber | null {
+  const saved = story.research as { facts?: { claim: string }[]; factsChecked?: boolean } | null;
+  if (!saved?.factsChecked || story.format !== "SHORT" || story.topic.category === POLITICS_CATEGORY || isPersonShort(story as Parameters<typeof isPersonShort>[0])) return null;
+  return storyNumberFor((saved.facts ?? []).map((f) => f.claim), story.topic.title);
+}
+
 const script: Step = async (data) => {
   const variant = await prisma.variant.findUniqueOrThrow({
     where: { id: data.variantId },
@@ -204,9 +266,17 @@ const script: Step = async (data) => {
   const saved = story.research as unknown as (Pick<Research, "summary" | "facts" | "thumbnailQuery"> & { focus?: string; broll?: Research["broll"]; chapters?: Research["chapters"]; grade?: string; subject?: string; heroShot?: Research["heroShot"] }) | null;
   const visualPlan = story.visualPlan as unknown as Research["visualPlan"] | null;
   if (!saved || !visualPlan) throw new Error("Research is missing for this story.");
+  // "Remake the Nepali video" writes a new script: a story from before the photo check is checked now.
+  const savedPerson = saved as { person?: string; personCheck?: PersonCheck | null };
+  if (personFirstOn() && savedPerson.person && !savedPerson.personCheck) await checkPersonPhotos(story, savedPerson.person);
 
   const personShort = isPersonShort(story);
+  const storyNumber = storyNumberOf(story);
+  if (storyNumber) console.log(`[numbers] ${variant.language}: the story's number is ${storyNumber.lead} ("${storyNumber.claim}")`);
+  // This script + one longer version, with the usual requests kept for the other language.
+  const mayAskLonger = await assertGeminiQuota(story.workspaceId, 2 + GEMINI_REQUESTS_KEPT).then(() => true, () => false);
   const { script, costs } = await writeScript({
+    mayAskLonger,
     language: variant.language as Language,
     title: story.topic.title,
     format: story.format,
@@ -226,6 +296,8 @@ const script: Step = async (data) => {
     },
     politics: story.topic.category === POLITICS_CATEGORY,
     personShort,
+    avoidNumbers: (saved as { avoidNumbers?: string[] }).avoidNumbers,
+    storyNumber: storyNumber ? { rule: storyNumberRule(storyNumber), hookOk: (line) => saysStoryNumber(line, storyNumber) } : undefined,
     // Real headlines: politics = the news the topic came from; a full video = the news pages its web search found;
     // a person short = the newest Google News headlines about the person.
     headlines: personShort
@@ -242,11 +314,39 @@ const script: Step = async (data) => {
   if ((story.format === "LONG" && chapterPlanOn()) || personShort) {
     const fixCosts = await fixScriptNumbers(script, variant.language as Language, saved.facts.map((f) => f.claim));
     if (fixCosts.length) await recordCosts(story.workspaceId, story.id, fixCosts);
+  } else if ((saved as { factsChecked?: boolean }).factsChecked) {
+    // SHORT FACTS: at most 1 more request, only when a wrong number is still there, and only when enough free
+    // requests stay for the rest of the night. Otherwise the numbers are only reported (log + QC).
+    const claims = saved.facts.map((f) => f.claim);
+    // Nothing has to be kept for the other language when its script is already written (on 2026-12-25 the Nepali fix was
+    // skipped to save requests for an English script that was finished).
+    const otherWritten = (await prisma.scene.count({ where: { variant: { storyId: story.id, id: { not: variant.id } } } })) > 0;
+    const mayAsk = await assertGeminiQuota(story.workspaceId, 1 + (otherWritten ? 0 : GEMINI_REQUESTS_KEPT)).then(() => true, () => false);
+    if (mayAsk) {
+      const fixCosts = await fixScriptNumbers(script, variant.language as Language, claims, script, storyNumber);
+      if (fixCosts.length) await recordCosts(story.workspaceId, story.id, fixCosts);
+    } else {
+      script.cards = trueCards(script.cards, claims); // free: a card on screen must be true
+      console.warn(`[numbers] ${variant.language}: lines not fixed by the AI, the free requests are needed for the other scripts.`);
+    }
+    // Without a number for the story, the facts themselves decide which numbers may be said.
+    const wrong = keepStoryNumber(script, variant.language as Language, storyNumber ?? factsOnly(claims));
+    // Never a voice with a number we know is wrong. This step runs again (when the free AI limit is used up: after its reset).
+    if (wrong.length) throw new Error(`The ${variant.language} script says a number the facts do not have (scene ${wrong.join(", ")}). Writing it again.`);
   }
+
+  // SHORT UPGRADES: a graphic needs checked facts, and only the numbers both languages may say.
+  if (shortGraphicsFor({ format: story.format, politics: story.topic.category === POLITICS_CATEGORY, personShort })) {
+    const claims = (saved as { factsChecked?: boolean }).factsChecked ? saved.facts.map((f) => f.claim) : [];
+    script.newsCards = claims.length ? shortGraphics(script.newsCards, script.scenes.map((s) => s.order), (value) => trueOnScreen(value, storyNumber?.allowed ?? claims)) : [];
+  }
+
+  // The title, the thumbnail and the voice must say the same number (free, after the number fix).
+  if (story.format === "SHORT" && story.topic.category !== POLITICS_CATEGORY && titleRulesOn()) agreeNumbers(script, variant.language as Language, storyNumber);
 
   // Trending hashtags for this language (Google search through Gemini, 1 more free request).
   // If today's free limit is nearly used up, skip the search: the script's own hashtags are used.
-  // FIX LIST (2026-12-10): a V3 short keeps only 3 hashtags (subject, #nepal, brand), so the trending search is
+  // FIX LIST (2026-12-10): a V3 short keeps only a few hashtags (subject, #nepal, our channel), so the trending search is
   // skipped (it saves 1 free Gemini request); the script's own subject tags are enough.
   const fixShort = contentRules() === "v3" && retentionRulesOn() && story.format === "SHORT" && story.topic.category !== POLITICS_CATEGORY;
   const searchAllowed = fixShort ? false : await assertGeminiQuota(story.workspaceId, 1).then(() => true, () => false);
@@ -264,7 +364,9 @@ const script: Step = async (data) => {
         : undefined,
   });
   await recordCosts(story.workspaceId, story.id, tags.costs);
-  if (fixShort) tags.hashtags = limitHashtags(tags.hashtags, { language: variant.language as Language, brand: brandFor(variant.language as Language).hashtags });
+  // Owner ask 2026-12-23: 5 hashtags, two of them our own channel. SOCIAL_TAGS=off = the 3 of the fix list.
+  if (socialTagsOn()) tags.hashtags = postHashtags(tags.hashtags, variant.language as Language);
+  else if (fixShort) tags.hashtags = limitHashtags(tags.hashtags, { language: variant.language as Language, brand: brandFor(variant.language as Language).hashtags });
 
   // Growth series ("Nepal Fact #12"): same title style, a "Follow for #13" pill, playlist line.
   const ep = seriesEpisodeOf(story.topic, variant.language as Language);
@@ -276,6 +378,9 @@ const script: Step = async (data) => {
   // V3 shorts: link to the previous episode of the same series (text only, in the description and the pinned comment).
   const previousEpisode = ep && story.format === "SHORT" && contentRules() === "v3" ? await previousEpisodeOf(story, variant.language as Language) : null;
   if (previousEpisode) script.description = `${script.description.trim()}\n${previousEpisodeLine(variant.language as Language, previousEpisode)}`;
+
+  // Our own handles, saved too so the dashboard's Upload buttons post them (the copy text adds its own line).
+  if (socialTagsOn()) script.description = `${script.description.trim()}\n\n${followLine(variant.language as Language)}`;
 
   // Owner's rule 2026-12-15: the POSTED text (title, description, hashtags) uses English digits 0-9, also on
   // the Nepali channel ("नेपाल फ्याक्ट #13"). Only these 3 fields change: the scenes (voice, subtitles), the
@@ -329,6 +434,13 @@ const script: Step = async (data) => {
   await then(data, JOB_NAMES.voice);
 };
 
+/** STORY MOOD: the feeling of this story, the same for both languages. Null = off, or a news story (it stays neutral). */
+function moodOf(story: { research: Prisma.JsonValue; topic: { title: string; category: string | null } }): StoryMood | null {
+  if (!storyMoodOn() || story.topic.category === POLITICS_CATEGORY) return null;
+  const saved = story.research as { mood?: string; focus?: string; subject?: string; summary?: string } | null;
+  return storyMoodFor(saved?.mood, [story.topic.title, saved?.focus, saved?.subject, saved?.summary].filter(Boolean).join(" "));
+}
+
 /**
  * Voice: read every scene aloud, glue the audio together, and make subtitles
  * from the exact time of every word.
@@ -349,8 +461,11 @@ const voice: Step = async (data) => {
   // A different voice on every video: count the stories made before this one, and give
   // the English video the other voice. Story 1: Nepali Aoede, English Charon; story 2: the opposite...
   const storiesBefore = await prisma.story.count({ where: { createdAt: { lt: story.createdAt } } });
+  // STORY MOOD: the feeling of this story (the same in both languages and in the music).
+  const feeling = moodOf(story);
   // Nepal News & Politics: a calm news-reader voice instead of the lively storyteller.
-  const mood = story.topic.category === POLITICS_CATEGORY ? "news" : "default";
+  const mood = story.topic.category === POLITICS_CATEGORY ? "news" : (feeling ?? "default");
+  if (feeling) console.log(`[mood] ${language}: ${feeling}`);
   let provider = getVoiceProvider(`#${storiesBefore + (language === "en" ? 1 : 0)}`, mood);
   if (provider.name !== "mock") await assertBudget(story.workspaceId); // kill switch + budget
   if (provider.name === "azure") await assertAzureFreeQuota(story.workspaceId, characters);
@@ -368,6 +483,17 @@ const voice: Step = async (data) => {
     console.log(`Gemini voice limit reached, using the backup voice (${fallback.name}) for this video.`);
     provider = fallback;
     vo = await makeVoiceover(provider, language, variant.scenes);
+  }
+
+  if (provider.name === "gemini") {
+    if (feeling) vo = await clearVoice(vo);
+    // Gemini gives no word times: the free Edge voice reads the same text and its times are moved to this voice.
+    if (realWordTimesOn()) vo = await useRealWordTimes(vo, language, variant.scenes, edgeVoice());
+  }
+
+  // VOICE PACE (2026-12-24): one voice is much slower than the other, so the real length is brought to 25-30 s here.
+  if (story.format === "SHORT" && story.topic.category !== POLITICS_CATEGORY && retentionRulesOn() && voicePaceOn() && provider.name !== "mock") {
+    vo = await fitPace(vo, RETENTION_SECONDS);
   }
 
   // File names include the run number, so a retry never overwrites files
@@ -491,7 +617,9 @@ const render: Step = async (data) => {
     const split = long ? splitLongShots(lineShots, 6500, 3500) : v2 ? splitLongShots(lineShots) : lineShots.map((s) => ({ ...s, extra: false }));
     // FIX LIST (2026-12-10): on V3 shorts the picture changes exactly at 4 s (with the zoom + text pop).
     const beatCut = v2 && !long && contentRules() === "v3" && retentionRulesOn() && story.topic.category !== POLITICS_CATEGORY;
-    const shots = beatCut ? cutAtBeat(split) : split;
+    // SHORT UPGRADES (2026-12-25): a new view about every 2 seconds until 8 s, where most viewers leave.
+    const upgraded = beatCut && shortUpgradesOn();
+    const shots = upgraded ? fastStart(cutAtBeat(split)) : beatCut ? cutAtBeat(split) : split;
     const broll = ((story.research as { broll?: { query: string; mustShow?: string }[] } | null)?.broll ?? []).filter((b) => b?.query);
     let nextBroll = 0;
     // No repeats: pictures used by other videos in the last 30 days are skipped (NO_REPEAT_DAYS).
@@ -541,13 +669,40 @@ const render: Step = async (data) => {
       subject && !namesSubject(mustShow, subjectList) ? `${mustShow}. ${subject} must be clearly visible in the picture` : mustShow;
     // SUBJECT RULES (D): never 3 photos in a row when a moving clip of the right thing exists.
     const preferClip = () => subjectOn && wantClipNext(media.map((m) => m?.kind ?? null));
-    const findOnce = (key: string, queries: string[], mustShow: string, name: string, seconds: number) => {
-      const opts = { preferClip: preferClip() };
+    // RIGHT PLACE (2026-12-26; ON_SUBJECT=off = before): the full video about Muktinath opened with Namche Bazaar. A story
+    // about a known place shows that place, not another one; frame 1 and the thumbnail must NAME it. See right-place.ts.
+    const places = onSubjectOn() && !person && story.topic.category !== POLITICS_CATEGORY ? placesOfStory(v3Research?.subject ?? "", story.topic.title) : [];
+    const place: RightPlace | undefined = places.length ? { places } : undefined;
+    const samePlace: RightPlace | undefined = place && { ...place, strict: true };
+    const placeName = places.map((x) => x.en[0]).join(" and ");
+    const findOnce = (key: string, queries: string[], mustShow: string, name: string, seconds: number, where = place) => {
+      const opts = { preferClip: preferClip(), subject: keepSubject && !key.endsWith("-own") ? subject : undefined, place: where };
       return shared
         ? shared.find(key, (dir, used2) => findCheckedMedia(queries, mustShow, focus, format, dir, `m-${key}`, used2, Math.max(seconds, 4), opts), job.dir, name)
         : findCheckedMedia(queries, mustShow, focus, format, job.dir, name, used, seconds, opts);
     };
-    const find = async (key: string, queriesRaw: string[], mustShowPerson: string, name: string, seconds: number) => {
+    // ON SUBJECT (ON_SUBJECT=off = before): a line with no picture of the subject gets ANOTHER VIEW OF THE SUBJECT, not
+    // any picture that fits its words. Not for a person (their own photos) or a comparison (both sides are right).
+    const keepSubject = onSubjectOn() && subjectList.length > 0 && !person && !isComparisonSubject(subject);
+    let views = keepSubject ? subjectViews(subject, v3Research?.heroShot?.query, broll, nepalStory) : [];
+    let nextView = 0;
+    let at = 0; // the shot we are looking for now
+    const anotherView = async (name: string, seconds: number): Promise<FoundMedia | null> => {
+      while (views.length) {
+        const view = views[nextView % views.length]!;
+        const found = await findOnce(`subject-${nextView}`, [view], `${subject}, clearly visible as the main subject`, name, seconds);
+        if (found) {
+          console.log(`[pictures] ${language} shot ${at + 1}: another view of the subject ("${view}")`);
+          nextView++;
+          return found;
+        }
+        // Nothing new for these words: never ask for them again (each search costs a picture check).
+        views = views.filter((v) => v !== view);
+      }
+      return null;
+    };
+    /** `own` = the line NAMES this real thing, so its own picture is right even without the subject. */
+    const find = async (key: string, queriesRaw: string[], mustShowPerson: string, name: string, seconds: number, own = false): Promise<FoundMedia | null> => {
       const queries = [...new Set(queriesRaw.map(noPerson).filter(Boolean))];
       const mustShowRaw = noPerson(mustShowPerson) || mustShowPerson;
       if (queries.length === 0) return null;
@@ -556,7 +711,14 @@ const render: Step = async (data) => {
       // A line about something else (yaks, a herder) can never show the subject too: when no picture
       // passed WITH the subject, look once more for what the line itself says (instead of every
       // later search failing the same way and the video repeating an earlier picture).
-      if (found || mustShow === mustShowRaw) return found;
+      if (found) return found;
+      if (keepSubject && !own) {
+        const view = await anotherView(name, seconds);
+        if (view) return view;
+        // The picture before stays a little longer. Too long = the line's own picture, as before.
+        if (!heldTooLong(shots, media, at)) return null;
+      }
+      if (mustShow === mustShowRaw) return found;
       return findOnce(`${key}-own`, queries, mustShowRaw, name, seconds);
     };
     const hero = v3Render && v3Research?.heroShot?.query?.trim() ? v3Research.heroShot : null;
@@ -598,6 +760,7 @@ const render: Step = async (data) => {
       return shared ? shared.find(key, (dir) => search(dir, `m-${key}`), job.dir, name) : search(job.dir, name);
     };
     for (const [i, shot] of shots.entries()) {
+      at = i;
       const p = plan[shot.order - 1];
       const seconds = (shot.endMs - shot.startMs) / 1000;
       // PERSON SHORTS: frame 1 (under the hook) = the person's REAL photo (your own picture for this line still wins).
@@ -609,6 +772,21 @@ const render: Step = async (data) => {
           media.push(face);
           continue;
         }
+      }
+      // RIGHT PLACE: frame 1 is a picture that its own site says is this place: first the planned shot, then the place itself.
+      if (i === 0 && samePlace && mySpots.get(shot.order) === undefined) {
+        const planned = [...new Set([hero?.query, p?.visualQuery].map((q) => q?.trim() ?? "").filter(Boolean))];
+        const itself = `${placeName} itself, the real place, clearly visible`;
+        const best =
+          (planned.length ? await findOnce("place-hero", planned, hero?.mustShow || p?.mustShow || itself, `shot-${i + 1}`, seconds, samePlace) : null) ??
+          (await findOnce("place-first", places.map((x) => `${x.en[0]} nepal`), itself, `shot-${i + 1}`, seconds, samePlace));
+        if (best) {
+          console.log(`[place] ${language} frame 1 shows ${placeName}`);
+          heroUsed = Boolean(hero);
+          media.push(best);
+          continue;
+        }
+        console.warn(`[place] ${language}: no free picture that names ${placeName} for frame 1.`);
       }
       // V3: frame 1 = the hero shot (your own picture for this line still wins).
       if (i === 0 && hero && mySpots.get(shot.order) === undefined) {
@@ -668,7 +846,7 @@ const render: Step = async (data) => {
       // its exact name first, so the viewer sees THAT thing while the voice says it.
       const named = subjectOn && shot.part === 0 ? (p as { named?: string } | undefined)?.named?.trim() ?? "" : "";
       if (named) {
-        const exact = await find(`p${shot.order}-named`, namedQueries(named, [], "", nepalStory), `${named} itself (exactly this one, the real thing)`, `shot-${i + 1}`, seconds);
+        const exact = await find(`p${shot.order}-named`, namedQueries(named, [], "", nepalStory), `${named} itself (exactly this one, the real thing)`, `shot-${i + 1}`, seconds, true);
         if (exact) {
           console.log(`[render] ${language} shot ${i + 1}: the named "${named}"`);
           media.push(exact);
@@ -705,6 +883,7 @@ const render: Step = async (data) => {
     if (cine) {
       for (let i = 0; i < media.length; i++) {
         if (media[i] || !broll.length) continue;
+        at = i;
         const seconds = (shots[i]!.endMs - shots[i]!.startMs) / 1000;
         for (let tries = 0; tries < Math.min(2, broll.length) && !media[i]; tries++) {
           const bi = nextBroll++ % broll.length;
@@ -722,6 +901,20 @@ const render: Step = async (data) => {
         else seen.add(id);
       }
       ({ shots: finalShots, media: finalMedia } = mergeEmptyShots(shots, media));
+    }
+    if (places.length) console.log(`[place] ${language}: ${finalMedia.filter((m) => m?.tags && namesPlace(m.tags, places)).length} of ${finalMedia.length} shots name ${placeName}`);
+    // SUBJECT PICTURES (2026-12-25): how many shots really show the subject, by the photo sites' own words.
+    const subjectShots = keepSubject ? finalMedia.map((m) => Boolean(m) && (m!.provider === "mine" || tagsNameSubject(m!.tags ?? m!.sourceUrl, subject))) : null;
+    if (subjectShots) {
+      const shown = subjectShots.filter(Boolean).length;
+      console.log(`[pictures] ${language}: ${shown} of ${subjectShots.length} shots show the subject "${subject}"`);
+      // An automatic short with NOT ONE picture of its subject is not worth posting: stop here, so the story gives its place
+      // back and another topic is made (daily-count.ts). Your own ideas are always made; the quality report warns you.
+      // Sites or a picture check that did not answer (no pictures, unchecked pictures) are no reason to lose a video.
+      const looked = finalMedia.some(Boolean) && finalMedia.every((m) => !m || (m as { checked?: boolean }).checked !== false);
+      if (shown === 0 && looked && story.topic.source === "DIRECTOR") {
+        throw new StopError(`No free picture of "${subject}" was found, so this video would not show its own subject. Another topic takes its place.`);
+      }
     }
     // Still nothing? Keep the picture before (or after) on screen: a plain colour looks cheap.
     if (v2 && !cine) {
@@ -742,6 +935,7 @@ const render: Step = async (data) => {
             ...(m.credit ? { credit: m.credit } : {}),
             ...(m.fit ? { fit: m.fit } : {}),
             ...(m.subjectZone ? { subjectZone: m.subjectZone } : {}),
+            ...(m.subjectX !== undefined ? { subjectX: m.subjectX } : {}),
           }
         : null;
 
@@ -767,6 +961,8 @@ const render: Step = async (data) => {
             })),
           )
         : null;
+      // MAP ZOOM: only for a normal short about ONE known place of Nepal (the list has checked coordinates).
+      const place = v3Render && !long && mapZoomOn() ? storyPlace(story.topic.title, variant.scenes.map((sc) => sc.text)) : null;
       const props = await prepareV2({
         job,
         language,
@@ -783,14 +979,23 @@ const render: Step = async (data) => {
         news: await prepareNews(story, language, variant.style as Partial<V2Text> | null, job.dir, job.url, long, !long && isPersonShort(story)),
         ...(long ? fullVideoExtras(story.research, variant.style as Partial<V2Text> | null, variant.scenes, language, durationMs) : {}),
         cinema: cine ? { grade: gradeFor((story.research as { grade?: string } | null)?.grade, `${baseFocus} ${story.topic.title}`) } : null,
+        mood: (() => {
+          const name = moodOf(story);
+          return name ? { name, seed: story.id } : null;
+        })(),
         // FIX LIST (2026-12-10): zoom + text pop at 4 s on V3 shorts (RETENTION_RULES=off = no beat).
         beat: v3Render && retentionRulesOn(),
+        hookFirstFrame: upgraded,
+        place,
+        look: v3Render && !long ? lookFor(story.id) : "documentary",
       });
+      if (place) console.log(`[map] ${language}: ${placeLabel(place, "en").name}, ${props.map ? `${(props.map.startMs / 1000).toFixed(1)}-${(props.map.endMs / 1000).toFixed(1)} s` : "no free time for the map"}`);
       fullProps = props;
       if (cine) {
         // FINAL QUALITY CHECK (the 12 questions of the owner's master prompt). Weak scenes were
         // already replaced above; the report is saved with the video and printed in the log.
-        const facts = ((story.research as { facts?: { claim: string }[] } | null)?.facts ?? []).map((f) => f.claim);
+        // STORY NUMBER: the report then also shows a number that is true but not the one the other language says.
+        const facts = storyNumberOf(story)?.allowed ?? ((story.research as { facts?: { claim: string }[] } | null)?.facts ?? []).map((f) => f.claim);
         const qc = qualityCheck({
           language,
           hookLines: props.hook.lines,
@@ -804,6 +1009,7 @@ const render: Step = async (data) => {
               transition: props.shots[i]?.transition,
             };
           }),
+          ...(subjectShots ? { subject: { name: subject, shown: subjectShots.filter(Boolean).length, first: subjectShots[0] ?? false } } : {}),
           spokenLines: variant.scenes.map((sc) => sc.text),
           captionWords: words.map((w) => w.text),
           // English videos are checked against the English facts. Nepali lines say numbers as words, so the
@@ -830,7 +1036,13 @@ const render: Step = async (data) => {
         });
       }
       const raw = path.join(job.dir, "video-raw.mp4");
-      await renderVideoV2(props, raw);
+      const shown = upgraded ? { ...props, shots: reframeHeld(props.shots) } : props;
+      if (upgraded) {
+        const early = <T extends { startMs: number }>(list: T[]) => list.filter((s) => s.startMs < FAST_UNTIL_MS).length;
+        console.log(`[first 8 s] ${language}: ${early(shown.shots)} views from ${early(props.shots)} pictures`);
+      }
+      // PHOTO DEPTH: the photos of a short move like a filmed scene (PHOTO_DEPTH=off = flat, as before).
+      await renderVideoV2(long ? shown : await addPhotoDepth(shown, job), raw);
       if (!(await normaliseLoudness(raw, videoFile))) await copyFile(raw, videoFile);
     } else {
       await renderVideo(
@@ -874,7 +1086,7 @@ const render: Step = async (data) => {
     // thumbnail keeps everything inside the middle 3:4 that profile grids show.
     const photoIds = new Set<number>(subjectOn ? [...recent, ...used, ...finalMedia.map((m) => m?.id ?? 0).filter(Boolean)] : recent);
     // Picture check: the photo must really show the subject (no wrong place, no fake faces).
-    const thumbCheck = { mustShow: hero?.mustShow?.trim() || thumbQuery, topic: story.topic.title };
+    const thumbCheck = { mustShow: hero?.mustShow?.trim() || thumbQuery, topic: story.topic.title, subject: keepSubject ? subject : undefined, place: samePlace };
     const mainSize = mainThumbnailSize(format);
     const tall = mainSize === "shorts";
     // Other words for the same subject: used when the first words only find photos the video already uses.
@@ -900,8 +1112,19 @@ const render: Step = async (data) => {
         (await findPhoto(q, !tall, job.dir, "thumb-photo-other", photoIds, thumbCheck));
       if (thumbPhoto) break;
     }
+    // RIGHT PLACE: a place that is hard to show as asked ("the flame of Muktinath") still has photos of itself.
+    if (!thumbPhoto && samePlace) {
+      const itself = { ...thumbCheck, mustShow: `${placeName} itself, the real place` };
+      for (const x of places) {
+        thumbPhoto ??=
+          (await findPhoto(`${x.en[0]} nepal`, tall, job.dir, "thumb-photo", photoIds, itself)) ??
+          (await findPhoto(`${x.en[0]} nepal`, !tall, job.dir, "thumb-photo-other", photoIds, itself));
+      }
+    }
     if (subjectOn && !thumbPhoto) console.warn(`[render] ${language} thumbnail: no new photo of the subject; using a frame of the video.`);
-    const firstClip = media.find((m) => m) ?? null;
+    // (a frame of the place itself when the video has one: the first frame became all 8 Muktinath thumbnails)
+    const firstClip = (places.length ? media.find((m) => m?.tags && namesPlace(m.tags, places)) : null) ?? media.find((m) => m) ?? null;
+    if (places.length && !thumbPhoto && !(firstClip?.tags && namesPlace(firstClip.tags, places))) console.warn(`[place] ${language} thumbnail: no picture names ${placeName}; look at it before you post.`);
     const clipFrame: Media | null = firstClip ? { ...toMedia(firstClip)!, atSec: 1.5 } : null;
     const thumbEp = seriesEpisodeOf(story.topic, language);
     const thumbSeries = thumbEp ? { label: thumbEp.label, color: thumbEp.color, ink: thumbEp.ink } : null;
@@ -918,7 +1141,10 @@ const render: Step = async (data) => {
     console.log(`[render] ${language} thumbnail: ${mainSize} size, style ${thumbStyle}`);
     const thumbFile = path.join(job.dir, "thumbnail.jpg");
     const thumbCompact = (process.env.THUMB_TEXT ?? "").trim().toLowerCase() !== "big";
-    await renderThumbnail(
+    // FULL PHOTO (owner, 2026-12-22): one sharp photo edge to edge, no blur bands. THUMB_LOOK=old = the look before.
+    const thumbFull = (process.env.THUMB_LOOK ?? "").trim().toLowerCase() !== "old";
+    // THUMB DEPTH: a number in the headline may stand behind the subject (THUMB_DEPTH=off = as before).
+    const thumbProps = await addThumbnailDepth(
       {
         format,
         size: mainSize,
@@ -934,9 +1160,11 @@ const render: Step = async (data) => {
         ...(subjectOn ? { safe: true } : {}),
         // SMALL TEXT (2026-12-11): smaller words, plain number, clean Nepali font. THUMB_TEXT=big = old look.
         ...(thumbCompact ? { compact: true } : {}),
+        ...(thumbFull ? { fullPhoto: true, textBlur: true } : {}),
       },
-      thumbFile,
+      job,
     );
+    await renderThumbnail(thumbProps, thumbFile);
 
     // Upload. The run number in the folder keeps a retry from overwriting older files.
     const folder = `stories/${story.id}/${language}/run-${data.run ?? 1}`;
@@ -993,6 +1221,7 @@ const render: Step = async (data) => {
               ...(thumbSeries ? { series: thumbSeries } : {}),
               ...(subjectOn ? { safe: true } : {}),
               ...(thumbCompact ? { compact: true } : {}),
+              ...(thumbFull ? { fullPhoto: true, textBlur: true } : {}),
             },
             file,
           );
@@ -1146,13 +1375,16 @@ async function prepareNews(
 ) {
   if (story.topic.category !== POLITICS_CATEGORY) {
     // Full videos (FULL_CARDS) and person shorts (PERSON_SHORTS) get the plain documentary cards.
-    if (!(long && fullCardsOn()) && !personShort) return null;
+    const graphics = !long && !personShort; // SHORT UPGRADES: the script step only keeps them for a normal short
+    if (long && !fullCardsOn()) return null;
+    if (graphics && !shortUpgradesOn()) return null;
     const cards: NewsCardInput[] = (text?.newsCards ?? [])
       // Flags and people photos are politics graphics (the person's photos come from the person pack).
       .filter((c) => c.kind !== "photo" && c.kind !== "flags")
-      .map((c) => ({ order: c.order, kind: c.kind, title: c.title, by: c.by, date: c.date, from: c.from, to: c.to, flags: [], points: c.points, photo: null }));
+      .map((c) => ({ order: c.order, kind: c.kind, title: c.title, by: c.by, date: c.date, from: c.from, to: c.to, flags: [], points: c.points, photo: null }))
+      .map((c) => (graphics ? asShortGraphic(c, language) : c));
     if (cards.length) console.log(`[cards] ${language}: ${cards.map((c) => c.kind).join(", ")}`);
-    return cards.length ? { label: "", date: "", cards, plain: true } : null;
+    return cards.length ? { label: "", date: "", cards, plain: true, overNumbers: graphics } : null;
   }
   const series = politicsSeries(story.topic.series);
   const news = (story.topic.sources as TopicSource[] | null) ?? [];

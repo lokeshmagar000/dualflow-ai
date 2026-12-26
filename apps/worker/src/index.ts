@@ -26,6 +26,12 @@ import { localTime, planRest, resumeSettings } from "./resume";
 const once = (process.env.WORKER_MODE ?? "forever").toLowerCase() === "once";
 const concurrency = Number(process.env.WORKER_CONCURRENCY ?? 2);
 const deadline = Date.now() + Number(process.env.WORKER_MAX_MINUTES ?? 45) * 60_000;
+/**
+ * FULL_VIDEO_STEPS=off (a normal GitHub run): the steps of a full video are left for its own run, which has 300 minutes
+ * and makes one language at a time. On 25 Dec 2026 a normal run (95 minutes, two at a time) took them, was stopped twice
+ * in the middle, and the waiting full video also kept the night's two shorts from being made.
+ */
+const scope = { skipFull: /^(off|false|0|no)$/i.test(process.env.FULL_VIDEO_STEPS ?? "") };
 /** In "once" mode, wait for a retry only if it is due within this time. */
 const WAIT_FOR_RETRY_MS = 3 * 60_000;
 const POLL_MS = 2_000;
@@ -91,9 +97,9 @@ async function runJob(job: PipelineJob) {
  * What a "once" run does when no job is ready: stop, or wait (and how long until it looks again).
  */
 async function nothingReady(): Promise<{ stop: true } | { stop: false; waitMs: number }> {
-  const { readyNow, running } = await queueCounts();
+  const { readyNow, running } = await queueCounts(scope);
   if (readyNow > 0 || running > 0) return { stop: false, waitMs: POLL_MS };
-  const next = await nextRunAfter();
+  const next = await nextRunAfter(scope);
   if (!next) return { stop: true }; // nothing waiting
   const inMs = next.getTime() - Date.now();
   if (inMs <= WAIT_FOR_RETRY_MS) return { stop: false, waitMs: POLL_MS }; // a quick retry is coming
@@ -109,7 +115,7 @@ async function nothingReady(): Promise<{ stop: true } | { stop: false; waitMs: n
 async function lane() {
   while (!stopping) {
     if (once && Date.now() > deadline) return; // leave the rest for the next run
-    const job = await claimNext();
+    const job = await claimNext(scope);
     if (job) {
       await runJob(job);
       continue;
@@ -129,7 +135,7 @@ async function main() {
   // Picture check: free Gemini first (it found good pictures before); Claude only when Gemini does not answer.
   // (In the first Claude run, Claude Haiku said "no" to every picture, so every scene got a plain background.)
   if (aiProvider() !== "mock" && claudeKeySet()) setPictureChecker(claudeCheckPictures, false);
-  console.log(`Worker started (mode: ${once ? "once" : "forever"}, ${concurrency} at a time)`);
+  console.log(`Worker started (mode: ${once ? "once" : "forever"}, ${concurrency} at a time${scope.skipFull ? ", full videos wait for their own run" : ""})`);
   await Promise.all(Array.from({ length: concurrency }, () => lane()));
   const left = await queueCounts();
   console.log(`Worker finished. Waiting jobs: ${left.readyNow + left.later}`);

@@ -12,9 +12,9 @@ import { claudeCost, type CostLine } from "./cost";
 const PassSchema = z.object({
   pass: z.array(z.number().int()).describe("Numbers of the pictures that pass, best first. Empty if none pass."),
   zones: z
-    .array(z.object({ n: z.number().int(), zone: z.enum(["top", "middle", "bottom"]) }))
+    .array(z.object({ n: z.number().int(), zone: z.enum(["top", "middle", "bottom"]), x: z.number().int().optional() }))
     .default([])
-    .describe("For each passing picture: where its main subject is in the frame (top, middle or bottom)."),
+    .describe("For each passing picture: where its main subject is in the frame (top, middle or bottom), and x (0-100 from the left) only when asked."),
   note: z.string().describe("One short sentence about why."),
 });
 
@@ -31,7 +31,7 @@ export interface PictureForCheck {
  * Ask Claude which pictures pass. `instructions` = the same strict rules the Gemini check uses.
  * Returns 1-based picture numbers, best first.
  */
-export async function claudeCheckPictures(pictures: PictureForCheck[], instructions: string): Promise<{ pass: number[]; zones: { n: number; zone: string }[]; cost: CostLine }> {
+export async function claudeCheckPictures(pictures: PictureForCheck[], instructions: string): Promise<{ pass: number[]; zones: { n: number; zone: string; x?: number }[]; cost: CostLine }> {
   const content: ({ type: "text"; text: string } | { type: "image"; source: { type: "base64"; media_type: ClaudeImageType; data: string } })[] = [];
   pictures.forEach((p, i) => {
     const mediaType = (CLAUDE_IMAGE_TYPES as readonly string[]).includes(p.mimeType) ? (p.mimeType as ClaudeImageType) : "image/jpeg";

@@ -13,6 +13,7 @@
  * Each card slides in, stays while its line is spoken, then fades out.
  */
 import { AbsoluteFill, Easing, Img, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { nepaliDigits } from "@dualflow/shared";
 import type { V2NewsCard } from "../v2types";
 import { LOGO } from "./Logo";
 import { WORD_POP_FONT } from "./WordPop";
@@ -129,10 +130,11 @@ function Timeline({ card, language }: { card: V2NewsCard; language: Lang }) {
         {card.points.map((p, i) => {
           const x = n === 1 ? width / 2 : inset + ((width - 2 * inset) * i) / (n - 1);
           const at = i / Math.max(1, n - 1);
-          const pop = interpolate(draw, [at - 0.05, at + 0.05], [0, 1], clamp);
+          const pop = interpolate(draw, [at - 0.1, at], [0, 1], clamp); // ends AT the point: `draw` stops at 1, so a later end left the last date half see-through
+          // Poppins draws ०-९ as 0-9, so Nepali digits need the Nepali font.
           return (
             <div key={i} style={{ position: "absolute", left: x, top: 0, transform: `translateX(-50%) scale(${0.6 + 0.4 * pop})`, opacity: pop, textAlign: "center", width: 220 }}>
-              <div style={{ fontFamily: WORD_POP_FONT.en, fontWeight: 800, fontSize: 40, color: "white", height: 46 }}>{p.when}</div>
+              <div style={{ fontFamily: WORD_POP_FONT[/[०-९]/.test(p.when) ? "ne" : "en"], fontWeight: 800, fontSize: 40, color: "white", height: 46, ...(/[०-९]/.test(p.when) ? { lineHeight: "42px" } : {}) }}>{p.when}</div>
               <div style={{ margin: "4px auto 0", width: 30, height: 30, borderRadius: 15, background: LOGO.crimson, border: "5px solid white" }} />
               <div style={{ marginTop: 14, fontFamily: WORD_POP_FONT[language], fontWeight: 700, fontSize: 32, lineHeight: 1.2, color: "rgba(255,255,255,0.92)" }}>{p.label}</div>
             </div>
@@ -233,14 +235,16 @@ function barValue(text: string): number {
 }
 
 /**
- * A record comparison (full videos): 2-3 bars that grow from the left one after another and
+ * A record comparison (full videos and, with a unit, normal shorts): 2-3 bars that grow from the left one after another and
  * count up to their number. The first bar is the story's record (marigold), the others are white.
  */
 function Compare({ card, language }: { card: V2NewsCard; language: Lang }) {
   const frame = useCurrentFrame();
   const bars = card.points.slice(0, 3);
   const top = Math.max(1, ...bars.map((b) => barValue(b.when)));
-  const full = 600;
+  // With a unit the longest bar is shorter, so "8,849 m" still fits inside the panel.
+  const full = card.unit === undefined ? 600 : 400;
+  const text = (n: string) => (language === "ne" && card.unit !== undefined ? nepaliDigits(n) : n) + (card.unit ? `${/^[%°]/.test(card.unit) ? "" : " "}${card.unit}` : "");
   return (
     <div style={{ width: 960, background: PANEL, borderRadius: 18, padding: "28px 44px 34px", boxShadow: "0 24px 60px rgba(0,0,0,0.5)" }}>
       {card.title ? (
@@ -272,14 +276,14 @@ function Compare({ card, language }: { card: V2NewsCard; language: Lang }) {
                   position: "absolute",
                   top: 4,
                   left: Math.max(8, (full * value * grow) / top) + 14,
-                  fontFamily: WORD_POP_FONT.en,
+                  fontFamily: WORD_POP_FONT[card.unit === undefined ? "en" : language],
                   fontWeight: 800,
                   fontSize: 42,
                   color: "white",
                   whiteSpace: "nowrap",
                 }}
               >
-                {shown}
+                {text(shown)}
               </div>
             </div>
           </div>

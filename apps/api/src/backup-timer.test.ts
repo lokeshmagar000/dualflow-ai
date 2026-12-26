@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { inNightWindow, localWeekday, startOfLocalDay, videosDueNow, weeklyFullWindow } from "./backup-timer";
+import { fullResumeWindow, inNightWindow, localWeekday, startOfLocalDay, videosDueNow, weeklyFullWindow } from "./backup-timer";
 
 test("Nepal midnight", () => {
   assert.equal(startOfLocalDay("Asia/Kathmandu", new Date("2026-11-23T20:30:00Z")).toISOString(), "2026-11-23T18:15:00.000Z");
@@ -36,4 +36,12 @@ test("weekly full video backup only on Friday 2:00-6:00 AM Nepal", () => {
   assert.equal(weeklyFullWindow(tz, new Date("2026-12-10T19:50:00Z")), false); // 1:35 AM: short videos first
   assert.equal(weeklyFullWindow(tz, new Date("2026-12-11T00:20:00Z")), false); // 6:05 AM: too late
   assert.equal(weeklyFullWindow(tz, new Date("2026-12-09T20:45:00Z")), false); // Thursday 2:30 AM
+});
+
+test("a stopped full video starts again only from 2 AM to 8 PM Nepal", () => {
+  const tz = "Asia/Kathmandu";
+  assert.equal(fullResumeWindow(tz, new Date("2026-12-25T19:20:00Z")), false); // 1:05 AM: the shorts go first
+  assert.equal(fullResumeWindow(tz, new Date("2026-12-25T20:20:00Z")), true); // 2:05 AM
+  assert.equal(fullResumeWindow(tz, new Date("2026-12-25T14:00:00Z")), true); // 7:45 PM
+  assert.equal(fullResumeWindow(tz, new Date("2026-12-25T14:20:00Z")), false); // 8:05 PM
 });

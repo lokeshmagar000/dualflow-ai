@@ -55,6 +55,18 @@ export function pickThumbnailStyle(input: {
 }
 
 /**
+ * FULL PHOTO: the CSS object-position (0-100) that puts the subject in the middle of the frame.
+ * subject = where it is in the photo, 0-100 from the left. Near an edge the photo stops at its edge,
+ * so there is never an empty strip. A photo that is not wider than the frame needs no moving (50).
+ */
+export function aimX(subject: number | undefined, photoAspect: number, frameAspect: number): number {
+  if (subject === undefined || !(photoAspect > frameAspect)) return 50;
+  const visible = frameAspect / photoAspect; // part of the photo's width that is seen
+  const left = Math.min(100, Math.max(0, subject)) / 100 - visible / 2;
+  return Math.round(Math.min(1, Math.max(0, left / (1 - visible))) * 100);
+}
+
+/**
  * The headline pieces: [words before the key word..., key word].
  * The key word is drawn 25% bigger and in golden yellow (the owner asked for 20-30%).
  * Number style: the number goes in its own red box and is taken out of the words.

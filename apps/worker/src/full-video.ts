@@ -21,7 +21,7 @@
 import { prisma, Prisma } from "@dualflow/db";
 import { enqueue } from "@dualflow/queue";
 import { JOB_NAMES, LANGUAGES, POLITICS_CATEGORY, type Language } from "@dualflow/shared";
-import { AIQuotaError, isPermanentError, suggestTopic, topicNotes, type TopicSource } from "@dualflow/ai";
+import { AIQuotaError, isPermanentError, RECENT_TOPICS, suggestTopic, topicNotes, type TopicSource } from "@dualflow/ai";
 import { applyDashboardAiChoice } from "./ai-choice";
 import { personFirstCheck } from "./person-first";
 import { retryTemporary } from "./retry";
@@ -127,8 +127,8 @@ async function weeklyTopic(workspaceId: string): Promise<{ title: string; notes:
   const recent = await prisma.topic.findMany({
     where: { workspaceId, source: { not: "UPLOAD" } },
     orderBy: { createdAt: "desc" },
-    take: 60,
-    select: { title: true },
+    take: RECENT_TOPICS,
+    select: { title: true, createdAt: true },
   });
   const brand = await prisma.brandProfile.findUnique({ where: { workspaceId } });
   // The topic pick runs here, not in the queue, so nothing else retries it: a short "busy" from
@@ -136,7 +136,8 @@ async function weeklyTopic(workspaceId: string): Promise<{ title: string; notes:
   const { idea, costs } = await retryTemporary(
     () =>
       suggestTopic({
-        recentTitles: recent.map((t) => t.title),
+        recentTitles: recent.slice(0, 60).map((t) => t.title),
+        recent,
         niche: process.env.AUTO_TOPIC_NICHE || brand?.niche || undefined,
         extra: WEEKLY_FULL_BRIEF,
         hasPersonPhotos: personFirstCheck(),

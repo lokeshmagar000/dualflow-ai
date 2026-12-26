@@ -11,7 +11,7 @@
  * Everything here is plain code (no AI call), so it is free and easy to test.
  */
 import type { Language } from "./index";
-import { brandFor } from "./brand";
+import { brandFor, channelHashtags, followLine, FOLLOW_MARK } from "./brand";
 import { sourceName } from "./politics";
 
 /* ---------------------------------------------------------------- the switch */
@@ -94,6 +94,13 @@ const WEAK_TOPIC = /\b(planets?|mercury|venus|mars|jupiter|saturn|uranus|neptune
 /** Topics with a Nepal link are always allowed ("the moon on Nepal's flag" is fine). */
 const NEPAL_LINK = /\b(nepal|nepali|nepalese|himalaya[ns]?|everest|kathmandu|sherpas?|gurkhas?|chitwan|lumbini|pokhara|kumari|annapurna|mustang|terai)\b|नेपाल|हिमाल|सगरमाथा/i;
 
+/** More Nepal names, for "is this about Nepal?" only (isWeakTopic keeps its own list). */
+const NEPAL_NAMES = /\b(sagarmatha|machh?apuchh?re|dhaulagiri|manaslu|makalu|kanchenjunga|lhotse|cho oyu|langtang|dolpo|rara|tilicho|phewa|gosaikunda|kali gandaki|koshi|karnali|bardiya?|bhaktapur|patan|lalitpur|janakpur|gorkhas?|gurkhali|newa(r|ri)?s?|tharus?|dashain|tihar|pashupatinath|boudh?anath|swayambhu(nath)?|yetis?|kami rita|tenzing|dhaka topi|dal bhat|khukuri)\b/i;
+
+export function hasNepalLink(text: string): boolean {
+  return NEPAL_LINK.test(text) || NEPAL_NAMES.test(text);
+}
+
 /** True for a space or weather topic with no Nepal link (V3 skips these for now). */
 export function isWeakTopic(text: string): boolean {
   return WEAK_TOPIC.test(text) && !NEPAL_LINK.test(text);
@@ -105,7 +112,7 @@ export function isWeakTopic(text: string): boolean {
 const NUMBER_WORDS_EN =
   /\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|hundred|hundreds|thousand|thousands|million|millions|billion|half|double|twice|triple)\b/i;
 /** Nepali number words: a word that IS one of these, or starts with one ("सयभन्दा", "हजारौं"). */
-const NUMBER_WORDS_NE = ["दुई", "तीन", "चार", "पाँच", "सात", "आठ", "नौ", "दश", "दस", "बीस", "तीस", "चालीस", "पचास", "सय", "हजार", "लाख", "करोड", "आधा", "दोब्बर", "तेब्बर", "गुणा"];
+const NUMBER_WORDS_NE = ["दुई", "तीन", "चार", "पाँच", "सात", "आठ", "नौ", "दश", "दस", "एघार", "बाह्र", "तेह्र", "चौध", "पन्ध्र", "सोह्र", "अठार", "बीस", "पच्चीस", "पैंतीस", "पैंतालीस", "साठी", "सत्तरी", "नब्बे", "तीस", "चालीस", "पचास", "सय", "हजार", "लाख", "करोड", "आधा", "दोब्बर", "तेब्बर", "गुणा"];
 function hasNepaliNumberWord(text: string): boolean {
   return wordsOf(text).some((w) => NUMBER_WORDS_NE.some((n) => w === n || (w.startsWith(n) && n.length >= 3)));
 }
@@ -226,6 +233,16 @@ function tagOf(tag: string): string {
   return tag.normalize("NFC").replace(/^#+/, "").replace(/[^\p{L}\p{M}\p{N}_]/gu, "");
 }
 
+/** Words that count, measure or compare: nobody searches "#million" or "#मिटर" (both were posted on 2026-12-25). */
+const NOT_A_TAG = new Set(
+  (
+    "hundred thousand million billion lakh crore percent times years year days day hours minutes meter meters metre metres kilometer kilometers kilometre kilometres feet high higher highest tall taller " +
+    "long longer deep deeper many much every never only world's " +
+    "सय हजार लाख करोड अर्ब प्रतिशत गुणा पटक वर्ष साल दिन घण्टा मिनेट मिटर किलोमिटर किमी फिट धेरै थोरै सबै सबैभन्दा भन्दा बढी अग्लो उचाइ उचाइमा माथि मात्र मात्रै पहिले"
+  ).split(" ").map((w) => w.normalize("NFC")),
+);
+const isUselessTag = (tag: string) => NOT_A_TAG.has(tagOf(tag).toLowerCase()) || /^[\d०-९]+$/.test(tagOf(tag));
+
 /** True when a hashtag is about this video: it contains (or is contained in) a word of the video. */
 export function tagFits(tag: string, videoWords: string[]): boolean {
   const t = tagOf(tag).toLowerCase();
@@ -265,13 +282,13 @@ export function pickV3Hashtags(opts: {
   for (const c of opts.candidates) {
     if (out.length >= 2) break;
     const key = tagOf(c).toLowerCase();
-    if (!key || reserved.has(key)) continue;
+    if (!key || reserved.has(key) || isUselessTag(key)) continue;
     if (tagFits(c, videoWords)) add(c);
   }
   // Nothing fitted? Use the video's own subject words.
   for (const w of subjectWords(opts.videoText)) {
     if (out.length >= 2) break;
-    if (!reserved.has(w) && w.length >= 4 && !/^[0-9]+$/.test(w)) add(w);
+    if (!reserved.has(w) && w.length >= 4 && !isUselessTag(w)) add(w);
   }
   // 3: Nepal (the video is about Nepal, or the channel is).
   add(nepalTags[0]!);
@@ -314,7 +331,7 @@ export function shortDescription(description: string | null | undefined): string
   return stripLabels(description ?? "")
     .split("\n")
     .map((l) => l.trim())
-    .filter((l) => l !== "" && !CREDIT_LINE.test(l) && !/^(#\S+\s*)+$/u.test(l))
+    .filter((l) => l !== "" && !CREDIT_LINE.test(l) && !l.startsWith(FOLLOW_MARK) && !/^(#\S+\s*)+$/u.test(l))
     .slice(0, SHORT_DESCRIPTION_LINES)
     .join("\n");
 }
@@ -353,12 +370,11 @@ export function captionText(
   /** Give the language and format: a short then gets the fix-list caption (2 lines + question + 3 tags). */
   opts: { language?: Language; format?: "SHORT" | "LONG"; env?: Record<string, string | undefined> } = {},
 ): string {
-  if (opts.language && opts.format === "SHORT" && retentionRulesOn(opts.env)) return captionTextShort(v, opts.language, brandFor(opts.language, opts.env).hashtags);
+  if (opts.language && opts.format === "SHORT" && retentionRulesOn(opts.env)) return captionTextShort(v, opts.language, brandFor(opts.language, opts.env).hashtags, opts.env);
   const title = stripLabels(v.title ?? "");
   const description = shortDescription(v.description);
   const credit = requiredCredits(v.description);
-  const tags = v.hashtags.map((h) => `#${tagOf(h)}`).filter((h) => h.length > 1).join(" ");
-  return [title, description, credit, tags].filter(Boolean).join("\n\n");
+  return [title, description, followText(opts), credit, hashtagsLine(v, opts)].filter(Boolean).join("\n\n");
 }
 
 /* ---------------------------------------------------------------- 5. thumbnail */
@@ -403,7 +419,7 @@ export const PIVOT_STYLES: PivotStyle[] = [
 ];
 
 /** Small, stable hash of a text (the same topic always gets the same style, in Nepali and English). */
-function hashOf(text: string): number {
+export function hashOf(text: string): number {
   let h = 2166136261;
   for (const ch of text.normalize("NFC")) h = Math.imul(h ^ ch.codePointAt(0)!, 16777619) >>> 0;
   return h;
@@ -543,16 +559,41 @@ export function retentionRulesOn(env: Env = envOf()): boolean {
   return contentRules(env) === "v3" && (env.RETENTION_RULES ?? "").trim().toLowerCase() !== "off";
 }
 
+/**
+ * FIRST 8 SECONDS (owner's OK, 2026-12-22): on the videos we checked, most viewers left at 0:04-0:08, right after the hook.
+ * On = the pop text never covers a number card and only shows words the voice is saying, the follow pill
+ * waits for the end, and scene 2 must add something new. FIRST_SECONDS=off = before. Needs RETENTION_RULES.
+ */
+export function firstSecondsOn(env: Env = envOf()): boolean {
+  return retentionRulesOn(env) && (env.FIRST_SECONDS ?? "").trim().toLowerCase() !== "off";
+}
+
+/**
+ * SHORT FACTS (owner's OK, 2026-12-22): a normal short is planned from free real pages (Wikipedia + Google News), and a
+ * number those pages do not have is kept out of the video. SHORT_FACTS=off = before. Needs RETENTION_RULES.
+ */
+export function shortFactsOn(env: Env = envOf()): boolean {
+  return retentionRulesOn(env) && (env.SHORT_FACTS ?? "").trim().toLowerCase() !== "off";
+}
+
 /** How long a short should be now (seconds). */
 export const RETENTION_SECONDS = { min: 25, max: 30 } as const;
 
 /**
- * Most spoken words in a 25-30 s short. Measured on our own voices (snow leopard sample, 2026-11-30):
- * English about 2.35 words/s, Nepali about 1.8 words/s, with the short pauses between lines.
+ * Most spoken words in a 25-30 s short. Measured on the 4 videos of 2026-12-24, with the short pauses between lines:
+ * about 1.85 (Aoede) to 2.2 (Charon) words/s in both languages. The words bring a script near the range and the voice
+ * pace (packages/voice/src/pace.ts) does the last few seconds.
  */
-export const RETENTION_MAX_WORDS: Record<Language, number> = { en: 72, ne: 55 };
+export const RETENTION_MAX_WORDS: Record<Language, number> = { en: 66, ne: 62 };
+/**
+ * Fewer words than this = clearly under 25 s. On 2026-12-23 three of four night shorts were only 15-20 s long.
+ * A little under the asked range, so a good script a few words short is left alone.
+ */
+export const RETENTION_MIN_WORDS: Record<Language, number> = { en: 53, ne: 49 };
+/** Words for each line between the hook and the question, so the total lands in the range below. */
+export const RETENTION_LINE_WORDS: Record<Language, string> = { en: "14-17", ne: "13-16" };
 /** The word range the writer is asked for (a little under the maximum, so most scripts fit at once). */
-export const RETENTION_TARGET_WORDS: Record<Language, string> = { en: "55-70", ne: "42-55" };
+export const RETENTION_TARGET_WORDS: Record<Language, string> = { en: "56-64", ne: "52-60" };
 
 /** Updated winners (2026-12-10 analytics): Nepal vs World and record facts. Shown to the topic picker. */
 export const RETENTION_WINNERS = [
@@ -643,18 +684,25 @@ export function isDateHistoryTopic(text: string): boolean {
   return historyWords.test(t) && !hasRecord && nums.every((n) => years.includes(n));
 }
 
+/** The start of the "too short" problem. Alone it is worth a retry only when enough free AI requests are left. */
+export const TOO_SHORT = "too short";
+
 /** What the fix list still finds wrong in a short's narration (empty = fine). */
 export function retentionProblems(opts: { lines: string[]; language: Language }): string[] {
   const out: string[] = [];
   if (!hookSaysSurpriseFirst(opts.lines[0] ?? "")) out.push("the hook does not say the surprise first");
   const words = spokenWordCount(opts.lines);
   if (words > RETENTION_MAX_WORDS[opts.language]) out.push(`too long (${words} words, max ${RETENTION_MAX_WORDS[opts.language]})`);
+  if (words < RETENTION_MIN_WORDS[opts.language]) out.push(`${TOO_SHORT} (${words} words, at least ${RETENTION_MIN_WORDS[opts.language]})`);
   if (!endsWithShortQuestion(opts.lines.at(-1) ?? "")) out.push("the last line is not a short question");
   return out;
 }
 
 /** Most hashtags on a short now. */
 export const RETENTION_HASHTAGS = 3;
+
+const GENERIC_TAGS = new Set(["shorts", "facts", "didyouknow", "viral", "fyp", "trending", "foryou", "foryoupage", "explore", "reels", "nepali", "learnsomethingnew", "nepalifacts", "रोचकतथ्य"]);
+const isNepalTag = (t: string) => ["nepal", "नेपाल"].includes(t.toLowerCase());
 
 /**
  * At most 3 hashtags: one about the subject, one for Nepal, the brand ("#rhino #nepal #NamasteFacts").
@@ -665,18 +713,47 @@ export function limitHashtags(tags: string[], opts: { language: Language; brand:
   const clean = [...new Set(tags.map(tagOf).filter(Boolean))];
   const lower = (t: string) => t.toLowerCase();
   const brandSet = new Set(opts.brand.map((b) => lower(tagOf(b))));
-  const isNepal = (t: string) => ["nepal", "नेपाल"].includes(lower(t));
-  const generic = new Set(["shorts", "facts", "didyouknow", "viral", "fyp", "trending", "foryou", "foryoupage", "explore", "reels", "nepali", "learnsomethingnew", "nepalifacts", "रोचकतथ्य"]);
-  const subject = clean.find((t) => !brandSet.has(lower(t)) && !isNepal(t) && !generic.has(lower(t)));
-  const nepal = clean.find(isNepal) ?? (opts.language === "ne" ? "नेपाल" : "nepal");
+  const subject = clean.find((t) => !brandSet.has(lower(t)) && !isNepalTag(t) && !GENERIC_TAGS.has(lower(t)));
+  const nepal = clean.find(isNepalTag) ?? (opts.language === "ne" ? "नेपाल" : "nepal");
   const brand = clean.find((t) => brandSet.has(lower(t))) ?? tagOf(opts.brand[0] ?? "");
   const out: string[] = [];
   for (const t of [subject, nepal, brand]) if (t && !out.some((o) => lower(o) === lower(t))) out.push(t);
   for (const t of clean) {
     if (out.length >= max) break;
-    if (!out.some((o) => lower(o) === lower(t)) && !generic.has(lower(t))) out.push(t);
+    if (!out.some((o) => lower(o) === lower(t)) && !GENERIC_TAGS.has(lower(t))) out.push(t);
   }
   return out.slice(0, max);
+}
+
+/**
+ * MORE HASHTAGS + OUR HANDLES (owner ask, 2026-12-23). SOCIAL_TAGS=off = before (3 hashtags on a short, no handle line).
+ * 5 is the most that is safe: Instagram allows 5 per post (since December 2025) and TikTok is reported to allow 5.
+ * The same text is pasted on every platform, so the smallest limit decides.
+ */
+export const POST_HASHTAGS = 5;
+
+export function socialTagsOn(env: Env = envOf()): boolean {
+  return contentRules(env) === "v3" && (env.SOCIAL_TAGS ?? "").trim().toLowerCase() !== "off";
+}
+
+/**
+ * The 5 hashtags of a post: subject, Nepal, #NamasteFacts, this channel's handle, then a second subject tag.
+ * The first 3 stay as before, because YouTube shows the first 3 with the title. Never a sister channel's tag.
+ * Older videos were saved with one subject tag only; a Nepal tag fills their last place.
+ */
+export function postHashtags(tags: string[], language: Language, env: Env = envOf()): string[] {
+  const lower = (t: string) => t.toLowerCase();
+  const brand = channelHashtags(language, env).map(tagOf);
+  const clean = tags.map(tagOf).filter(Boolean);
+  const subjects = clean.filter((t) => !isUselessTag(t) && !isNepalTag(t) && !GENERIC_TAGS.has(lower(t)) && !lower(t).startsWith("namastefacts") && !brand.some((b) => lower(b) === lower(t)));
+  const nepal = clean.find(isNepalTag) ?? (language === "ne" ? "नेपाल" : "nepal");
+  const order = [...subjects.slice(0, 1), nepal, ...brand, ...subjects.slice(1), language === "ne" ? "nepal" : "NepalFacts"];
+  return order.filter((t, i) => order.findIndex((x) => lower(x) === lower(t)) === i).slice(0, POST_HASHTAGS);
+}
+
+/** The handle line for the posted text, or "" (switch off, or the language is not known). */
+function followText(opts: { language?: Language; env?: Env }): string {
+  return opts.language && socialTagsOn(opts.env) ? followLine(opts.language) : "";
 }
 
 /** True when a description line only repeats the title (V3 descriptions started with the hook = the title). */
@@ -691,7 +768,7 @@ function repeatsTitle(line: string, title: string): boolean {
  * The fix-list caption: 2 lines (the title = the hook, then ONE key fact) + the question + at most 3 hashtags.
  * The one licence credit line stays when a picture needs it (owner's rule, 2026-12-08).
  */
-export function captionTextShort(v: { title: string | null; description: string | null; hashtags: string[] }, language: Language, brand: string[]): string {
+export function captionTextShort(v: { title: string | null; description: string | null; hashtags: string[] }, language: Language, brand: string[], env?: Env): string {
   const title = stripLabels(v.title ?? "");
   const lines = shortDescription(v.description)
     .split("\n")
@@ -699,10 +776,10 @@ export function captionTextShort(v: { title: string | null; description: string 
   const question = lines.find((l) => /[?？]\s*$/.test(l)) ?? "";
   const fact = lines.find((l) => l !== question) ?? "";
   const credit = requiredCredits(v.description);
-  const tags = limitHashtags(v.hashtags, { language, brand })
+  const tags = (socialTagsOn(env) ? postHashtags(v.hashtags, language, env) : limitHashtags(v.hashtags, { language, brand }))
     .map((h) => `#${h}`)
     .join(" ");
-  return [[title, fact].filter(Boolean).join("\n"), question, credit, tags].filter(Boolean).join("\n\n");
+  return [[title, fact].filter(Boolean).join("\n"), question, followText({ language, env }), credit, tags].filter(Boolean).join("\n\n");
 }
 
 /* ---------------------------------------------------------------- 8. title and description apart (2026-12-10) */
@@ -754,16 +831,21 @@ export function descriptionBody(
       .filter((l) => l && !repeatsTitle(l, title));
     const question = lines.find((l) => /[?？]\s*$/.test(l)) ?? "";
     const fact = lines.find((l) => l !== question) ?? "";
-    return [fact, question, credit].filter(Boolean).join("\n\n");
+    return [fact, question, followText(opts), credit].filter(Boolean).join("\n\n");
   }
-  return [shortDescription(v.description), credit].filter(Boolean).join("\n\n");
+  return [shortDescription(v.description), followText(opts), credit].filter(Boolean).join("\n\n");
 }
 
-/** The hashtags on one line ("#a #b #c"); a short gets at most 3 (fix list), like the caption. */
+/** The hashtags on one line ("#a #b #c"): 5 (postHashtags). SOCIAL_TAGS=off: at most 3 on a short (fix list). */
 export function hashtagsLine(
   v: { hashtags: string[] },
   opts: { language?: Language; format?: "SHORT" | "LONG"; env?: Record<string, string | undefined> } = {},
 ): string {
+  if (opts.language && socialTagsOn(opts.env)) {
+    return postHashtags(v.hashtags, opts.language, opts.env)
+      .map((h) => `#${h}`)
+      .join(" ");
+  }
   if (opts.language && opts.format === "SHORT" && retentionRulesOn(opts.env)) {
     return limitHashtags(v.hashtags, { language: opts.language, brand: brandFor(opts.language, opts.env).hashtags })
       .map((h) => `#${h}`)

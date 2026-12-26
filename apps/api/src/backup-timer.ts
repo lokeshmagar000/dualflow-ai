@@ -21,12 +21,15 @@
  * WEEKLY FULL VIDEO backup: on Friday night (Nepal), once both short videos are there, if GitHub's
  * Thursday-night timer did not make the week's full video, it starts that run too (full_video=auto).
  *
+ * STOPPED FULL VIDEO: a full video whose run was stopped, or that waited for a free limit, gets its own long run again
+ * (full_video=resume), between 2 AM and 8 PM Nepal, once both shorts of the day are there.
+ *
  * Who calls it: /healthz (your keep-awake checker every few minutes, and Vercel's daily timer,
  * apps/web/vercel.json) and opening any dashboard page. It is cheap when there is nothing to do,
  * and it never adds extra videos: the run itself still checks the daily limit and the Auto switch.
  */
 import { prisma, shortStoriesMadeSince } from "@dualflow/db";
-import { RESTING_MARK } from "@dualflow/queue";
+import { fullVideosInQueue, RESTING_MARK } from "@dualflow/queue";
 import { githubRunConfigured, latestPipelineRuns, triggerPipelineRun } from "./github";
 
 /**
@@ -40,6 +43,11 @@ export const NIGHT_END_MINUTES = 6 * 60;
 export const WEEKLY_FULL_DAY = 5;
 export const WEEKLY_FULL_ACTION = "auto.weekly_full_start";
 export const RESUME_ACTION = "auto.resume_start";
+export const FULL_RESUME_ACTION = "auto.full_resume_start";
+/** A stopped full video is started again at most this often. */
+const FULL_RESUME_COOLDOWN_HOURS = 6;
+/** ...and not after 8 PM Nepal: its run can take 5 hours, and the night's shorts start at 1:05 AM. */
+const FULL_RESUME_UNTIL_MINUTES = 20 * 60;
 /**
  * Do not start another backup run within this many minutes of the last one. A run takes about
  * 15-20 minutes, and while it is waiting or running we never start another anyway.
@@ -101,7 +109,44 @@ export async function backupTick(now = new Date()): Promise<TickResult> {
   const night = await nightTick(now);
   if (night.started) return night;
   const resume = await resumeTick(now);
-  return resume.started ? resume : { started: false, reason: `${night.reason}; ${resume.reason}` };
+  if (resume.started) return resume;
+  const full = await fullResumeTick(now);
+  return full.started ? full : { started: false, reason: `${night.reason}; ${resume.reason}; ${full.reason}` };
+}
+
+/** May a stopped full video start now? From 2:00 AM (the shorts go first) until 8 PM Nepal. */
+export function fullResumeWindow(timeZone: string, now = new Date()): boolean {
+  const m = minutesIntoLocalDay(timeZone, now);
+  return m >= SLOT_DUE_MINUTES[1]! && m < FULL_RESUME_UNTIL_MINUTES;
+}
+
+/**
+ * A full video has steps that are ready (its run was stopped, or it waited for a free limit): normal runs leave them
+ * alone, so start its own 300-minute run (full_video=resume). It adds no new story.
+ */
+async function fullResumeTick(now: Date): Promise<TickResult> {
+  if (!fullResumeWindow(process.env.AUTO_TIMEZONE || "Asia/Kathmandu", now)) return { started: false, reason: "not the hours for a full video" };
+  const ids = await fullVideosInQueue();
+  if (!ids.length) return { started: false, reason: "no full video waiting" };
+  const ready = await prisma.pipelineJob.findFirst({
+    where: { storyId: { in: ids }, OR: [{ status: "QUEUED", runAfter: { lte: now } }, { status: "RUNNING", lockedUntil: { lt: now } }] },
+    select: { storyId: true, step: true },
+  });
+  if (!ready) return { started: false, reason: "the full video is not ready to continue" };
+  const story = await prisma.story.findUnique({ where: { id: ready.storyId }, select: { workspaceId: true } });
+  if (!story) return { started: false, reason: "full video has no story" };
+  if (await prisma.budget.findFirst({ where: { workspaceId: story.workspaceId, paused: true } })) return { started: false, reason: "kill switch on" };
+  const recent = await prisma.auditLog.findFirst({
+    where: { workspaceId: story.workspaceId, action: FULL_RESUME_ACTION, createdAt: { gte: new Date(now.getTime() - FULL_RESUME_COOLDOWN_HOURS * 3_600_000) } },
+  });
+  if (recent) return { started: false, reason: `the full video was started again less than ${FULL_RESUME_COOLDOWN_HOURS} hours ago` };
+  const runs = await latestPipelineRuns();
+  if (runs.some((r) => r.status !== "completed")) return { started: false, reason: "a Pipeline run is already waiting or running" };
+  const result = await triggerPipelineRun(undefined, { full_video: "resume" });
+  if (result.started) {
+    await prisma.auditLog.create({ data: { workspaceId: story.workspaceId, actor: "backup-timer", action: FULL_RESUME_ACTION, target: `${ready.step} of story ${ready.storyId}` } });
+  }
+  return { started: result.started, reason: result.started ? `started a run to finish the full video (${ready.step} step)` : result.message };
 }
 
 /**
@@ -110,7 +155,7 @@ export async function backupTick(now = new Date()): Promise<TickResult> {
  */
 async function resumeTick(now: Date): Promise<TickResult> {
   const ready = await prisma.pipelineJob.findFirst({
-    where: { status: "QUEUED", runAfter: { lte: now }, lastError: { startsWith: RESTING_MARK } },
+    where: { storyId: { notIn: await fullVideosInQueue() }, status: "QUEUED", runAfter: { lte: now }, lastError: { startsWith: RESTING_MARK } },
     select: { storyId: true, step: true },
   });
   if (!ready) return { started: false, reason: "no rested video waiting" };

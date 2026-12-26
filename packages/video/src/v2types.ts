@@ -40,6 +40,8 @@ export type V2Shot = {
   move?: CameraMove;
   transition?: TransitionKind;
   focusPull?: boolean;
+  /** SHORT UPGRADES: how much closer this photo is shown (1.35 = 35%), so a photo that stays changes its view. */
+  crop?: number;
 };
 
 /**
@@ -52,6 +54,10 @@ export type V2Cinema = {
   ambienceFile: string | null;
   ambienceVolume: number;
 };
+
+/** LOOKS (part 3): the design of the hook, cards, topic label, opening and ending (see remotion/looks.tsx). */
+export const LOOKS = ["documentary", "magazine", "cinema", "pop"] as const;
+export type LookName = (typeof LOOKS)[number];
 
 /** What kind of animation a card gets. */
 export type V2CardKind = "number" | "year" | "date" | "time";
@@ -79,6 +85,8 @@ export type V2NewsCard = {
   flags: string[];
   points: { when: string; label: string }[];
   photo?: { src: string; credit: string } | null;
+  /** compare only: show the unit after the number ("m", "मिटर"). Left out = no unit, as in full videos. */
+  unit?: string;
 };
 
 /** News look: the red bar at the top ("NEWS EXPLAINED · 23 Nov 2026") and the graphics. */
@@ -99,6 +107,9 @@ export type V2Chapter = { startMs: number; n: number; title: string };
 /** One sound effect: which file, when, how loud (0-1). */
 export type V2Sfx = { atMs: number; src: string; volume: number };
 
+/** MAP ZOOM (part 3): from space down to the place of the story. */
+export type V2Map = { startMs: number; endMs: number; place: { name: string; area: string; lat: number; lon: number } };
+
 export type V2Props = {
   language: "ne" | "en";
   audioFile: string;
@@ -110,6 +121,8 @@ export type V2Props = {
   emphasis: string[];
   /** The hook text on the very first frame: 1-2 short lines. `highlight` = which line is marigold. */
   hook: { lines: string[]; highlight: number };
+  /** SHORT UPGRADES: the whole hook can be read on frame 1, on a soft shade. Always send it (see beat). */
+  hookFirstFrame?: boolean;
   /** Short topic chip at the top after the hook (so late viewers know what this is about). */
   topic: string;
   cards: V2Card[];
@@ -118,6 +131,12 @@ export type V2Props = {
    * style: yellow rolling digits with a black outline, no dark box. "box" / left out = the old card box.
    */
   cardStyle?: "box" | "caption";
+  /** LOOKS: the design of this video. Left out = "documentary", the look from before. */
+  look?: LookName;
+  /** COUNT UP (part 3): the better counting number on number and year cards. Left out = the rolling digits from before. */
+  countUp?: boolean;
+  /** MAP ZOOM: covers the pictures for about 4 s. Always send it (null = none), see beat. */
+  map?: V2Map | null;
   sfx: V2Sfx[];
   musicFile: string | null;
   /** Music loudness while nobody talks (0-1). While the voice talks it drops to about 40% of this. */
@@ -146,10 +165,33 @@ export type V2Props = {
    * zooms in and (when there is one) a short text pops big on screen. null = no beat (the old video).
    * Always send it (Remotion fills a missing prop from Root.tsx's example).
    */
-  beat?: { atMs: number; text: string } | null;
+  beat?: V2Beat | null;
   /** FIX LIST (owner's Sherpa sample): a short text that pops when the payoff line starts ("Carried by Sherpas"). null = none. */
   payoffPop?: { atMs: number; text: string } | null;
 };
+
+/** The zoom at `atMs`, and its text (popping at `textAtMs` when the voice says it later than the zoom). */
+export type V2Beat = { atMs: number; text: string; textAtMs?: number };
+
+/** How long the pop text stays on screen (also used to keep it away from number cards). */
+export const BEAT_TEXT_MS = 1700;
+/** How long the payoff text stays on screen. */
+export const PAYOFF_POP_MS = 2000;
+
+/** When a big text (number card, 4-second pop, payoff pop) is on the upper part of the screen. */
+export function bigTextTimes(p: Pick<V2Props, "cards" | "beat" | "payoffPop" | "news" | "map">): { startMs: number; endMs: number }[] {
+  const out = p.cards.map((c) => ({ startMs: c.startMs, endMs: c.endMs }));
+  // A documentary graphic sits there too: captions placed high (subject at the bottom) were drawn over it.
+  if (p.news?.plain) out.push(...p.news.cards.map((c) => ({ startMs: c.startMs, endMs: c.endMs })));
+  // The place name stands there.
+  if (p.map) out.push({ startMs: p.map.startMs, endMs: p.map.endMs });
+  if (p.beat?.text) {
+    const at = p.beat.textAtMs ?? p.beat.atMs;
+    out.push({ startMs: at, endMs: at + BEAT_TEXT_MS });
+  }
+  if (p.payoffPop?.text) out.push({ startMs: p.payoffPop.atMs, endMs: p.payoffPop.atMs + PAYOFF_POP_MS });
+  return out;
+}
 
 /** Lower case, no punctuation: used to match key words. */
 export const plain = (w: string) => w.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");

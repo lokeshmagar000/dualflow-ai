@@ -48,10 +48,10 @@ function run(cmd: string, args: string[], input?: string): Promise<{ code: numbe
   });
 }
 
-/** Decode any audio file to raw PCM in our standard format, using FFmpeg. */
-export async function decodeToPcm(file: string): Promise<Buffer> {
+/** Decode any audio file to raw PCM in our standard format, using FFmpeg. `filter` = extra FFmpeg options (see pace.ts). */
+export async function decodeToPcm(file: string, filter: string[] = []): Promise<Buffer> {
   const ffmpeg = process.env.FFMPEG_PATH || "ffmpeg";
-  const r = await run(ffmpeg, ["-v", "error", "-i", file, "-f", "s16le", "-ac", "1", "-ar", String(SAMPLE_RATE), "-"]);
+  const r = await run(ffmpeg, ["-v", "error", "-i", file, ...filter, "-f", "s16le", "-ac", "1", "-ar", String(SAMPLE_RATE), "-"]);
   if (r.code !== 0) throw new Error(`FFmpeg could not read the voice audio: ${r.stderr.slice(0, 300)}`);
   return r.stdout;
 }

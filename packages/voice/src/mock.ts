@@ -18,9 +18,42 @@ function visibleLength(word: string): number {
   return [...graphemes.segment(word)].length;
 }
 
+const ONES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+const TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+
+/** 848 -> ["eight", "hundred", "forty", "eight"] */
+function sayNumber(n: number): string[] {
+  if (n < 20) return [ONES[n]!];
+  if (n < 100) return [TENS[Math.floor(n / 10)]!, ...(n % 10 ? [ONES[n % 10]!] : [])];
+  for (const [size, name] of [[1e9, "billion"], [1e6, "million"], [1e3, "thousand"], [100, "hundred"]] as const) {
+    if (n >= size) return [...sayNumber(Math.floor(n / size)), name, ...(n % size ? sayNumber(n % size) : [])];
+  }
+  return [];
+}
+
+/**
+ * The words a voice really says for a number: "8,848.86" is 9 words and takes 3 seconds, not 8 letters.
+ * Without this the cut between two scenes landed 3 seconds too early after such a number (test video, 2026-12-25).
+ * The English words are used for Nepali too: only the length counts, and it is about the same.
+ */
+export function spokenNumber(word: string): string[] | null {
+  const plain = word.replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x966));
+  const m = /(\d[\d,]*)(?:\.(\d+))?/.exec(plain);
+  if (!m || m[1]!.replace(/,/g, "").length > 12) return null;
+  const n = Number(m[1]!.replace(/,/g, ""));
+  // "1953" and "2020" are said as two short numbers, like a year.
+  const year = !m[1]!.includes(",") && !m[2] && n >= 1100 && n < 2100 && n % 1000 >= 10;
+  const out = year ? [...sayNumber(Math.floor(n / 100)), ...sayNumber(n % 100)] : sayNumber(n);
+  if (m[2]) out.push("point", ...[...m[2]].map((d) => ONES[Number(d)]!));
+  if (plain.includes("%")) out.push("percent");
+  return out;
+}
+
 /** Rough speaking speed: a fixed part plus a bit for every visible letter. */
 function wordMs(word: string, language: Language): number {
   const perLetter = language === "ne" ? 85 : 65; // Nepali letters carry more sound each
+  const spoken = spokenNumber(word);
+  if (spoken) return spoken.reduce((ms, w) => ms + 120 + w.length * 65, 0) + (spoken.length - 1) * GAP_MS;
   return 120 + visibleLength(word) * perLetter;
 }
 
