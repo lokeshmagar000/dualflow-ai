@@ -75,7 +75,7 @@ import { factsOnly, keepStoryNumber, saysStoryNumber, storyNumberFor, storyNumbe
 import { fetchFlag, findCommonsPhoto, type CommonsPhoto, type NewsCardInput, type V2NewsCard, type V2Props } from "@dualflow/video";
 import { fullVideoExtras, makeShorts, personPhotosFor, sharedPictures, type SavedClip } from "./full";
 import { licenceOf, recentPictureIds, withPhotoCredits } from "./recent-pictures";
-import { findNewsPhoto, newsPhotoCheck, isNepalTopic, tagsNameSubject, findPersonPhotos, personNameMatches } from "@dualflow/video";
+import { findNewsPhoto, newsPhotoCheck, isNepalTopic, namesPlace, placesOfStory, tagsNameSubject, type RightPlace, findPersonPhotos, personNameMatches } from "@dualflow/video";
 import { capNamedRepeats, chapterPlanOn, heldTooLong, isComparisonSubject, onSubjectOn, pickScriptShape, subjectViews, fullCardsOn, headlinesFromSources, personCheckNote, personFirstOn, personGate, personRulesFor, personRulesOn, personShareAlikeOn, withoutPerson, type PersonCheck } from "@dualflow/shared";
 import { StopError } from "../errors";
 import { pictureSpots, type MyPicture } from "./mypictures";
@@ -669,8 +669,14 @@ const render: Step = async (data) => {
       subject && !namesSubject(mustShow, subjectList) ? `${mustShow}. ${subject} must be clearly visible in the picture` : mustShow;
     // SUBJECT RULES (D): never 3 photos in a row when a moving clip of the right thing exists.
     const preferClip = () => subjectOn && wantClipNext(media.map((m) => m?.kind ?? null));
-    const findOnce = (key: string, queries: string[], mustShow: string, name: string, seconds: number) => {
-      const opts = { preferClip: preferClip(), subject: keepSubject && !key.endsWith("-own") ? subject : undefined };
+    // RIGHT PLACE (2026-12-26; ON_SUBJECT=off = before): the full video about Muktinath opened with Namche Bazaar. A story
+    // about a known place shows that place, not another one; frame 1 and the thumbnail must NAME it. See right-place.ts.
+    const places = onSubjectOn() && !person && story.topic.category !== POLITICS_CATEGORY ? placesOfStory(v3Research?.subject ?? "", story.topic.title) : [];
+    const place: RightPlace | undefined = places.length ? { places } : undefined;
+    const samePlace: RightPlace | undefined = place && { ...place, strict: true };
+    const placeName = places.map((x) => x.en[0]).join(" and ");
+    const findOnce = (key: string, queries: string[], mustShow: string, name: string, seconds: number, where = place) => {
+      const opts = { preferClip: preferClip(), subject: keepSubject && !key.endsWith("-own") ? subject : undefined, place: where };
       return shared
         ? shared.find(key, (dir, used2) => findCheckedMedia(queries, mustShow, focus, format, dir, `m-${key}`, used2, Math.max(seconds, 4), opts), job.dir, name)
         : findCheckedMedia(queries, mustShow, focus, format, job.dir, name, used, seconds, opts);
@@ -766,6 +772,21 @@ const render: Step = async (data) => {
           media.push(face);
           continue;
         }
+      }
+      // RIGHT PLACE: frame 1 is a picture that its own site says is this place: first the planned shot, then the place itself.
+      if (i === 0 && samePlace && mySpots.get(shot.order) === undefined) {
+        const planned = [...new Set([hero?.query, p?.visualQuery].map((q) => q?.trim() ?? "").filter(Boolean))];
+        const itself = `${placeName} itself, the real place, clearly visible`;
+        const best =
+          (planned.length ? await findOnce("place-hero", planned, hero?.mustShow || p?.mustShow || itself, `shot-${i + 1}`, seconds, samePlace) : null) ??
+          (await findOnce("place-first", places.map((x) => `${x.en[0]} nepal`), itself, `shot-${i + 1}`, seconds, samePlace));
+        if (best) {
+          console.log(`[place] ${language} frame 1 shows ${placeName}`);
+          heroUsed = Boolean(hero);
+          media.push(best);
+          continue;
+        }
+        console.warn(`[place] ${language}: no free picture that names ${placeName} for frame 1.`);
       }
       // V3: frame 1 = the hero shot (your own picture for this line still wins).
       if (i === 0 && hero && mySpots.get(shot.order) === undefined) {
@@ -881,6 +902,7 @@ const render: Step = async (data) => {
       }
       ({ shots: finalShots, media: finalMedia } = mergeEmptyShots(shots, media));
     }
+    if (places.length) console.log(`[place] ${language}: ${finalMedia.filter((m) => m?.tags && namesPlace(m.tags, places)).length} of ${finalMedia.length} shots name ${placeName}`);
     // SUBJECT PICTURES (2026-12-25): how many shots really show the subject, by the photo sites' own words.
     const subjectShots = keepSubject ? finalMedia.map((m) => Boolean(m) && (m!.provider === "mine" || tagsNameSubject(m!.tags ?? m!.sourceUrl, subject))) : null;
     if (subjectShots) {
@@ -1064,7 +1086,7 @@ const render: Step = async (data) => {
     // thumbnail keeps everything inside the middle 3:4 that profile grids show.
     const photoIds = new Set<number>(subjectOn ? [...recent, ...used, ...finalMedia.map((m) => m?.id ?? 0).filter(Boolean)] : recent);
     // Picture check: the photo must really show the subject (no wrong place, no fake faces).
-    const thumbCheck = { mustShow: hero?.mustShow?.trim() || thumbQuery, topic: story.topic.title, subject: keepSubject ? subject : undefined };
+    const thumbCheck = { mustShow: hero?.mustShow?.trim() || thumbQuery, topic: story.topic.title, subject: keepSubject ? subject : undefined, place: samePlace };
     const mainSize = mainThumbnailSize(format);
     const tall = mainSize === "shorts";
     // Other words for the same subject: used when the first words only find photos the video already uses.
@@ -1090,8 +1112,19 @@ const render: Step = async (data) => {
         (await findPhoto(q, !tall, job.dir, "thumb-photo-other", photoIds, thumbCheck));
       if (thumbPhoto) break;
     }
+    // RIGHT PLACE: a place that is hard to show as asked ("the flame of Muktinath") still has photos of itself.
+    if (!thumbPhoto && samePlace) {
+      const itself = { ...thumbCheck, mustShow: `${placeName} itself, the real place` };
+      for (const x of places) {
+        thumbPhoto ??=
+          (await findPhoto(`${x.en[0]} nepal`, tall, job.dir, "thumb-photo", photoIds, itself)) ??
+          (await findPhoto(`${x.en[0]} nepal`, !tall, job.dir, "thumb-photo-other", photoIds, itself));
+      }
+    }
     if (subjectOn && !thumbPhoto) console.warn(`[render] ${language} thumbnail: no new photo of the subject; using a frame of the video.`);
-    const firstClip = media.find((m) => m) ?? null;
+    // (a frame of the place itself when the video has one: the first frame became all 8 Muktinath thumbnails)
+    const firstClip = (places.length ? media.find((m) => m?.tags && namesPlace(m.tags, places)) : null) ?? media.find((m) => m) ?? null;
+    if (places.length && !thumbPhoto && !(firstClip?.tags && namesPlace(firstClip.tags, places))) console.warn(`[place] ${language} thumbnail: no picture names ${placeName}; look at it before you post.`);
     const clipFrame: Media | null = firstClip ? { ...toMedia(firstClip)!, atSec: 1.5 } : null;
     const thumbEp = seriesEpisodeOf(story.topic, language);
     const thumbSeries = thumbEp ? { label: thumbEp.label, color: thumbEp.color, ink: thumbEp.ink } : null;

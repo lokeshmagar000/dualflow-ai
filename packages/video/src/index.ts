@@ -14,3 +14,4 @@ export { fetchFlag, findCommonsPhoto, pickCommonsPhoto, pickWikipediaPhoto, name
 export { pickThumbnailStyle, splitHeadline, isQuestion, THUMBNAIL_STYLES, type ThumbnailStyle } from "./thumbstyle";
 export * from "./cinema";
 export { isNepalTopic, nepalQuery, tagsNameSubject } from "./freephotos";
+export { namesPlace, placesOfStory, type RightPlace } from "./right-place";

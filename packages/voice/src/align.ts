@@ -108,21 +108,27 @@ export function soundPicture(pcm: Buffer): Float32Array[] {
   });
 }
 
+/** Which frames of `b` are tried for every frame of `a`: `half` frames on both sides of `centre`. */
+type Path = { centre: ArrayLike<number>; half: number };
+
 /**
  * Dynamic time warping. Gives for every frame of `a` the matching frame of `b`, and the average distance.
- * Only pairs near the diagonal are tried (`band`, a part of the length), which is faster and safer.
+ * Only pairs near the diagonal are tried (`band`, a part of the length), which is faster and safer. With `path`
+ * only pairs near that path are tried and stored, so a recording of many minutes needs little time and memory.
  */
-export function warp(a: Float32Array[], b: Float32Array[], band = 0.35): { match: Float32Array; cost: number } {
+export function warp(a: Float32Array[], b: Float32Array[], band = 0.35, path?: Path): { match: Float32Array; cost: number } {
   const n = a.length;
   const m = b.length;
-  const half = Math.max(30, Math.round(m * band));
-  const steps = new Uint8Array(n * m); // 0 = both, 1 = only a, 2 = only b
+  const half = path?.half ?? Math.max(30, Math.round(m * band));
+  const from = new Int32Array(n); // the first frame of `b` that is tried, per row
+  for (let i = 0; i < n; i++) from[i] = Math.max(0, (path ? Math.round(path.centre[i]!) : Math.round((i / Math.max(1, n - 1)) * (m - 1))) - half);
+  const width = Math.min(m, 2 * half + 1);
+  const steps = new Uint8Array(n * width); // 0 = both, 1 = only a, 2 = only b
   let prev = new Float64Array(m).fill(Infinity);
   let cur = new Float64Array(m).fill(Infinity);
   for (let i = 0; i < n; i++) {
     cur.fill(Infinity);
-    const mid = Math.round((i / Math.max(1, n - 1)) * (m - 1));
-    for (let j = Math.max(0, mid - half); j <= Math.min(m - 1, mid + half); j++) {
+    for (let j = from[i]!; j < Math.min(m, from[i]! + width); j++) {
       const x = a[i]!;
       const y = b[j]!;
       let d = 0;
@@ -138,7 +144,7 @@ export function warp(a: Float32Array[], b: Float32Array[], band = 0.35): { match
       const onlyB = j > 0 ? cur[j - 1]! + d : Infinity;
       const best = Math.min(both, onlyA, onlyB);
       cur[j] = best;
-      steps[i * m + j] = best === both ? 0 : best === onlyA ? 1 : 2;
+      steps[i * width + j - from[i]!] = best === both ? 0 : best === onlyA ? 1 : 2;
     }
     [prev, cur] = [cur, prev];
   }
@@ -150,11 +156,34 @@ export function warp(a: Float32Array[], b: Float32Array[], band = 0.35): { match
     sum[i]! += j;
     hits[i]! += 1;
     if (i === 0 && j === 0) break;
-    const s = steps[i * m + j]!;
+    const s = steps[i * width + j - from[i]!]!;
     if (s !== 2 && i > 0) i--;
     if (s !== 1 && j > 0) j--;
   }
   return { match: sum.map((s, k) => s / Math.max(1, hits[k]!)), cost: prev[m - 1]! / (n + m) };
+}
+
+/** One frame for every `ROUGH` frames: their average. */
+const ROUGH = 10;
+const roughly = (rows: Float32Array[]) =>
+  Array.from({ length: Math.ceil(rows.length / ROUGH) }, (_, k) => {
+    const part = rows.slice(k * ROUGH, (k + 1) * ROUGH);
+    return part[0]!.map((_, c) => part.reduce((sum, r) => sum + r[c]!, 0) / part.length);
+  });
+
+/**
+ * `warp` for a recording of many minutes (a full video). All pairs of 4 minutes would need about 500 MB, so it is done
+ * twice: first roughly, with 10 frames a second, then exactly, but only within 3 seconds of the rough answer.
+ */
+export function warpLong(a: Float32Array[], b: Float32Array[]): { match: Float32Array; cost: number } {
+  const rough = warp(roughly(a), roughly(b), 0.25).match;
+  const centre = a.map((_, i) => {
+    const k = Math.max(0, Math.min(rough.length - 1, (i - (ROUGH - 1) / 2) / ROUGH));
+    const lo = Math.floor(k);
+    const hi = Math.min(rough.length - 1, lo + 1);
+    return (rough[lo]! + (rough[hi]! - rough[lo]!) * (k - lo)) * ROUGH + (ROUGH - 1) / 2;
+  });
+  return warp(a, b, 0, { centre, half: 3000 / HOP_MS });
 }
 
 /** Only letters and digits count when two word lists are compared ("Nepal." = "nepal"). */
@@ -230,7 +259,7 @@ export function tidyWords(words: WordTiming[], startMs: number, endMs: number): 
   return out;
 }
 
-/** Longer recordings are not compared as a whole (the table of all pairs gets too big). */
+/** Longer recordings are compared in two steps (warpLong). */
 const WHOLE_MAX_MS = 90_000;
 /** A scene border this far from where the words change is wrong. */
 const BORDER_OFF_MS = 400;
@@ -242,8 +271,9 @@ const BORDER_OFF_MS = 400;
  */
 export function betterBorders(ourPcm: Buffer, refPcm: Buffer, refScenes: WordTiming[][], old: SceneTiming[]): SceneTiming[] | null {
   const total = pcmDurationMs(ourPcm);
-  if (total > WHOLE_MAX_MS || refScenes.length !== old.length || refScenes.length < 2 || refScenes.some((w) => !w.length)) return null;
-  const { match } = warp(soundPicture(refPcm), soundPicture(ourPcm), 0.25);
+  if (refScenes.length !== old.length || refScenes.length < 2 || refScenes.some((w) => !w.length)) return null;
+  const [ref, ours] = [soundPicture(refPcm), soundPicture(ourPcm)];
+  const { match } = total > WHOLE_MAX_MS ? warpLong(ref, ours) : warp(ref, ours, 0.25);
   const move = (ms: number) => match[Math.min(match.length - 1, Math.max(0, Math.round(ms / HOP_MS)))]! * HOP_MS;
   const out = old.map((s) => ({ ...s }));
   let changed = false;

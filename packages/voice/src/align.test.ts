@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { alignWords, realWordTimesOn, tidyWords, useRealWordTimes, wordsByLetters } from "./align";
+import { alignWords, realWordTimesOn, soundPicture, tidyWords, useRealWordTimes, warp, warpLong, wordsByLetters } from "./align";
 import type { WordTiming } from "./types";
 import type { Voiceover } from "./voiceover";
 import { pcmDurationMs, pcmToWav, SAMPLE_RATE } from "./wav";
@@ -85,6 +85,29 @@ test("a scene border on the wrong pause is put back, with the words and the subt
   assert.equal(out.scenes[2]!.startMs, out.scenes[1]!.endMs);
   assert.equal(out.scenes[2]!.endMs, end);
   near(out.words, ours.words, 100);
+});
+
+test("a full video (over 90 s) gets its wrong scene borders put back too", async () => {
+  // 150 words of different lengths, so the two voices drift apart and together again.
+  const length = (i: number, k: number) => 300 + ((i * k) % 7) * 60;
+  const ref = speech(Array.from({ length: 150 }, (_, i) => length(i, 3)));
+  const ours = speech(Array.from({ length: 150 }, (_, i) => length(i, 5) + 60), 150);
+  const end = pcmDurationMs(ours.pcm);
+  assert.ok(end > 90_000, `${end} ms`);
+  const right = Array.from({ length: 15 }, (_, i) => (i === 14 ? end : ours.words[i * 10 + 9]!.endMs + 75));
+  const cuts = right.map((ms, i) => (i === 6 || i === 11 ? ours.words[i * 10 + 6]!.endMs + 75 : ms)); // three words too early
+  const vo = { ...voiceover(ours.pcm, ours.words.map((w) => ({ ...w, startMs: 0, endMs: 90 }))), scenes: cuts.map((ms, i) => ({ order: i + 1, startMs: i ? cuts[i - 1]! : 0, endMs: ms })) };
+  const scenes = right.map((_, i) => ({ order: i + 1, text: ours.words.slice(i * 10, i * 10 + 10).map((w) => w.text).join(" ") }));
+  const out = await useRealWordTimes(vo, "en", scenes, reader(async () => ({ ...ref, durationMs: 0 })));
+  out.scenes.forEach((s, i) => assert.ok(Math.abs(s.endMs - right[i]!) < 200, `scene ${i + 1}: ${s.endMs}, real ${right[i]}`));
+});
+
+test("the two-step comparison of long recordings gives the same answer as the whole one", () => {
+  const a = soundPicture(speech([300, 420, 360, 480, 300, 540, 360, 420, 300, 480]).pcm);
+  const b = soundPicture(speech([500, 400, 650, 450, 600, 480, 560, 400, 620, 500], 150).pcm);
+  const whole = warp(a, b).match;
+  const off = [...warpLong(a, b).match].map((f, i) => Math.abs(f - whole[i]!)).sort((x, y) => x - y);
+  assert.ok(off[Math.floor(off.length * 0.95)]! <= 3, `${off.at(-1)} frames`);
 });
 
 test("REAL_WORD_TIMES=off", () => {

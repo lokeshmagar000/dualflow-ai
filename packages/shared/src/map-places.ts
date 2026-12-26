@@ -73,7 +73,7 @@ export const NEPAL_PLACES: readonly NepalPlace[] = [
   at(["Pokhara"], ["पोखरा"], "Kaski", 28.21, 83.985),
   at(["Lo Manthang"], ["लो मन्थाङ", "लोमन्थाङ", "लोमान्थाङ"], "Mustang", 29.183, 83.957),
   at(["Jomsom"], ["जोमसोम"], "Mustang", 28.782, 83.73),
-  at(["Lukla"], ["लुक्ला"], "Solukhumbu", 27.688, 86.731),
+  at(["Lukla", "Tenzing-Hillary Airport"], ["लुक्ला"], "Solukhumbu", 27.688, 86.731),
   at(["Namche Bazaar", "Namche"], ["नाम्चे बजार", "नाम्चे"], "Solukhumbu", 27.805, 86.713),
   at(["Bandipur"], ["बन्दीपुर", "बन्दिपुर"], "Tanahu", 27.938, 84.407),
   at(["Tansen"], ["तानसेन"], "Palpa", 27.867, 83.547),
