@@ -26,6 +26,8 @@ export type Media = {
   subjectZone?: "top" | "middle" | "bottom";
   /** Where the subject is from left (0) to right (100), so a tall crop of a wide photo keeps it. */
   subjectX?: number;
+  /** PHOTO DEPTH: a clip of this photo where the camera moves through it (photo-depth.ts). Shown instead of the flat photo. */
+  depthSrc?: string;
   /** CINEMATIC: the picture passed the AI picture check (false = tags only). Used by the quality check. */
   checked?: boolean;
 };
@@ -138,6 +140,8 @@ export type ThumbnailProps = {
    * (THUMB_TEXT=big in the worker).
    */
   compact?: boolean;
+  /** PHOTO DEPTH: this number stands behind the subject; `src` = the subject cut out (1080x1920), the rest in px of 1080x1920. */
+  behind?: { number: string; src: string; top: number; size: number; height: number } | null;
   /** FULL PHOTO (owner, 2026-12-22): one sharp photo edge to edge, no blur bands (see ThumbnailFull.tsx). */
   fullPhoto?: boolean;
   /** FULL PHOTO: a light blur + half the dark shade behind the words (owner picked this, 2026-12-22). */

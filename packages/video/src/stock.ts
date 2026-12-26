@@ -14,8 +14,11 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { VideoFormat } from "./types";
-import { commonsSubjectPhotos, tagsNameSubject, FREE_PHOTO_HEADERS, freePhotoSources, fromAnotherPlace, isNepalTopic, nepalQuery, searchCommons, searchCommonsVideos, searchUnsplash, trackUnsplashUse, type FreeCandidate } from "./freephotos";
+import { aboutSomethingElse, commonsSubjectPhotos, tagsNameSubject, FREE_PHOTO_HEADERS, freePhotoSources, fromAnotherPlace, isNepalTopic, nepalQuery, searchCommons, searchCommonsVideos, searchUnsplash, trackUnsplashUse, type FreeCandidate } from "./freephotos";
 import { onSubjectOn, subjectRulesOn } from "@dualflow/shared";
+import { namesPlace, placeRule, placesNamed, wrongPlace, type RightPlace } from "./right-place";
+import { clipLibraryOn, libraryClips } from "./clip-library";
+import { keywords } from "./stock-words";
 
 export type FoundMedia = {
   /** File name inside the job folder. */
@@ -200,17 +203,6 @@ export function pickFile<T extends { width: number; height: number }>(files: T[]
   return sharpEnough[0] ?? ok.sort((a, b) => sharpnessOf(b.width, b.height, tall) - sharpnessOf(a.width, a.height, tall))[0];
 }
 
-const STOP_WORDS = new Set(["a", "an", "the", "of", "in", "on", "at", "with", "and", "or", "to", "for", "from", "by"]);
-
-/** The meaningful words of a search phrase: "yaks on a snowy hill" -> ["yak", "snowy", "hill"]. */
-function keywords(text: string): string[] {
-  return text
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((w) => w.length > 1 && !STOP_WORDS.has(w))
-    .map((w) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w));
-}
-
 /** How much of the search phrase the clip's tags really mention (0 = nothing, 1 = every word). */
 export function tagMatch(query: string, tags: string): number {
   const want = keywords(query);
@@ -237,6 +229,48 @@ export function rankCandidates(query: string, candidates: Candidate[], minSecond
       return { ...c, score, match };
     })
     .sort((a, b) => b.score - a.score);
+}
+
+/** Pixabay's answer as candidates. */
+function pixabayClips(hits: PixabayVideo[] | undefined, tall: boolean): Candidate[] {
+  return (hits ?? []).flatMap((v) => {
+    // The smallest file that is still sharp at our size (a wide clip in a tall Short needs a bigger one).
+    const sizes = Object.values(v.videos ?? {}).filter((f) => f?.url && f.width > 0);
+    const best = pickFile(sizes, tall);
+    if (!best) return [];
+    return [
+      {
+        id: v.id,
+        kind: "video" as const,
+        tags: v.tags ?? "",
+        duration: v.duration,
+        rightShape: best.height > best.width === tall,
+        downloadUrl: best.url,
+        sourceUrl: v.pageURL,
+        preview: best.thumbnail ?? v.videos?.tiny?.thumbnail ?? v.videos?.small?.thumbnail,
+        sharpness: sharpnessOf(best.width, best.height, tall),
+      },
+    ];
+  });
+}
+
+/** CLIP LIBRARY: clips from our own checked list that fit the searches. A failed one is skipped. */
+async function libraryCandidates(queries: string[], topic: string, used: Set<number>, tall: boolean): Promise<Candidate[]> {
+  if (!clipLibraryOn() || !process.env.PIXABAY_API_KEY) return [];
+  const key = encodeURIComponent(process.env.PIXABAY_API_KEY);
+  const found = await Promise.all(
+    libraryClips(queries, topic, used).map(async (clip) => {
+      try {
+        const { hits } = await pixabay<{ hits: PixabayVideo[] }>(`https://pixabay.com/api/videos/?key=${key}&id=${clip.id}`);
+        // Our own words first: Pixabay's tags are often wrong or missing.
+        return pixabayClips(hits, tall).map((c) => ({ ...c, provider: "pixabay" as const, tags: `${clip.words}, ${c.tags}` }));
+      } catch (err) {
+        console.warn(`[clips] clip ${clip.id} of our list could not be read (${(err as Error).message}).`);
+        return [];
+      }
+    }),
+  );
+  return found.flat();
 }
 
 /** Search one site for clips (or photos, when `photos` is true). */
@@ -273,25 +307,7 @@ async function search(
     const { hits } = await pixabay<{ hits: PixabayVideo[] }>(
       `https://pixabay.com/api/videos/?key=${key}&q=${q}&safesearch=true&per_page=20`,
     );
-    return (hits ?? []).flatMap((v) => {
-      // The smallest file that is still sharp at our size (a wide clip in a tall Short needs a bigger one).
-      const sizes = Object.values(v.videos ?? {}).filter((f) => f?.url && f.width > 0);
-      const best = pickFile(sizes, tall);
-      if (!best) return [];
-      return [
-        {
-          id: v.id,
-          kind: "video" as const,
-          tags: v.tags ?? "",
-          duration: v.duration,
-          rightShape: best.height > best.width === tall,
-          downloadUrl: best.url,
-          sourceUrl: v.pageURL,
-          preview: best.thumbnail ?? v.videos?.tiny?.thumbnail ?? v.videos?.small?.thumbnail,
-          sharpness: sharpnessOf(best.width, best.height, tall),
-        },
-      ];
-    });
+    return pixabayClips(hits, tall);
   }
 
   const key = process.env.PEXELS_API_KEY!;
@@ -445,7 +461,7 @@ export async function findPhoto(
    * Wrong subjects, cut-outs on plain backgrounds and fake faces of real people fail.
    * Left out (or the check is off): the first photo is used, like before.
    */
-  check?: { mustShow: string; topic: string; /** Its own Commons photos join the list. */ subject?: string },
+  check?: { mustShow: string; topic: string; /** Its own Commons photos join the list. */ subject?: string; /** The photo must be of this place. */ place?: RightPlace },
 ): Promise<FoundMedia | null> {
   const provider = stockProvider();
   if (!provider || !query.trim()) return null;
@@ -482,10 +498,12 @@ export async function findPhoto(
     // In a Nepal video they go FIRST (real Nepal photos), the ones tagged Nepal before the rest.
     const topic = check?.topic ?? query;
     const freeFound = (await freePhotoSearches([query], topic, tall)).flatMap((f) => f.found);
-    if (check?.subject) {
-      const own = (await commonsSubjectPhotos(check.subject, tall)).photos.filter((c) => tagsNameSubject(c.tags, check.subject!) && !freeFound.some((f) => f.id === c.id));
+    const joinOwn = async (name: string, fits: (tags: string) => boolean) => {
+      const own = (await commonsSubjectPhotos(name, tall)).photos.filter((c) => fits(c.tags) && !freeFound.some((f) => f.id === c.id));
       freeFound.push(...own.map((c) => withSharpness(c, tall)));
-    }
+    };
+    if (check?.subject) await joinOwn(check.subject, (tags) => tagsNameSubject(tags, check.subject!));
+    for (const p of check?.place?.places ?? []) await joinOwn(p.en[0]!, (tags) => namesPlace(tags, [p]));
     if (freeFound.length) {
       const extra = freeFound.map((c) => ({
         id: c.id,
@@ -504,7 +522,7 @@ export async function findPhoto(
         list = [...list, ...extra];
       }
     }
-    list = list.filter((p) => !used.has(p.id) && !(onSubjectOn() && fromAnotherPlace(p.tags, `${topic} ${check?.mustShow ?? ""}`)));
+    list = list.filter((p) => !used.has(p.id) && !(onSubjectOn() && (offTopic(p.tags, `${query} ${topic} ${check?.mustShow ?? ""}`) || wrongPlace(p.tags, `${query} ${check?.mustShow ?? ""}`, check?.place))));
     // Tags first: a photo tagged "german flag" is never a "nepal flag", whatever the checker says
     // (2026-11-29 sample: the light Gemini model passed a German flag). Keep the photos whose tags
     // mention at least half of the search words, best match first (when there are any).
@@ -530,7 +548,7 @@ export async function findPhoto(
         preview: p.preview,
       }));
       try {
-        const passed = await checkPictures(candidates, mustShow, check.topic, { askX: true });
+        const passed = await checkPictures(candidates, mustShow, check.topic, { askX: true, place: check.place });
         for (const c of passed) if (c.subjectX !== undefined) xOf.set(c.id, c.subjectX);
         for (const c of passed) if (c.zone) zoneOf.set(c.id, c.zone);
         const ids = new Set(passed.map((c) => c.id));
@@ -632,7 +650,7 @@ async function previewPart(url: string): Promise<{ inline_data: { mime_type: str
  * Ask Gemini which pictures clearly show `mustShow`. Returns the candidates that pass, best first.
  * `topic` = what the whole video is about (e.g. "Nepal's national flag"), so Gemini can be strict.
  */
-export async function checkPictures(candidates: Candidate[], mustShow: string, topic: string, opts: { askX?: boolean } = {}): Promise<Candidate[]> {
+export async function checkPictures(candidates: Candidate[], mustShow: string, topic: string, opts: { askX?: boolean; place?: RightPlace } = {}): Promise<Candidate[]> {
   const withPictures: { c: Candidate; part: NonNullable<Awaited<ReturnType<typeof previewPart>>> }[] = [];
   for (const c of candidates) {
     if (!c.preview) continue;
@@ -659,7 +677,11 @@ ${
 - It must be the SPECIES that lives there. An elephant in Nepal is an Asian elephant (small ears, rounded back, two bumps on the head):
   FAIL an African elephant (very large fan-shaped ears, hollow back). The same for rhinos (Nepal: ONE horn, folded skin), bears and deer.
 - A mountain in a video about Nepal must look like the Himalaya: FAIL the Dolomites, the Alps or any other range you recognise.
-`
+- The place must fit what is asked: FAIL a desert, a beach, a green hill or bare brown land when the picture must show snow, a high
+  peak, its summit or people working there.
+- FAIL a picture where a flag, banner, sign or shirt carries somebody's own message or advert that is not about this video
+  (a climber holding a "VEGAN" flag on Everest is NOT a picture of Everest's height), also when the rest of it is right.
+${placeRule(opts.place)}`
       : ""
   }- Pictures about Nepal must look like Nepal (no other country's temples, cities or symbols).
 - In a video about Nepal, people shown as Nepali people (Sherpas, farmers, families, students, workers...)
@@ -773,6 +795,9 @@ as a whole number from 0 (left edge) to 100 (right edge).`
   throw new Error("Picture check unavailable");
 }
 
+/** The photo site's own words say another country, another message or land that Nepal does not have. */
+const offTopic = (tags: string, wanted: string) => fromAnotherPlace(tags, wanted) || aboutSomethingElse(tags, wanted);
+
 /** A FreeCandidate with its sharpness at our size (like the other stock sites). */
 function withSharpness(c: FreeCandidate, tall: boolean): Candidate {
   const { width, height, ...rest } = c;
@@ -830,6 +855,8 @@ export async function findCheckedMedia(
     preferClip?: boolean;
     /** ON SUBJECT: the picture must show this subject, so its own Commons photos join and pictures named after it go first. */
     subject?: string;
+    /** RIGHT PLACE: the story is about this place, so a picture of another place is not used. */
+    place?: RightPlace;
   } = {},
 ): Promise<(FoundMedia & { checked: boolean }) | null> {
   const provider = stockProvider();
@@ -875,12 +902,30 @@ export async function findCheckedMedia(
       if (!prev || prev.score < c.score) pool.set(c.id, c);
     }
   }
+  // Our own list of real Nepal clips (CLIP_LIBRARY=off = search only).
+  const library = await libraryCandidates(queries, `${topic} ${mustShow}`, used, format === "SHORT");
+  for (const query of queries) {
+    for (const c of rankCandidates(query, library, minSeconds)) {
+      const prev = pool.get(c.id);
+      if (!prev || prev.score < c.score) pool.set(c.id, c);
+    }
+  }
   const named = (c: Candidate) => Boolean(opts.subject) && tagsNameSubject(c.tags, opts.subject!);
   if (opts.subject && free.commons) {
     const tall = format === "SHORT";
     const own = (await commonsSubjectPhotos(opts.subject, tall)).photos.filter((c) => !used.has(c.id)).map((c) => withSharpness(c, tall));
     for (const c of rankCandidates(opts.subject, own.filter(named), minSeconds).slice(0, 6)) if (!pool.has(c.id)) pool.set(c.id, c);
   }
+  // RIGHT PLACE: a line about the place gets the place's own Commons photos (its category answers when the search is busy).
+  const line = `${queries.join(" ")} ${mustShow}`;
+  const lineNames = placesNamed(line);
+  const ofPlace = (opts.place?.places ?? []).filter((p) => opts.place!.strict || lineNames.includes(p));
+  for (const p of free.commons ? ofPlace : []) {
+    const tall = format === "SHORT";
+    const own = (await commonsSubjectPhotos(p.en[0]!, tall)).photos.filter((c) => !used.has(c.id) && namesPlace(c.tags, [p])).map((c) => withSharpness(c, tall));
+    for (const c of rankCandidates(p.en[0]!, own, minSeconds).slice(0, 6)) if (!pool.has(c.id)) pool.set(c.id, c);
+  }
+  if (ofPlace.length) for (const c of pool.values()) if (namesPlace(c.tags, ofPlace)) c.score += 2;
   if (opts.subject) for (const c of pool.values()) if (named(c)) c.score += 2;
   // Nepal videos: pictures tagged Nepal (any site) move up, so real Nepal pictures are checked first.
   const nepal = freeOn && isNepalTopic(`${topic} ${mustShow}`);
@@ -888,7 +933,7 @@ export async function findCheckedMedia(
   // A clip is wanted now: clips go to the front, so the first (paid-for) check looks at them.
   if (opts.preferClip) for (const c of pool.values()) if (c.kind === "video") c.score += 1;
   // A picture its own site places in another country is never shown in a Nepal video (free, saves picture checks too).
-  const ordered = [...pool.values()].filter((c) => !(onSubjectOn() && fromAnotherPlace(c.tags, `${topic} ${mustShow}`))).sort((a, b) => b.score - a.score);
+  const ordered = [...pool.values()].filter((c) => !(onSubjectOn() && (offTopic(c.tags, `${queries.join(" ")} ${topic} ${mustShow}`) || wrongPlace(c.tags, line, opts.place)))).sort((a, b) => b.score - a.score);
   const take = async (pick: Candidate, checked: boolean) => {
     // Commons videos are WebM files (the renderer reads WebM as well as MP4).
     const ext = pick.kind === "video" ? (/\.webm(\?|$)/i.test(pick.downloadUrl) ? "webm" : "mp4") : "jpg";
@@ -935,7 +980,7 @@ export async function findCheckedMedia(
     const batch = ordered.slice(i, i + CHECK_BATCH);
     let passed: Candidate[];
     try {
-      passed = await checkPictures(batch, mustShow, topic);
+      passed = await checkPictures(batch, mustShow, topic, { place: opts.place });
       // The light AI model sometimes passes a wrong picture: one that its own site names as the subject wins.
       if (passed.some(named)) passed = passed.filter(named);
     } catch {

@@ -21,6 +21,8 @@ import {
   pivotAndEndingRules,
   retentionProblems,
   firstSecondsOn,
+  shortUpgradesOn,
+  SHORT_MAX_GRAPHICS,
   onSubjectOn,
   retentionRulesOn,
   RETENTION_LINE_WORDS,
@@ -111,7 +113,7 @@ export const ScriptSchema = z.object({
     )
     .default([])
     .describe("0-3 animated cards for striking numbers, years, dates or times that the narration says (at most one per scene)"),
-  followText: z.string().default("").describe("Short follow message, target language, e.g. 'Follow for Part 2'"),
+  followText: z.string().default("").describe("Short follow message, target language, e.g. 'Follow for more facts'"),
   payoffText: z
     .string()
     .default("")
@@ -423,10 +425,10 @@ ${videoStyle() === "v2" ? "" : '- The call to action is one part, visualQuery "s
 - emphasis: 1-2 key words per scene, copied exactly as written in the narration.
 - cards: for each striking number, year, date or time in the narration (${long ? "4-8" : v3 ? `0-${MAX_SHORT_CARDS}` : "0-3"} in total), an animated card
   on that scene: kind "number" (counts up), "year" (digits roll), "date" (calendar flips), "time" (clock turns).${subjectRulesOn() ? CARD_TIMING_RULES : ""}
-${titleRulesOn() && !input.politics ? (v3 ? "" : `${TITLE_PROMPT}\n`) : subjectRulesOn() ? `- title: name the subject (${subject}) in its first words, in the target language, and keep the big number when the story has one.\n` : ""}- followText: ${long ? 'a short "Subscribe for more" message.' : 'a short "Follow for Part 2" message.'}
+${titleRulesOn() && !input.politics ? (v3 ? "" : `${TITLE_PROMPT}\n`) : subjectRulesOn() ? `- title: name the subject (${subject}) in its first words, in the target language, and keep the big number when the story has one.\n` : ""}- followText: ${long ? 'a short "Subscribe for more" message.' : 'a short "Follow for more facts" message. Never promise a "Part 2": there is none.'}
 - commentQuestion: one easy question about this topic for the pinned comment (answerable in 1-3 words).
 ${fix ? (firstSecondsOn() ? "- popText: 1-3 words copied EXACTLY, letter for letter, from the first sentence of scene 2 (its strongest words). They pop big while the voice says them.\n" : "- popText: 1-3 words that pop big on screen at second 4 (the key word of the 'why' scene, target language).\n") : ""}
-${input.politics ? NEWS_CARD_RULES(input) : fullCardsFor(input) ? FULL_CARD_RULES(input) : "- newsCards and people: leave empty."}
+${input.politics ? NEWS_CARD_RULES(input) : fullCardsFor(input) ? FULL_CARD_RULES(input) : shortGraphicsFor(input) ? SHORT_GRAPHIC_RULES : "- newsCards and people: leave empty."}
 
 Summary:
 ${research.summary}
@@ -486,6 +488,20 @@ export function fullCardsFor(input: Pick<ScriptInput, "format" | "politics" | "p
   if (input.format === "SHORT") return Boolean(input.personShort) && personShortsOn();
   return input.format === "LONG" && fullCardsOn();
 }
+
+/** SHORT UPGRADES (2026-12-25; SHORT_UPGRADES=off = none): a normal short may show one comparison or timeline. */
+export function shortGraphicsFor(input: Pick<ScriptInput, "format" | "politics" | "personShort">): boolean {
+  return isV3(input) && !input.personShort && shortUpgradesOn();
+}
+
+const SHORT_GRAPHIC_RULES = `- newsCards: 0-${SHORT_MAX_GRAPHICS} graphic, only when ONE fact below really compares or changes; otherwise leave it empty (most videos).
+  Put it on the scene that says it, never on scene 1 or the last scene, and give that scene no entry in "cards". Kinds:
+  compare: 2-3 bars of the same measure. points: when = the number as digits WITH its unit, the same unit in every bar
+    ("[number] m"), label = who or what (1-3 words). The video's subject first.
+  timeline: 2-3 years from the facts, oldest first. points: when = the year, label = what happened (2-4 words).
+  title = 2-4 words. Never the two ends of a range ("3,000-4,500 m"), never a number that is not in the facts.
+  Do NOT use any other kind. Titles, labels and units in the target language.
+- people: leave empty.`;
 
 /** PERSON SHORTS: at most 3 cards in a 25-30 s short (a card every few seconds would hide the pictures). */
 export const PERSON_SHORT_MAX_CARDS = 3;
@@ -892,7 +908,9 @@ export async function writeScript(input: ScriptInput): Promise<{ script: Script;
         )
       : input.politics || fullCardsFor(input)
         ? result.script.newsCards
-        : [];
+        : shortGraphicsFor(input) && !isMockAI()
+          ? trustedNewsCards(result.script.newsCards.filter((c) => c.kind === "compare" || c.kind === "timeline"), input.research, [], SHORT_MAX_GRAPHICS, true) // the worker checks the numbers again
+          : [];
   if (input.format !== "LONG") result.script.chapterTitles = [];
   else {
     result.script.popText = "";

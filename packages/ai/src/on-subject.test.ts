@@ -91,3 +91,18 @@ test("research prompt: the same shape as the script, no broll about other things
   process.env.ON_SUBJECT = "off";
   assert.match((await promptsOf(run)).at(-1)!, /VARIETY: the viewer/);
 });
+
+test("SHORT UPGRADES: one kind of last question and a graphic rule in the prompts; off, a person short and a full video = not there", async () => {
+  const on = await scriptPromptOf();
+  assert.match(on, /KIND OF LAST QUESTION/);
+  assert.match(on, /newsCards: 0-1 graphic/);
+  const plan = (await promptsOf(() => researchTopic({ title: "Ferns of Nepal", format: "SHORT" }))).find((p) => /STORY SHAPE/.test(p))!;
+  assert.match(plan, /KIND OF LAST QUESTION/);
+  assert.match(plan, /keep both\s+numbers in ONE fact/);
+  assert.doesNotMatch(await scriptPromptOf({ personShort: true }), /newsCards: 0-1|KIND OF LAST/);
+  assert.doesNotMatch(await scriptPromptOf({ format: "LONG" }), /newsCards: 0-1|KIND OF LAST/);
+  process.env.SHORT_UPGRADES = "off";
+  const off = await scriptPromptOf();
+  assert.doesNotMatch(off, /KIND OF LAST QUESTION|newsCards: 0-1/);
+  assert.match(off, /newsCards and people: leave empty/);
+});

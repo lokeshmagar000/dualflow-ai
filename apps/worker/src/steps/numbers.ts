@@ -7,9 +7,9 @@
  *   3. keep a rewritten line only when it passes the check; otherwise the old line stays (and the QC still reports it),
  *   4. number cards whose big number is not in the facts are dropped (a card on screen must be true).
  */
-import { nepaliDigits, pickTitle, surpriseNumbers, type Language } from "@dualflow/shared";
+import { compareValue, nepaliDigits, pickTitle, surpriseNumbers, type Language } from "@dualflow/shared";
 import { fixNumbers, namesTopic, newestCount, ON_SCREEN_LINE, ON_SUBJECT_FIT, titleFit, type CostLine, type LineToFix, type Research, type Script, type ShortPack } from "@dualflow/ai";
-import { unsupportedNumbers } from "@dualflow/video";
+import { numbersIn, unsupportedNumbers } from "@dualflow/video";
 import { numbersOf, outdatedNumbers, pageText, sentencesOf } from "../topic-numbers";
 import { numberPhrase, saysStoryNumber, type StoryNumber } from "./story-number";
 
@@ -50,6 +50,12 @@ export function applyNumberFixes(scenes: Scene[], fixes: { order: number; parts:
 /** Number cards must show a number from the facts: the others are dropped. */
 export function trueCards<T extends { big: string }>(cards: T[], facts: string[]): T[] {
   return cards.filter((c) => unsupportedNumbers([], facts, [c.big]).length === 0);
+}
+
+/** May this value stand on a graphic? Numbers up to 12 are words to unsupportedNumbers, but on a graphic they are claims. */
+export function trueOnScreen(value: string, allowed: string[]): boolean {
+  const n = compareValue(value);
+  return n !== null && unsupportedNumbers([], allowed, [value]).length === 0 && (n > 12 || allowed.some((a) => numbersIn(a).includes(String(n))));
 }
 
 /** Fewer checked facts than this = true sentences from the pages are added. */

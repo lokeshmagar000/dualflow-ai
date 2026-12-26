@@ -31,17 +31,35 @@ export function paceFor(durationMs: number, range: { min: number; max: number })
 /** Makes a WAV faster or slower and gives back its raw PCM. */
 export type Stretch = (wav: Buffer, pace: number) => Promise<Buffer>;
 
-/** FFmpeg's atempo: the speed changes, the pitch does not. */
-const ffmpegStretch: Stretch = async (wav, pace) => {
+/** Run a WAV through an FFmpeg audio filter and give back its raw PCM. */
+async function filterWav(wav: Buffer, filter: string): Promise<Buffer> {
   const dir = await mkdtemp(path.join(tmpdir(), "dualflow-pace-"));
   try {
     const file = path.join(dir, "voice.wav");
     await writeFile(file, wav);
-    return await decodeToPcm(file, ["-af", `atempo=${pace.toFixed(4)}`]);
+    return await decodeToPcm(file, ["-af", filter]);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
-};
+}
+
+/** FFmpeg's atempo: the speed changes, the pitch does not. */
+const ffmpegStretch: Stretch = (wav, pace) => filterWav(wav, `atempo=${pace.toFixed(4)}`);
+
+/** STORY MOOD: less rumble and mud, clearer consonants, even loudness (makeup = as loud as before, so the music keeps its place). The length stays the same, so all word times stay right. */
+const CLEAR_VOICE = "highpass=f=75,equalizer=f=280:t=q:w=1:g=-1.5,equalizer=f=3600:t=q:w=1:g=2,acompressor=threshold=-20dB:ratio=2:attack=12:release=140:makeup=1.6,alimiter=limit=0.84:level=disabled";
+
+/** A cleaner voice. If FFmpeg fails, the voice is used as it is. */
+export async function clearVoice(vo: Voiceover): Promise<Voiceover> {
+  try {
+    const pcm = await filterWav(vo.wav, CLEAR_VOICE);
+    if (Math.abs(pcmDurationMs(pcm) - vo.durationMs) > 30) throw new Error("the length changed");
+    return { ...vo, wav: pcmToWav(pcm) };
+  } catch (err) {
+    console.warn(`[voice] sound not cleaned (${(err as Error).message.slice(0, 160)}).`);
+    return vo;
+  }
+}
 
 /** The voiceover at the right pace. If FFmpeg fails, the voice is used as it is: pace is a bonus, never a stopped video. */
 export async function fitPace(vo: Voiceover, range: { min: number; max: number }, stretch: Stretch = ffmpegStretch): Promise<Voiceover> {

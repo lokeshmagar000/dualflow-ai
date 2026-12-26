@@ -53,6 +53,22 @@ export function fromAnotherPlace(tags: string, topic: string): boolean {
   return [...tags.matchAll(OTHER_PLACES)].some((m) => !said.includes(m[0].toLowerCase()));
 }
 
+/** Words of pictures that carry somebody's own message (a flag, banner or shirt with a slogan). */
+const OTHER_MESSAGES = /\b(vegan\w*|veganism|animal rights|protest\w*|slogans?|charity|fundrais\w*|sponsor\w*|advert\w*|greenpeace|peta)\b/gi;
+/** Land and water that Nepal does not have (Mustang is dry, but its photos say Mustang or Nepal). */
+const NOT_NEPAL_LAND = /\b(sahara|deserts?|sand dunes?|dunes?|beach(es)?|oceans?|seaside|coastline|palm trees?|savannah?)\b/gi;
+
+/**
+ * True when the photo site's own words show that the picture is about something else: a climber with a "VEGAN" flag and
+ * a man in a brown desert stood for lines about Everest's height (test video of 2026-12-25). Words that the video
+ * itself uses are fine ("fossils from an ancient ocean").
+ */
+export function aboutSomethingElse(tags: string, topic: string): boolean {
+  const said = topic.toLowerCase();
+  const strange = (words: RegExp) => [...tags.matchAll(words)].some((m) => !said.includes(m[0].toLowerCase().replace(/(es|s)$/, "")));
+  return strange(OTHER_MESSAGES) || (isNepalTopic(topic) && !isNepalTopic(tags) && strange(NOT_NEPAL_LAND));
+}
+
 /** The search words for the free sites: add "Nepal" for Nepal videos (unless the words already say it). */
 export function nepalQuery(query: string, topic: string): string {
   const q = query.trim();

@@ -10,14 +10,16 @@
  *   riser   1.2 s before the payoff line
  */
 import { execFile } from "node:child_process";
-import { writeFile } from "node:fs/promises";
+import { copyFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { ambienceFor, nepaliSpokenNumbers, numbersIn, spokenNumbers } from "./cinema";
-import { firstSecondsOn, nepaliDigits, subjectRulesOn } from "@dualflow/shared";
+import { firstSecondsOn, nepaliDigits, subjectRulesOn, hashOf, placeLabel, placesIn, type NepalPlace, type StoryMood } from "@dualflow/shared";
+import { moodMusic, toStereoWav } from "./mood-music";
 import { ambience, ding, heartbeat, hit, impact, musicBed, newsBed, newsSting, pop, riser, toWav, whoosh } from "./sfx";
 import type { Media, VideoWord } from "./types";
-import { BEAT_TEXT_MS, plain, type CameraMove, type Grade, type TransitionKind, type V2Beat, type V2Card, type V2CardKind, type V2NewsCard, type V2Props } from "./v2types";
+import { BEAT_TEXT_MS, LOOKS, plain, type LookName, type CameraMove, type Grade, type TransitionKind, type V2Beat, type V2Card, type V2CardKind, type V2NewsCard, type V2Props, type V2Shot } from "./v2types";
 
 /** The on-screen text the script step saves for each video (Variant.style). */
 export type V2Text = {
@@ -140,7 +142,7 @@ export type V2Input = {
   /** Politics videos: small "Source: ..." line shown under the topic chip. */
   source?: string;
   /** News / politics videos: the bar label, the date and the graphics (media already downloaded). */
-  news?: { label: string; date: string; cards: NewsCardInput[]; plain?: boolean } | null;
+  news?: { label: string; date: string; cards: NewsCardInput[]; plain?: boolean; overNumbers?: boolean } | null;
   /** Politics videos: the series name shown as a small label above the topic chip, e.g. "PM Files". */
   seriesChip?: string;
   /** FULL VIDEO: wide 16:9 (1920x1080) instead of a tall short. */
@@ -149,13 +151,61 @@ export type V2Input = {
   chapters?: { order: number; title: string }[];
   /** Most number cards (a short has room for 3; a 5-minute video for more). */
   maxCards?: number;
-  /** Replaces the "Follow for Part 2" pill (null = no pill). */
+  /** Replaces the "Follow for more facts" pill (null = no pill). */
   follow?: { atMs: number; text: string } | null;
+  /** STORY MOOD: the feeling of the music. `seed` = the story, so each story has its own tune. Left out = the old music. */
+  mood?: { name: StoryMood; seed: string } | null;
   /** CINEMATIC documentary look: the video's colour grade (null / left out = Style V2 look). */
   cinema?: { grade: Grade } | null;
   /** FIX LIST (2026-12-10): add the 4-second beat (zoom + text pop). Left out / false = no beat. */
   beat?: boolean;
+  /** LOOKS: the design (lookFor). Left out = "documentary". Not used for news and full videos. */
+  look?: LookName;
+  /** MAP ZOOM: the one place this story is about (storyPlace). Left out / null = no map. */
+  place?: NepalPlace | null;
+  /** SHORT UPGRADES: the whole hook text on frame 1. Left out / false = it rises in as before. */
+  hookFirstFrame?: boolean;
 };
+
+/** Real recordings (CC0, see sounds/README.md) with the names of the code-made sounds they replace. */
+const SOUNDS = path.join(path.dirname(fileURLToPath(import.meta.url)), "sounds");
+const REAL_SOUNDS = ["whoosh", "pop", "riser", "impact", "ding"] as const;
+const MAP_SOUNDS = ["map-zoom", "map-line", "map-pin", "map-bass"] as const;
+const switchOn = (value: string | undefined) => (value ?? "").trim().toLowerCase() !== "off";
+export const realSoundsOn = (env: Record<string, string | undefined> = process.env) => switchOn(env.REAL_SOUNDS);
+export const countUpOn = (env: Record<string, string | undefined> = process.env) => switchOn(env.COUNT_UP);
+
+/**
+ * LOOKS: which design a story gets. Both languages of one story get the same. VIDEO_LOOKS = the names to choose from,
+ * e.g. "documentary, cinema". Empty = "documentary", the look from before, until the owner has chosen.
+ */
+export function lookFor(seed: string, env: Record<string, string | undefined> = process.env): LookName {
+  const names = (env.VIDEO_LOOKS ?? "").toLowerCase().split(/[\s,]+/).filter((n): n is LookName => (LOOKS as readonly string[]).includes(n));
+  return names.length ? names[hashOf(`look:${seed}`) % names.length]! : "documentary";
+}
+
+/** MAP ZOOM: long enough to see Nepal and read the name; the shorter one when a card is close. */
+const MAP_MS = [4000, 3300];
+/** The pin lands at 70% of the map (MapZoom.tsx). */
+const MAP_PIN = 0.7;
+
+/**
+ * When the map shows: the pin lands as the voice says the place. A place that is only named in the hook gets its map
+ * right after the hook text. Never on top of another graphic, and never in the last 3 s (the loop). No free time = null.
+ */
+export function planMap(opts: { place: NepalPlace; words: VideoWord[]; durationMs: number; busy: { startMs: number; endMs: number }[] }): { startMs: number; endMs: number } | null {
+  const said = placesIn(opts.words.map((w) => w.text)).filter((f) => f.place === opts.place).map((f) => opts.words[f.index]!.startMs);
+  const from = HOOK_GONE_MS + 100;
+  for (const at of said) {
+    for (const length of MAP_MS) {
+      const startMs = Math.max(from, Math.round(at - length * MAP_PIN));
+      const endMs = startMs + length;
+      if (endMs > opts.durationMs - 3000) continue;
+      if (!opts.busy.some((b) => b.startMs < endMs + 100 && b.endMs > startMs - 100)) return { startMs, endMs };
+    }
+  }
+  return null;
+}
 
 /** How long the follow pill stays on screen (VideoV2.tsx FollowPill). */
 const FOLLOW_MS = 2600;
@@ -227,7 +277,15 @@ export function planSpokenBeat(opts: {
   return word ? show([word]) : zoomOnly;
 }
 
-const DEFAULT_FOLLOW = { en: "Follow for Part 2", ne: "भाग २ का लागि फलो गर्नुहोस्" };
+const DEFAULT_FOLLOW = { en: "Follow for more facts", ne: "थप तथ्यका लागि फलो गर्नुहोस्" };
+/** "Part 2", "part two", "भाग २", "दोस्रो भाग": no normal short has a next part (a series says "Nepal Fact #13"). */
+const PART_PROMISE = /\bpart\s*(\d|two|three|ii)|\b(next|second) part\b|भाग\s*([\d०-९]|दुई|तीन)|(दोस्रो|अर्को)\s*भाग/i;
+
+/** The words of the follow pill. A promise of a part that does not exist is replaced (test video of 2026-12-25). */
+export function followPillText(text: string | undefined, language: "ne" | "en"): string {
+  const said = (text ?? "").normalize("NFC").trim();
+  return !said || PART_PROMISE.test(said) ? DEFAULT_FOLLOW[language] : said;
+}
 
 export async function prepareV2(input: V2Input): Promise<V2Props> {
   const { job, language, words, lines } = input;
@@ -238,7 +296,10 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
   for (const [name, s] of Object.entries(fx)) await writeFile(path.join(job.dir, `${name}.wav`), toWav(s));
   // A plain set of graphics (full facts / person video) is not a news video: normal music, no sting.
   const isNews = Boolean(input.news) && !input.news?.plain;
-  await writeFile(path.join(job.dir, "music.wav"), toWav((isNews ? newsBed : musicBed)(input.durationMs / 1000 + 1)));
+  // STORY MOOD: a stereo track that fits the feeling, with its own tune for each story. No mood = the old loop.
+  const musicSeconds = input.durationMs / 1000 + 1;
+  const mood = isNews ? null : input.mood;
+  await writeFile(path.join(job.dir, "music.wav"), mood ? toStereoWav(moodMusic(mood.name, musicSeconds, mood.seed)) : toWav((isNews ? newsBed : musicBed)(musicSeconds)));
   if (isNews) await writeFile(path.join(job.dir, "sting.wav"), toWav(newsSting()));
 
   // Key words: only the ones really spoken (the AI sometimes changes a word).
@@ -252,7 +313,9 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
 
   const payoff = lines.find((l) => l.purpose === "payoff") ?? lines.at(-2);
   const loop = lines.find((l) => l.purpose === "open_loop") ?? lines[Math.floor(lines.length * 0.4)];
-  const wanted = (t.cards?.length ? t.cards : t.numberCard ? [t.numberCard] : []).filter((c) => c.order > 0 && c.big);
+  // SHORT UPGRADES: a comparison says more than the single number of the same line.
+  const graphicOrders = new Set(input.news?.overNumbers ? input.news.cards.map((c) => c.order) : []);
+  const wanted = (t.cards?.length ? t.cards : t.numberCard ? [t.numberCard] : []).filter((c) => c.order > 0 && c.big && !graphicOrders.has(c.order));
   // Owner's rule (2026-12-15): a Nepali video shows ०-९. The script sometimes writes "355" on a card.
   const shownDigits = (text: string) => (language === "ne" ? nepaliDigits(text) : text);
   const used = new Set<number>();
@@ -283,6 +346,7 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
     // for nature topics) on the big reveal, and a quiet ambience of the place under everything.
     const kind = ambienceFor(cine.grade);
     for (const [name, s] of Object.entries({ impact: impact(), heartbeat: heartbeat() })) await writeFile(path.join(job.dir, `${name}.wav`), toWav(s));
+    if (realSoundsOn()) for (const name of REAL_SOUNDS) await copyFile(path.join(SOUNDS, `${name}.wav`), path.join(job.dir, `${name}.wav`));
     if (kind) await writeFile(path.join(job.dir, "ambience.wav"), toWav(ambience(kind, input.durationMs / 1000 + 1)));
     const moving = new Set<TransitionKind>(["whip", "zoom", "flash"]);
     sfx = [
@@ -311,20 +375,41 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
   }
 
   const timedNews = input.news ? timeNewsCards(input.news.cards, lines, cards, words) : [];
+  if (input.news?.overNumbers) for (const c of timedNews) sfx.push({ atMs: c.startMs, src: job.url("ding.wav"), volume: 0.22 });
+  // MAP ZOOM: planned before the pop texts, so they keep away from it as from a card.
+  const reveal = payoff ? [{ startMs: payoff.startMs - 300, endMs: payoff.startMs + 1500 }] : [];
+  const pill = !isNews && loop?.purpose === "open_loop" ? [{ startMs: loop.startMs, endMs: loop.startMs + FOLLOW_MS }] : [];
+  const mapAt = cine && input.place && !input.wide && !isNews ? planMap({ place: input.place, words, durationMs: input.durationMs, busy: [...cards, ...timedNews, ...reveal, ...pill] }) : null;
+  const map: V2Props["map"] = mapAt ? { ...mapAt, place: { ...placeLabel(input.place!, language), lat: input.place!.lat, lon: input.place!.lon } } : null;
+  const overMap = [...cards, ...timedNews, ...(map ? [map] : [])];
+  if (map) {
+    // The picture changes under the map are not seen, so they are not heard either.
+    sfx = sfx.filter((s) => s.src !== job.url("whoosh.wav") || s.atMs < map.startMs - 200 || s.atMs > map.endMs - 200);
+    for (const name of MAP_SOUNDS) await copyFile(path.join(SOUNDS, `${name}.wav`), path.join(job.dir, `${name}.wav`));
+    const at = (share: number) => map.startMs + share * (map.endMs - map.startMs);
+    sfx.push(
+      { atMs: at(0.17) - 440, src: job.url("map-zoom.wav"), volume: 0.5 },
+      { atMs: at(0.2), src: job.url("map-line.wav"), volume: 0.55 },
+      { atMs: at(0.59) - 440, src: job.url("map-zoom.wav"), volume: 0.55 },
+      { atMs: at(0.72), src: job.url("map-pin.wav"), volume: 0.8 },
+      { atMs: at(0.72), src: job.url("map-bass.wav"), volume: 0.35 },
+    );
+  }
   // FIX LIST: the 4-second beat (zoom + text pop) with a whoosh and a pop sound.
   const beat: V2Beat | null = input.beat && !input.wide && !isNews
     ? firstSecondsOn()
-      ? planSpokenBeat({ durationMs: input.durationMs, popText: t.popText, words, emphasis, cards: [...cards, ...timedNews] })
-      : planBeat({ durationMs: input.durationMs, popText: t.popText, words, emphasis, cards })
+      ? planSpokenBeat({ durationMs: input.durationMs, popText: t.popText, words, emphasis, cards: overMap })
+      : planBeat({ durationMs: input.durationMs, popText: t.popText, words, emphasis, cards: map ? overMap : cards })
     : null;
   if (beat) {
-    sfx.push({ atMs: beat.atMs - 120, src: job.url("whoosh.wav"), volume: cine ? 0.2 : 0.3 });
+    const hidden = map && beat.atMs > map.startMs - 200 && beat.atMs < map.endMs; // nobody sees this zoom
+    if (!hidden) sfx.push({ atMs: beat.atMs - 120, src: job.url("whoosh.wav"), volume: cine ? 0.2 : 0.3 });
     if (beat.text) sfx.push({ atMs: beat.textAtMs ?? beat.atMs, src: job.url("pop.wav"), volume: cine ? 0.24 : 0.32 });
   }
   // Owner's Sherpa sample: the payoff gets its own big text ("Carried by Sherpas"), unless a card is on screen then.
   // The pop text can now come later than 4 s, so it counts as a card here: never two big texts at once.
   const popped = beat?.text && beat.textAtMs !== undefined ? [{ startMs: beat.textAtMs, endMs: beat.textAtMs + BEAT_TEXT_MS }] : [];
-  const payoffPop = beat ? planPayoffPop({ payoffText: t.payoffText, payoff, cards: [...cards, ...popped] }) : null;
+  const payoffPop = beat ? planPayoffPop({ payoffText: t.payoffText, payoff, cards: [...overMap, ...popped] }) : null;
   // FIRST 8 SECONDS: a short without an "open_loop" line showed the follow pill at 40% of the video, before the
   // payoff. Now it waits for the last seconds, when the viewer has seen what the video gives.
   const followAtEnd = Boolean(beat) && firstSecondsOn() && !lines.some((l) => l.purpose === "open_loop");
@@ -352,6 +437,9 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
     cards: clear(cards),
     // SUBJECT RULES (C): cards drawn in the caption style (no dark box).
     cardStyle: subjectOn ? "caption" : "box",
+    look: input.wide || isNews ? "documentary" : (input.look ?? "documentary"),
+    countUp: Boolean(cine) && countUpOn(),
+    map,
     sfx,
     musicFile: job.url("music.wav"),
     // Cinematic: the music sits lower, so the voice is always clear.
@@ -366,13 +454,14 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
       input.follow !== undefined
         ? input.follow
         : !isNews && loop && followAtMs > 3000
-          ? { atMs: followAtMs, text: t.followText || DEFAULT_FOLLOW[language] }
+          ? { atMs: followAtMs, text: followPillText(t.followText, language) }
           : null,
     wide: Boolean(input.wide),
     chapters,
     cinema,
     beat,
     payoffPop,
+    hookFirstFrame: Boolean(input.hookFirstFrame),
   };
 }
 
@@ -452,6 +541,7 @@ export function clipProps(
   if (first) sfx.unshift({ ...first, atMs: 0, src: opts.hitSrc ?? first.src });
   return {
     ...full,
+    map: null,
     audioFile: opts.audioFile,
     durationMs,
     shots: full.shots.filter(inside).map(move),
@@ -601,6 +691,7 @@ export function spliceProps(
   if (first) sfx.unshift({ ...first, atMs: 0, src: opts.hitSrc ?? first.src });
   return {
     ...full,
+    map: null,
     audioFile: opts.audioFile,
     durationMs,
     shots,
@@ -722,6 +813,42 @@ export function splitLongShots<T extends { startMs: number; endMs: number }>(
     }
   }
   return out;
+}
+
+/** SHORT UPGRADES: the first seconds, where most viewers leave, and the longest time one view may stay there. */
+export const FAST_UNTIL_MS = 8000;
+export const FAST_VIEW_MS = 2000;
+/** A view a little over 2 s is not cut: two pieces of 1.05 s feel hectic. */
+const FAST_SLACK_MS = 200;
+
+/** Cut `shot` into equal pieces of at most FAST_VIEW_MS when it stays too long inside the first 8 seconds. */
+function fastPieces<T extends { startMs: number; endMs: number }>(shot: T): T[] {
+  const len = shot.endMs - shot.startMs;
+  const early = Math.min(shot.endMs, FAST_UNTIL_MS) - shot.startMs;
+  if (early <= FAST_VIEW_MS + FAST_SLACK_MS) return [shot];
+  const n = Math.ceil((len - FAST_SLACK_MS) / FAST_VIEW_MS);
+  const at = (i: number) => Math.round(shot.startMs + (len * i) / n);
+  return Array.from({ length: n }, (_, i) => ({ ...shot, startMs: at(i), endMs: at(i + 1) }));
+}
+
+/** Before the pictures are searched: each extra piece (`extra: true`) asks for another view of the same line. */
+export function fastStart<T extends { startMs: number; endMs: number; extra: boolean }>(shots: T[]): T[] {
+  return shots.flatMap((s) => fastPieces(s).map((p, i) => (i ? { ...p, extra: true } : p)));
+}
+
+/** How much closer the second view of a held photo is. */
+const CROP = 1.35;
+
+/**
+ * After the search: when no new picture was found, the photo before stays (never a wrong picture). In the first 8 seconds
+ * such a photo is then shown closer, and wide again, every 2 seconds. A clip moves by itself and is left alone.
+ */
+export function reframeHeld(shots: V2Shot[]): V2Shot[] {
+  return shots.flatMap((s) =>
+    s.media?.kind !== "image"
+      ? [s]
+      : fastPieces(s).map((p, i): V2Shot => (i ? { ...p, transition: "cut", focusPull: false, move: i % 2 ? "push" : "pull", ...(i % 2 ? { crop: CROP } : {}) } : p)),
+  );
 }
 
 /**

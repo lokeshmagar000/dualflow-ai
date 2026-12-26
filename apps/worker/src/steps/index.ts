@@ -10,8 +10,8 @@
  * Phase 1C: render makes the real .mp4 and thumbnail (Remotion + free Pexels clips).
  */
 import { prisma, Prisma } from "@dualflow/db";
-import { findHashtags, findTopicPerson, notesWithPerson, packHeadlines, personFromNotes, researchTopic, writeScript, type Research, type TopicSource } from "@dualflow/ai";
-import { RETENTION_SECONDS, titleRulesOn, followLine, limitHashtags, postHashtags, socialTagsOn, retentionRulesOn, subjectCheckRule, subjectRulesOn, namedQueries, wantClipNext, clipShare, contentRules, hookIsStrong, namesSubject, subjectWords, GROWTH_CATEGORY, growthSeries, seriesFollowText, seriesLabel, seriesPlaylist, seriesTitle, previousEpisodeLine, postTextDigits, nepaliDigits } from "@dualflow/shared";
+import { findHashtags, findTopicPerson, notesWithPerson, packHeadlines, personFromNotes, researchTopic, writeScript, type Research, type TopicSource, shortGraphicsFor } from "@dualflow/ai";
+import { RETENTION_SECONDS, titleRulesOn, followLine, limitHashtags, postHashtags, socialTagsOn, retentionRulesOn, subjectCheckRule, storyMoodFor, storyMoodOn, type StoryMood, subjectRulesOn, namedQueries, wantClipNext, clipShare, contentRules, hookIsStrong, namesSubject, subjectWords, GROWTH_CATEGORY, growthSeries, seriesFollowText, seriesLabel, seriesPlaylist, seriesTitle, previousEpisodeLine, postTextDigits, nepaliDigits, asShortGraphic, shortGraphics, shortUpgradesOn, mapZoomOn, placeLabel, storyPlace } from "@dualflow/shared";
 import { BRAND_COLORS, brandFor, politicsSeries, POLITICS_CATEGORY, sourceLine, JOB_NAMES, videoStyle, type JobName, type Language, type PipelineJobData } from "@dualflow/shared";
 import { AIQuotaError, nextQuotaReset } from "@dualflow/ai";
 import {
@@ -22,6 +22,10 @@ import {
   type Voiceover,
   type WordTiming,
   fitPace,
+  clearVoice,
+  edgeVoice,
+  realWordTimesOn,
+  useRealWordTimes,
   voicePaceOn,
 } from "@dualflow/voice";
 import { readFile, saveFile } from "@dualflow/storage";
@@ -29,12 +33,18 @@ import {
   findCheckedMedia,
   findPhoto,
   mainThumbnailSize,
+  addPhotoDepth,
+  addThumbnailDepth,
   makeJobFolder,
   normaliseLoudness,
   prepareIntro,
+  lookFor,
   prepareV2,
   splitLongShots,
   cutAtBeat,
+  fastStart,
+  reframeHeld,
+  FAST_UNTIL_MS,
   renderThumbnail,
   pickThumbnailStyle,
   renderVideo,
@@ -60,12 +70,12 @@ import { planStory } from "../publishing";
 import { planShots, type ScenePart } from "./shots";
 import { cinemaOn, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, planCamera, qcSummary, qualityCheck, shotTypeOf } from "@dualflow/video";
 import { devanagariShare } from "@dualflow/ai";
-import { agreeNumbers, checkShortFacts, fixScriptNumbers, trueCards } from "./numbers";
+import { agreeNumbers, checkShortFacts, fixScriptNumbers, trueCards, trueOnScreen } from "./numbers";
 import { factsOnly, keepStoryNumber, saysStoryNumber, storyNumberFor, storyNumberRule, type StoryNumber } from "./story-number";
 import { fetchFlag, findCommonsPhoto, type CommonsPhoto, type NewsCardInput, type V2NewsCard, type V2Props } from "@dualflow/video";
 import { fullVideoExtras, makeShorts, personPhotosFor, sharedPictures, type SavedClip } from "./full";
 import { licenceOf, recentPictureIds, withPhotoCredits } from "./recent-pictures";
-import { findNewsPhoto, newsPhotoCheck, isNepalTopic, tagsNameSubject, findPersonPhotos, personNameMatches } from "@dualflow/video";
+import { findNewsPhoto, newsPhotoCheck, isNepalTopic, namesPlace, placesOfStory, tagsNameSubject, type RightPlace, findPersonPhotos, personNameMatches } from "@dualflow/video";
 import { capNamedRepeats, chapterPlanOn, heldTooLong, isComparisonSubject, onSubjectOn, pickScriptShape, subjectViews, fullCardsOn, headlinesFromSources, personCheckNote, personFirstOn, personGate, personRulesFor, personRulesOn, personShareAlikeOn, withoutPerson, type PersonCheck } from "@dualflow/shared";
 import { StopError } from "../errors";
 import { pictureSpots, type MyPicture } from "./mypictures";
@@ -149,6 +159,8 @@ const research: Step = async ({ storyId, run = 1 }) => {
           people: research.people ?? "",
           // Cinematic look: the documentary colour grade of the whole video.
           grade: research.grade ?? "",
+          // STORY MOOD: the feeling of the voice and the music.
+          mood: research.mood ?? "",
           // Full video: its parts (each one can also become a short).
           chapters: research.chapters ?? [],
           // FULL VIDEO V2: the person the video is about, their photo check, and the moments that become shorts.
@@ -323,6 +335,12 @@ const script: Step = async (data) => {
     if (wrong.length) throw new Error(`The ${variant.language} script says a number the facts do not have (scene ${wrong.join(", ")}). Writing it again.`);
   }
 
+  // SHORT UPGRADES: a graphic needs checked facts, and only the numbers both languages may say.
+  if (shortGraphicsFor({ format: story.format, politics: story.topic.category === POLITICS_CATEGORY, personShort })) {
+    const claims = (saved as { factsChecked?: boolean }).factsChecked ? saved.facts.map((f) => f.claim) : [];
+    script.newsCards = claims.length ? shortGraphics(script.newsCards, script.scenes.map((s) => s.order), (value) => trueOnScreen(value, storyNumber?.allowed ?? claims)) : [];
+  }
+
   // The title, the thumbnail and the voice must say the same number (free, after the number fix).
   if (story.format === "SHORT" && story.topic.category !== POLITICS_CATEGORY && titleRulesOn()) agreeNumbers(script, variant.language as Language, storyNumber);
 
@@ -416,6 +434,13 @@ const script: Step = async (data) => {
   await then(data, JOB_NAMES.voice);
 };
 
+/** STORY MOOD: the feeling of this story, the same for both languages. Null = off, or a news story (it stays neutral). */
+function moodOf(story: { research: Prisma.JsonValue; topic: { title: string; category: string | null } }): StoryMood | null {
+  if (!storyMoodOn() || story.topic.category === POLITICS_CATEGORY) return null;
+  const saved = story.research as { mood?: string; focus?: string; subject?: string; summary?: string } | null;
+  return storyMoodFor(saved?.mood, [story.topic.title, saved?.focus, saved?.subject, saved?.summary].filter(Boolean).join(" "));
+}
+
 /**
  * Voice: read every scene aloud, glue the audio together, and make subtitles
  * from the exact time of every word.
@@ -436,8 +461,11 @@ const voice: Step = async (data) => {
   // A different voice on every video: count the stories made before this one, and give
   // the English video the other voice. Story 1: Nepali Aoede, English Charon; story 2: the opposite...
   const storiesBefore = await prisma.story.count({ where: { createdAt: { lt: story.createdAt } } });
+  // STORY MOOD: the feeling of this story (the same in both languages and in the music).
+  const feeling = moodOf(story);
   // Nepal News & Politics: a calm news-reader voice instead of the lively storyteller.
-  const mood = story.topic.category === POLITICS_CATEGORY ? "news" : "default";
+  const mood = story.topic.category === POLITICS_CATEGORY ? "news" : (feeling ?? "default");
+  if (feeling) console.log(`[mood] ${language}: ${feeling}`);
   let provider = getVoiceProvider(`#${storiesBefore + (language === "en" ? 1 : 0)}`, mood);
   if (provider.name !== "mock") await assertBudget(story.workspaceId); // kill switch + budget
   if (provider.name === "azure") await assertAzureFreeQuota(story.workspaceId, characters);
@@ -455,6 +483,12 @@ const voice: Step = async (data) => {
     console.log(`Gemini voice limit reached, using the backup voice (${fallback.name}) for this video.`);
     provider = fallback;
     vo = await makeVoiceover(provider, language, variant.scenes);
+  }
+
+  if (provider.name === "gemini") {
+    if (feeling) vo = await clearVoice(vo);
+    // Gemini gives no word times: the free Edge voice reads the same text and its times are moved to this voice.
+    if (realWordTimesOn()) vo = await useRealWordTimes(vo, language, variant.scenes, edgeVoice());
   }
 
   // VOICE PACE (2026-12-24): one voice is much slower than the other, so the real length is brought to 25-30 s here.
@@ -583,7 +617,9 @@ const render: Step = async (data) => {
     const split = long ? splitLongShots(lineShots, 6500, 3500) : v2 ? splitLongShots(lineShots) : lineShots.map((s) => ({ ...s, extra: false }));
     // FIX LIST (2026-12-10): on V3 shorts the picture changes exactly at 4 s (with the zoom + text pop).
     const beatCut = v2 && !long && contentRules() === "v3" && retentionRulesOn() && story.topic.category !== POLITICS_CATEGORY;
-    const shots = beatCut ? cutAtBeat(split) : split;
+    // SHORT UPGRADES (2026-12-25): a new view about every 2 seconds until 8 s, where most viewers leave.
+    const upgraded = beatCut && shortUpgradesOn();
+    const shots = upgraded ? fastStart(cutAtBeat(split)) : beatCut ? cutAtBeat(split) : split;
     const broll = ((story.research as { broll?: { query: string; mustShow?: string }[] } | null)?.broll ?? []).filter((b) => b?.query);
     let nextBroll = 0;
     // No repeats: pictures used by other videos in the last 30 days are skipped (NO_REPEAT_DAYS).
@@ -633,8 +669,14 @@ const render: Step = async (data) => {
       subject && !namesSubject(mustShow, subjectList) ? `${mustShow}. ${subject} must be clearly visible in the picture` : mustShow;
     // SUBJECT RULES (D): never 3 photos in a row when a moving clip of the right thing exists.
     const preferClip = () => subjectOn && wantClipNext(media.map((m) => m?.kind ?? null));
-    const findOnce = (key: string, queries: string[], mustShow: string, name: string, seconds: number) => {
-      const opts = { preferClip: preferClip(), subject: keepSubject && !key.endsWith("-own") ? subject : undefined };
+    // RIGHT PLACE (2026-12-26; ON_SUBJECT=off = before): the full video about Muktinath opened with Namche Bazaar. A story
+    // about a known place shows that place, not another one; frame 1 and the thumbnail must NAME it. See right-place.ts.
+    const places = onSubjectOn() && !person && story.topic.category !== POLITICS_CATEGORY ? placesOfStory(v3Research?.subject ?? "", story.topic.title) : [];
+    const place: RightPlace | undefined = places.length ? { places } : undefined;
+    const samePlace: RightPlace | undefined = place && { ...place, strict: true };
+    const placeName = places.map((x) => x.en[0]).join(" and ");
+    const findOnce = (key: string, queries: string[], mustShow: string, name: string, seconds: number, where = place) => {
+      const opts = { preferClip: preferClip(), subject: keepSubject && !key.endsWith("-own") ? subject : undefined, place: where };
       return shared
         ? shared.find(key, (dir, used2) => findCheckedMedia(queries, mustShow, focus, format, dir, `m-${key}`, used2, Math.max(seconds, 4), opts), job.dir, name)
         : findCheckedMedia(queries, mustShow, focus, format, job.dir, name, used, seconds, opts);
@@ -730,6 +772,21 @@ const render: Step = async (data) => {
           media.push(face);
           continue;
         }
+      }
+      // RIGHT PLACE: frame 1 is a picture that its own site says is this place: first the planned shot, then the place itself.
+      if (i === 0 && samePlace && mySpots.get(shot.order) === undefined) {
+        const planned = [...new Set([hero?.query, p?.visualQuery].map((q) => q?.trim() ?? "").filter(Boolean))];
+        const itself = `${placeName} itself, the real place, clearly visible`;
+        const best =
+          (planned.length ? await findOnce("place-hero", planned, hero?.mustShow || p?.mustShow || itself, `shot-${i + 1}`, seconds, samePlace) : null) ??
+          (await findOnce("place-first", places.map((x) => `${x.en[0]} nepal`), itself, `shot-${i + 1}`, seconds, samePlace));
+        if (best) {
+          console.log(`[place] ${language} frame 1 shows ${placeName}`);
+          heroUsed = Boolean(hero);
+          media.push(best);
+          continue;
+        }
+        console.warn(`[place] ${language}: no free picture that names ${placeName} for frame 1.`);
       }
       // V3: frame 1 = the hero shot (your own picture for this line still wins).
       if (i === 0 && hero && mySpots.get(shot.order) === undefined) {
@@ -845,6 +902,7 @@ const render: Step = async (data) => {
       }
       ({ shots: finalShots, media: finalMedia } = mergeEmptyShots(shots, media));
     }
+    if (places.length) console.log(`[place] ${language}: ${finalMedia.filter((m) => m?.tags && namesPlace(m.tags, places)).length} of ${finalMedia.length} shots name ${placeName}`);
     // SUBJECT PICTURES (2026-12-25): how many shots really show the subject, by the photo sites' own words.
     const subjectShots = keepSubject ? finalMedia.map((m) => Boolean(m) && (m!.provider === "mine" || tagsNameSubject(m!.tags ?? m!.sourceUrl, subject))) : null;
     if (subjectShots) {
@@ -903,6 +961,8 @@ const render: Step = async (data) => {
             })),
           )
         : null;
+      // MAP ZOOM: only for a normal short about ONE known place of Nepal (the list has checked coordinates).
+      const place = v3Render && !long && mapZoomOn() ? storyPlace(story.topic.title, variant.scenes.map((sc) => sc.text)) : null;
       const props = await prepareV2({
         job,
         language,
@@ -919,9 +979,17 @@ const render: Step = async (data) => {
         news: await prepareNews(story, language, variant.style as Partial<V2Text> | null, job.dir, job.url, long, !long && isPersonShort(story)),
         ...(long ? fullVideoExtras(story.research, variant.style as Partial<V2Text> | null, variant.scenes, language, durationMs) : {}),
         cinema: cine ? { grade: gradeFor((story.research as { grade?: string } | null)?.grade, `${baseFocus} ${story.topic.title}`) } : null,
+        mood: (() => {
+          const name = moodOf(story);
+          return name ? { name, seed: story.id } : null;
+        })(),
         // FIX LIST (2026-12-10): zoom + text pop at 4 s on V3 shorts (RETENTION_RULES=off = no beat).
         beat: v3Render && retentionRulesOn(),
+        hookFirstFrame: upgraded,
+        place,
+        look: v3Render && !long ? lookFor(story.id) : "documentary",
       });
+      if (place) console.log(`[map] ${language}: ${placeLabel(place, "en").name}, ${props.map ? `${(props.map.startMs / 1000).toFixed(1)}-${(props.map.endMs / 1000).toFixed(1)} s` : "no free time for the map"}`);
       fullProps = props;
       if (cine) {
         // FINAL QUALITY CHECK (the 12 questions of the owner's master prompt). Weak scenes were
@@ -968,7 +1036,13 @@ const render: Step = async (data) => {
         });
       }
       const raw = path.join(job.dir, "video-raw.mp4");
-      await renderVideoV2(props, raw);
+      const shown = upgraded ? { ...props, shots: reframeHeld(props.shots) } : props;
+      if (upgraded) {
+        const early = <T extends { startMs: number }>(list: T[]) => list.filter((s) => s.startMs < FAST_UNTIL_MS).length;
+        console.log(`[first 8 s] ${language}: ${early(shown.shots)} views from ${early(props.shots)} pictures`);
+      }
+      // PHOTO DEPTH: the photos of a short move like a filmed scene (PHOTO_DEPTH=off = flat, as before).
+      await renderVideoV2(long ? shown : await addPhotoDepth(shown, job), raw);
       if (!(await normaliseLoudness(raw, videoFile))) await copyFile(raw, videoFile);
     } else {
       await renderVideo(
@@ -1012,7 +1086,7 @@ const render: Step = async (data) => {
     // thumbnail keeps everything inside the middle 3:4 that profile grids show.
     const photoIds = new Set<number>(subjectOn ? [...recent, ...used, ...finalMedia.map((m) => m?.id ?? 0).filter(Boolean)] : recent);
     // Picture check: the photo must really show the subject (no wrong place, no fake faces).
-    const thumbCheck = { mustShow: hero?.mustShow?.trim() || thumbQuery, topic: story.topic.title, subject: keepSubject ? subject : undefined };
+    const thumbCheck = { mustShow: hero?.mustShow?.trim() || thumbQuery, topic: story.topic.title, subject: keepSubject ? subject : undefined, place: samePlace };
     const mainSize = mainThumbnailSize(format);
     const tall = mainSize === "shorts";
     // Other words for the same subject: used when the first words only find photos the video already uses.
@@ -1038,8 +1112,19 @@ const render: Step = async (data) => {
         (await findPhoto(q, !tall, job.dir, "thumb-photo-other", photoIds, thumbCheck));
       if (thumbPhoto) break;
     }
+    // RIGHT PLACE: a place that is hard to show as asked ("the flame of Muktinath") still has photos of itself.
+    if (!thumbPhoto && samePlace) {
+      const itself = { ...thumbCheck, mustShow: `${placeName} itself, the real place` };
+      for (const x of places) {
+        thumbPhoto ??=
+          (await findPhoto(`${x.en[0]} nepal`, tall, job.dir, "thumb-photo", photoIds, itself)) ??
+          (await findPhoto(`${x.en[0]} nepal`, !tall, job.dir, "thumb-photo-other", photoIds, itself));
+      }
+    }
     if (subjectOn && !thumbPhoto) console.warn(`[render] ${language} thumbnail: no new photo of the subject; using a frame of the video.`);
-    const firstClip = media.find((m) => m) ?? null;
+    // (a frame of the place itself when the video has one: the first frame became all 8 Muktinath thumbnails)
+    const firstClip = (places.length ? media.find((m) => m?.tags && namesPlace(m.tags, places)) : null) ?? media.find((m) => m) ?? null;
+    if (places.length && !thumbPhoto && !(firstClip?.tags && namesPlace(firstClip.tags, places))) console.warn(`[place] ${language} thumbnail: no picture names ${placeName}; look at it before you post.`);
     const clipFrame: Media | null = firstClip ? { ...toMedia(firstClip)!, atSec: 1.5 } : null;
     const thumbEp = seriesEpisodeOf(story.topic, language);
     const thumbSeries = thumbEp ? { label: thumbEp.label, color: thumbEp.color, ink: thumbEp.ink } : null;
@@ -1058,7 +1143,8 @@ const render: Step = async (data) => {
     const thumbCompact = (process.env.THUMB_TEXT ?? "").trim().toLowerCase() !== "big";
     // FULL PHOTO (owner, 2026-12-22): one sharp photo edge to edge, no blur bands. THUMB_LOOK=old = the look before.
     const thumbFull = (process.env.THUMB_LOOK ?? "").trim().toLowerCase() !== "old";
-    await renderThumbnail(
+    // THUMB DEPTH: a number in the headline may stand behind the subject (THUMB_DEPTH=off = as before).
+    const thumbProps = await addThumbnailDepth(
       {
         format,
         size: mainSize,
@@ -1076,8 +1162,9 @@ const render: Step = async (data) => {
         ...(thumbCompact ? { compact: true } : {}),
         ...(thumbFull ? { fullPhoto: true, textBlur: true } : {}),
       },
-      thumbFile,
+      job,
     );
+    await renderThumbnail(thumbProps, thumbFile);
 
     // Upload. The run number in the folder keeps a retry from overwriting older files.
     const folder = `stories/${story.id}/${language}/run-${data.run ?? 1}`;
@@ -1288,13 +1375,16 @@ async function prepareNews(
 ) {
   if (story.topic.category !== POLITICS_CATEGORY) {
     // Full videos (FULL_CARDS) and person shorts (PERSON_SHORTS) get the plain documentary cards.
-    if (!(long && fullCardsOn()) && !personShort) return null;
+    const graphics = !long && !personShort; // SHORT UPGRADES: the script step only keeps them for a normal short
+    if (long && !fullCardsOn()) return null;
+    if (graphics && !shortUpgradesOn()) return null;
     const cards: NewsCardInput[] = (text?.newsCards ?? [])
       // Flags and people photos are politics graphics (the person's photos come from the person pack).
       .filter((c) => c.kind !== "photo" && c.kind !== "flags")
-      .map((c) => ({ order: c.order, kind: c.kind, title: c.title, by: c.by, date: c.date, from: c.from, to: c.to, flags: [], points: c.points, photo: null }));
+      .map((c) => ({ order: c.order, kind: c.kind, title: c.title, by: c.by, date: c.date, from: c.from, to: c.to, flags: [], points: c.points, photo: null }))
+      .map((c) => (graphics ? asShortGraphic(c, language) : c));
     if (cards.length) console.log(`[cards] ${language}: ${cards.map((c) => c.kind).join(", ")}`);
-    return cards.length ? { label: "", date: "", cards, plain: true } : null;
+    return cards.length ? { label: "", date: "", cards, plain: true, overNumbers: graphics } : null;
   }
   const series = politicsSeries(story.topic.series);
   const news = (story.topic.sources as TopicSource[] | null) ?? [];

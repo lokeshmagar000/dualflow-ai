@@ -12,10 +12,12 @@
  *     (the clock and calendar drawings are shared with the old cards, without the dark box).
  * Nothing on screen is frozen: the card floats a little, then shrinks and fades away at the end.
  */
-import { Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { Easing, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type { V2Card } from "../v2types";
 import { LOGO } from "./Logo";
 import { WORD_POP_FONT } from "./WordPop";
+import { CountNumber } from "./CountNumber";
+import { landsAt } from "./count-roll";
 import { CalendarFlip, ClockFace, digitsLike, parseDate, parseTime, toAscii, useLayout } from "./VideoV2";
 
 const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
@@ -36,7 +38,7 @@ function outlined(size: number, color: string): React.CSSProperties {
   };
 }
 
-export function CaptionCard({ card, language, frames }: { card: V2Card; language: "ne" | "en"; frames: number }) {
+export function CaptionCard({ card, language, frames, count = false }: { card: V2Card; language: "ne" | "en"; frames: number; /** The better counting number (part 3). */ count?: boolean }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const layout = useLayout();
@@ -49,6 +51,17 @@ export function CaptionCard({ card, language, frames }: { card: V2Card; language
   let body: React.ReactNode = null;
   if (kind === "time" && parseTime(card.big)) body = <Lifted><ClockFace big={card.big} language={language} /></Lifted>;
   if (kind === "date" && parseDate(card.big)) body = <Lifted><CalendarFlip big={card.big} language={language} /></Lifted>;
+  const counting = count && !body;
+  // The line and the label come in when the number has landed.
+  const wait = counting ? landsAt(card.big) - 7 : 0;
+  if (counting) {
+    const size = card.big.length > 9 ? 164 : 210;
+    body = (
+      <div style={{ fontFamily: /[०-९]/.test(card.big) ? '"Mukta", "Baloo 2", "Noto Sans Devanagari", sans-serif' : captionFont(language), fontWeight: 800, letterSpacing: -2 }}>
+        <CountNumber big={card.big} size={size} digit={outlined(size, YELLOW)} unitStyle={outlined(size * 0.62, "white")} />
+      </div>
+    );
+  }
   body ??= <RollingNumber big={card.big} language={language} />;
 
   return (
@@ -59,12 +72,14 @@ export function CaptionCard({ card, language, frames }: { card: V2Card; language
           flexDirection: "column",
           alignItems: "center",
           transformOrigin: "50% 40%",
-          transform: `translateY(${float + (1 - inn) * 50 - (1 - out) * 30}px) scale(${layout.cardScale * (0.55 + 0.45 * inn) * (1 - 0.12 * (1 - out))})`,
+          transform: `translateY(${float + (counting ? 0 : (1 - inn) * 50) - (1 - out) * 30}px) scale(${layout.cardScale * (counting ? 1 : 0.55 + 0.45 * inn) * (1 - 0.12 * (1 - out))})`,
         }}
       >
         {body}
-        <Swoosh language={language} />
-        {card.small ? <Label text={card.small} language={language} /> : null}
+        <Sequence from={wait} layout="none">
+          <Swoosh language={language} />
+          {card.small ? <Label text={card.small} language={language} /> : null}
+        </Sequence>
       </div>
     </div>
   );
