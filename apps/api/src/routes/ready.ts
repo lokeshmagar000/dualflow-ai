@@ -2,6 +2,7 @@
  * "Ready to upload" page: finished videos you download and upload yourself.
  *
  *   GET  /ready?show=waiting|uploaded|all&page=1   finished stories, newest first, 10 per page
+ *   GET  /ready/count                              { waiting } = topics still to upload (menu number)
  *   GET  /ready/zip?show=waiting|uploaded|all      "Download all": every video of that tab in one .zip
  *   GET  /ready/zip?story=<id>                     "Download this topic": only that topic's Nepali + English pair
  *   GET  /variants/:id/download/:kind              video, thumbnail, srt, text or clip (?inline=1 to play/show it,
@@ -184,6 +185,13 @@ export function uploadText(v: { title: string | null; description: string | null
 }
 
 export async function readyRoutes(app: FastifyInstance) {
+  // Small and fast: only how many topics still wait for upload (the number next to
+  // "Ready to upload" in the dashboard menu, which is asked on every visit).
+  app.get("/ready/count", async () => {
+    const ws = await getDefaultWorkspace();
+    return { waiting: await prisma.story.count({ where: storyFilterFor(ws.id, "waiting") }) };
+  });
+
   app.get<{ Querystring: { show?: string; page?: string } }>("/ready", async (req) => {
     const ws = await getDefaultWorkspace();
     const show = req.query.show ?? "waiting";

@@ -154,3 +154,15 @@ test("not a person, or PERSON_SHORTS=off: no pack, no extra request", async () =
   // The plan prompt no longer has the person-short rules.
   assert.doesNotMatch(JSON.stringify(calls[1]!.body), /A SHORT ABOUT ONE REAL PERSON/);
 });
+
+test("same name, other person: a cricket headline is dropped from a climber's pack (night 21-22 Dec)", async () => {
+  const items = [
+    { title: "Kami Rita Sherpa inspires Canada to two-wicket win over UAE in ICC qualifier", url: "x", publisher: "ESPNcricinfo", publishedAt: new Date("2026-12-20") },
+    { title: "Kami Rita Sherpa sets new world record with 32nd Everest summit", url: "a", publisher: "The Kathmandu Post", publishedAt: new Date("2026-05-17") },
+  ];
+  const { aboutSamePerson } = await import("./person-facts");
+  const kept = aboutSamePerson(items, "Kami Rita", "Kami Rita is a Nepali Sherpa guide. He first summited Everest in 1994.");
+  assert.deepEqual(kept.map((i) => i.url), ["a"]);
+  // No context: nothing is dropped.
+  assert.equal(aboutSamePerson(items, "Kami Rita", "").length, 2);
+});

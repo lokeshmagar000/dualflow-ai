@@ -2,7 +2,7 @@
 /**
  * Server actions for "My pictures" (your own photos / clips for one story or one waiting idea) and the Remake button.
  * They run on the dashboard server, so the API's secret key never reaches the browser.
- * The picture itself does NOT pass through here: the browser sends it straight to R2.
+ * The picture itself does NOT pass through here: the browser sends it straight to R2, or in pieces to /my-picture.
  */
 import { revalidatePath } from "next/cache";
 import { api, problemText } from "@/lib/api";
@@ -18,17 +18,17 @@ const base = (target: PictureTarget, id: string) => {
 const refresh = (target: PictureTarget) => revalidatePath(target === "topics" ? "/ideas" : "/ready");
 
 /** Step 1: a safe file name and an upload address for one picture. */
-export async function startMyPicture(target: PictureTarget, id: string, file: { fileName: string; sizeBytes: number; contentType: string }): Promise<Result<{ key: string; uploadUrl: string | null }>> {
+export async function startMyPicture(target: PictureTarget, id: string, file: { fileName: string; sizeBytes: number; contentType: string }): Promise<Result<{ key: string; uploadUrl: string | null; pieceBytes: number }>> {
   try {
-    const r = await api<{ key: string; uploadUrl: string | null }>(`${base(target, id)}/start`, { method: "POST", body: JSON.stringify(file) });
+    const r = await api<{ key: string; uploadUrl: string | null; pieceBytes: number }>(`${base(target, id)}/start`, { method: "POST", body: JSON.stringify(file) });
     return { ok: true, ...r };
   } catch (e) {
     return { ok: false, error: problemText(e) };
   }
 }
 
-/** Step 2: the picture has arrived; add it to the list. */
-export async function addMyPicture(target: PictureTarget, id: string, input: { key: string; credit: string; name: string }): Promise<Result> {
+/** Step 2: the picture has arrived; add it to the list. `pieces` = it came in that many pieces, to be joined first. */
+export async function addMyPicture(target: PictureTarget, id: string, input: { key: string; credit: string; name: string; pieces?: number }): Promise<Result> {
   try {
     await api(base(target, id), { method: "POST", body: JSON.stringify(input) });
     refresh(target);

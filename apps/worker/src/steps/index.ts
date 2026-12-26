@@ -78,7 +78,7 @@ import { licenceOf, recentPictureIds, withPhotoCredits } from "./recent-pictures
 import { findNewsPhoto, newsPhotoCheck, isNepalTopic, namesPlace, placesOfStory, tagsNameSubject, type RightPlace, findPersonPhotos, personNameMatches } from "@dualflow/video";
 import { capNamedRepeats, chapterPlanOn, heldTooLong, isComparisonSubject, onSubjectOn, pickScriptShape, subjectViews, fullCardsOn, headlinesFromSources, personCheckNote, personFirstOn, personGate, personRulesFor, personRulesOn, personShareAlikeOn, withoutPerson, type PersonCheck } from "@dualflow/shared";
 import { StopError } from "../errors";
-import { pictureSpots, type MyPicture } from "./mypictures";
+import { easyClip, pictureSpots, type MyPicture } from "./mypictures";
 
 type Step = (data: PipelineJobData) => Promise<void>;
 
@@ -745,8 +745,9 @@ const render: Step = async (data) => {
     const myMedia = async (k: number, name: string): Promise<FoundMedia | null> => {
       const m = mine[k]!;
       try {
-        const file = `${name}-mine${path.extname(m.key) || (m.kind === "video" ? ".mp4" : ".jpg")}`;
+        let file = `${name}-mine${path.extname(m.key) || (m.kind === "video" ? ".mp4" : ".jpg")}`;
         await writeFile(path.join(job.dir, file), await readFile(m.key));
+        if (m.kind === "video") file = await easyClip(job.dir, file);
         return { file, kind: m.kind, sourceUrl: "", provider: "mine", id: 0, credit: m.credit || undefined, fit: m.kind === "image" ? "contain" : undefined };
       } catch (err) {
         console.warn(`My pictures: could not read ${m.key} (${(err as Error).message}).`);

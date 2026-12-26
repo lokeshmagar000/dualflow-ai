@@ -2,20 +2,69 @@ import type { FastifyInstance } from "fastify";
 import { prisma } from "@dualflow/db";
 import { createStorySchema, JOB_NAMES, LANGUAGES } from "@dualflow/shared";
 import { buildCues, type WordTiming } from "@dualflow/voice";
-import { contentTypeFor, deleteFile, fileExists, listFiles, readFile } from "@dualflow/storage";
+import { contentTypeFor, deleteFile, downloadUrlFor, fileExists, listFiles, readFile } from "@dualflow/storage";
 import { enqueue } from "../queue";
 import { triggerQuietly } from "../github";
 import { getDefaultWorkspace } from "../workspace";
 
+/** What a page says after a full video was started. */
+export const FULL_STARTED = "Started. The full video (4-5 minutes, Nepali + English) and its 2-3 shorts are ready in about 1 to 4 hours, on Ready to upload.";
+
+/**
+ * Start GitHub for one story. A full video has its own long run (full_video=resume, up to 300 minutes):
+ * a normal run skips it (since PR #103), so with a normal run it would only wait.
+ */
+export async function startStoryRun(format: "SHORT" | "LONG", log: { warn: (msg: string) => void }) {
+  if (format !== "LONG") return triggerQuietly(log);
+  const r = await triggerQuietly(log, { full_video: "resume" });
+  return r.started ? { ...r, message: FULL_STARTED } : r;
+}
+
+/** Turn an idea into a story with TWO videos (Nepali + English) and queue its first step (research). */
+export async function makeStory(workspaceId: string, topicId: string, format: "SHORT" | "LONG") {
+  const story = await prisma.story.create({
+    data: {
+      workspaceId,
+      topicId,
+      format,
+      status: "GENERATING",
+      // One variant per language, created together.
+      variants: { create: LANGUAGES.map((language) => ({ language })) },
+    },
+    include: { variants: true },
+  });
+  await prisma.topic.update({ where: { id: topicId }, data: { status: "USED" } });
+  // The job key makes this safe: adding the same job twice does nothing.
+  await enqueue(JOB_NAMES.research, { storyId: story.id, run: story.run });
+  return story;
+}
+
 export async function storyRoutes(app: FastifyInstance) {
   app.get("/stories", async () => {
     const ws = await getDefaultWorkspace();
-    return prisma.story.findMany({
+    const stories = await prisma.story.findMany({
       where: { workspaceId: ws.id },
-      include: { topic: true, variants: true },
+      include: {
+        topic: true,
+        variants: { include: { thumbnails: { select: { storageKey: true }, orderBy: { createdAt: "desc" }, take: 1 } } },
+      },
       orderBy: { createdAt: "desc" },
       take: 50,
     });
+    // All videos shows a small picture per language. Same rule as Ready to upload: a direct R2 address
+    // (signed here, without asking R2), and no picture once the video file was cleaned up.
+    return Promise.all(
+      stories.map(async (s) => ({
+        ...s,
+        variants: await Promise.all(
+          s.variants.map(async ({ thumbnails, ...v }) => ({
+            ...v,
+            hasThumbnail: Boolean(thumbnails[0] && v.outputKey),
+            thumbnailUrl: thumbnails[0] && v.outputKey ? await downloadUrlFor(thumbnails[0].storageKey, { inline: true }) : null,
+          })),
+        ),
+      })),
+    );
   });
 
   // One story with both languages, their scenes, and the research facts.
@@ -142,7 +191,7 @@ export async function storyRoutes(app: FastifyInstance) {
     });
     await prisma.variant.updateMany({ where: { storyId: story.id }, data: { status: "DRAFT", lastError: null } });
     await enqueue(JOB_NAMES.research, { storyId: story.id, run: updated.run });
-    const github = await triggerQuietly(req.log); // free plan: start a GitHub Actions run now
+    const github = await startStoryRun(updated.format, req.log); // free plan: start a GitHub Actions run now
     return { ok: true, run: updated.run, github };
   });
 
@@ -164,22 +213,8 @@ export async function storyRoutes(app: FastifyInstance) {
     const paused = await prisma.budget.findFirst({ where: { workspaceId: ws.id, paused: true } });
     if (paused) return reply.code(409).send({ error: "Automation is paused" });
 
-    const story = await prisma.story.create({
-      data: {
-        workspaceId: ws.id,
-        topicId: topic.id,
-        format: parsed.data.format === "long" ? "LONG" : "SHORT",
-        status: "GENERATING",
-        // One variant per language, created together.
-        variants: { create: LANGUAGES.map((language) => ({ language })) },
-      },
-      include: { variants: true },
-    });
-    await prisma.topic.update({ where: { id: topic.id }, data: { status: "USED" } });
-
-    // The job key makes this safe: adding the same job twice does nothing.
-    await enqueue(JOB_NAMES.research, { storyId: story.id, run: story.run });
-    const github = await triggerQuietly(req.log); // free plan: start a GitHub Actions run now
+    const story = await makeStory(ws.id, topic.id, parsed.data.format === "long" ? "LONG" : "SHORT");
+    const github = await startStoryRun(story.format, req.log); // free plan: start a GitHub Actions run now
 
     return reply.code(201).send({ ...story, github });
   });

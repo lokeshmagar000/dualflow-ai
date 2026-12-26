@@ -18,7 +18,7 @@ import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import { mkdir, readdir, readFile as fsReadFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { r2BucketName, r2Delete, r2Exists, r2Get, r2List, r2PresignGet, r2PresignPut, r2Problem, r2Put, r2Size, r2Stream } from "./r2";
+import { r2BucketName, r2Delete, r2Exists, r2Get, r2Join, r2List, r2PresignGet, r2PresignPut, r2Problem, r2Put, r2Size, r2Stream } from "./r2";
 
 /** The project's top folder: this file is at packages/storage/src/index.ts. */
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -101,6 +101,13 @@ export async function fileSize(key: string): Promise<number | null> {
   }
 }
 
+/** Joins files that were sent in pieces into one file, in this order, and deletes the pieces. */
+export async function joinFiles(pieces: string[], key: string, perPart = 2): Promise<void> {
+  if (storageDriver() === "r2") return r2Join(pieces.map(checkKey), checkKey(key), contentTypeFor(key), perPart);
+  await saveFile(key, Buffer.concat(await Promise.all(pieces.map(readFile))));
+  await Promise.all(pieces.map(deleteFile));
+}
+
 /**
  * An address the browser can PUT one file to, for one hour (R2 only).
  * Local storage has no such address: the API takes the file itself instead.
@@ -162,6 +169,7 @@ export function contentTypeFor(key: string): string {
   if (key.endsWith(".vtt")) return "text/vtt; charset=utf-8";
   if (key.endsWith(".png")) return "image/png";
   if (key.endsWith(".jpg")) return "image/jpeg";
+  if (key.endsWith(".webp")) return "image/webp";
   return "application/octet-stream";
 }
 

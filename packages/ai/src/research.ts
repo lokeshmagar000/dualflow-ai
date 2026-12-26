@@ -648,7 +648,7 @@ async function researchAny(input: ResearchInput): Promise<ResearchResult> {
 async function withPersonPack(input: ResearchInput, first: ResearchResult): Promise<ResearchResult> {
   const person = (first.research.person ?? "").trim();
   if (!person) return first;
-  const pack = await fetchPersonPack(person);
+  const pack = await fetchPersonPack(person, { context: `${input.title} ${first.research.summary} ${first.research.focus ?? ""}` });
   if (!pack) {
     console.warn(`[person] No Wikipedia page or news found for "${person}": the first plan is kept.`);
     return first;

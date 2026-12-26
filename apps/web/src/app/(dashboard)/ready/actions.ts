@@ -11,8 +11,7 @@ export async function setUploaded(_prev: ActionResult, formData: FormData): Prom
   } catch (e) {
     return { message: problemText(e) };
   }
-  revalidatePath("/ready");
-  revalidatePath("/library");
+  revalidatePath("/", "layout"); // this page, Home, and the number in the menu
   return { ok: true };
 }
 

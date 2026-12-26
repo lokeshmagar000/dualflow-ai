@@ -6,6 +6,15 @@ To do that, the dashboard needs a **GitHub key** (a token). You make it once, in
 Auto mode is not changed by this. Night videos still come at 1:05 AM and 1:35 AM.
 Generate now just adds **one more** video when you want it. The AI picks a new topic and never repeats a recent one.
 
+## Short or full video
+
+- **Short video**: about 15 to 20 minutes. Counts toward the 2 videos a day.
+- **Full video**: 4-5 minutes plus 2-3 shorts cut from it, about 1 to 4 hours. It takes your oldest waiting idea
+  (with its pictures), otherwise the AI picks the topic. One at a time, and only when GitHub is not making another video.
+  It can use up the free Gemini limit, so that night's shorts may come late or not at all.
+
+By hand on GitHub: Run workflow, write `now` in the FULL VIDEO box (`resume` finishes a stopped one).
+
 ## Step 1: Make the GitHub key
 
 1. Open https://github.com/settings/personal-access-tokens/new (you must be signed in to GitHub).
@@ -54,4 +63,4 @@ Press it only when you really want a new video, because each press makes one new
 ## Until then
 
 The button still works without the key: it says **Generate now (on GitHub)** and opens the Pipeline page.
-There press **Run workflow**, tick **Make one automatic video now**, and press the green **Run workflow**.
+There press **Run workflow**, tick **Make one automatic video now** (or write `now` in the FULL VIDEO box), and press the green **Run workflow**.

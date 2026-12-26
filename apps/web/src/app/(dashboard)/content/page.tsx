@@ -1,22 +1,31 @@
 import Link from "next/link";
-import { api, type Story } from "@/lib/api";
-import { nepaliFirst, ApiError, Card, EmptyState, LangBadge, PageHeader, StatusBadge } from "@/components/ui";
+import { api, type Story, type Variant } from "@/lib/api";
+import { ApiError, Card, EmptyState, GroupTitle, nepaliFirst, PageHeader, StatusBadge, Tabs } from "@/components/ui";
+import { ActionButton } from "@/components/ActionButton";
 import { nepalTime } from "@/components/UploadStatus";
 import { IconChevronRight } from "@/components/icons";
+import { retryStory } from "./actions";
 
-/** Filter buttons at the top. Each one shows stories with these statuses. */
-const FILTERS = [
-  { key: "all", label: "All", statuses: null },
-  { key: "making", label: "Being made", statuses: ["DRAFT", "GENERATING"] },
-  { key: "ready", label: "Ready", statuses: ["READY", "APPROVED", "SCHEDULED"] },
-  { key: "uploaded", label: "Uploaded", statuses: ["PUBLISHED"] },
-  { key: "failed", label: "Failed", statuses: ["FAILED"] },
-] as const;
+type GroupKey = "making" | "ready" | "uploaded" | "failed";
+const GROUPS: { key: GroupKey; tab: string; title: string }[] = [
+  { key: "making", tab: "Being made", title: "Being made now" },
+  { key: "ready", tab: "Ready", title: "Ready to upload" },
+  { key: "uploaded", tab: "Uploaded", title: "Uploaded" },
+  { key: "failed", tab: "Failed", title: "Failed, needs a look" },
+];
 
-// Every story (one topic, made in Nepali and English together), newest first.
+/** Posting by hand: a story also counts as uploaded when every language was marked "uploaded" on the Ready page. */
+function groupOf(s: Story): GroupKey {
+  if (s.status === "FAILED") return "failed";
+  if (s.status === "DRAFT" || s.status === "GENERATING") return "making";
+  const byHand = (s.variants?.length ?? 0) > 0 && s.variants.every((v) => Boolean(v.manualUploadedAt));
+  return s.status === "PUBLISHED" || byHand ? "uploaded" : "ready";
+}
+
+// Every story (one topic, made in Nepali and English together), newest first, in groups.
 export default async function ContentPage({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
   const { show } = await searchParams;
-  const filter = FILTERS.find((f) => f.key === show) ?? FILTERS[0];
+  const only = GROUPS.find((g) => g.key === show)?.key;
   let stories: Story[] = [];
   try {
     stories = await api<Story[]>("/stories");
@@ -24,58 +33,69 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
     return (<><PageHeader title="All videos" /><ApiError error={e} /></>);
   }
   stories = Array.isArray(stories) ? stories : [];
-  const visible = filter.statuses ? stories.filter((s) => (filter.statuses as readonly string[]).includes(s.status)) : stories;
-  const countFor = (f: (typeof FILTERS)[number]) => (f.statuses ? stories.filter((s) => (f.statuses as readonly string[]).includes(s.status)).length : stories.length);
+  const groups = GROUPS.map((g) => ({ ...g, list: stories.filter((s) => groupOf(s) === g.key) }));
+  const visible = groups.filter((g) => g.list.length > 0 && (!only || g.key === only));
 
   return (
     <>
-      <PageHeader title="All videos" subtitle="Every story is made in Nepali and English together. Open one to read the script, listen to the voice or delete it." />
+      <PageHeader title="All videos" subtitle="Every topic with its Nepali and English video. Open one for the script, voice and research." />
 
-      <nav aria-label="Filter" className="mb-4 flex gap-1 overflow-x-auto pb-1">
-        {FILTERS.map((f) => {
-          const active = f.key === filter.key;
-          return (
-            <Link key={f.key} href={f.key === "all" ? "/content" : `/content?show=${f.key}`} aria-current={active ? "page" : undefined}
-              className={`flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 ${active ? "border-transparent bg-brand text-white" : "border-stroke bg-surface text-fg2 hover:bg-hover"}`}>
-              {f.label} <span className={active ? "text-white/80" : "text-fg4"}>{countFor(f)}</span>
-            </Link>
-          );
-        })}
-      </nav>
+      <Tabs label="Filter" items={[
+        { href: "/content", label: "All", count: stories.length, active: !only },
+        ...groups.map((g) => ({ href: `/content?show=${g.key}`, label: g.tab, count: g.list.length, active: only === g.key })),
+      ]} />
 
       {visible.length === 0 ? (
         <EmptyState title={stories.length === 0 ? "No videos yet" : "Nothing here"}
           action={stories.length === 0 ? <Link href="/ideas" className="btn btn-primary">Go to Ideas & auto mode</Link> : undefined}>
           {stories.length === 0 ? "Add an idea or turn on auto mode, and the first story shows up here." : "No story has this status right now."}
         </EmptyState>
-      ) : (
-        <Card flush>
-          <ul className="divide-y divide-stroke">
-            {visible.map((s) => (
-              <li key={s.id}>
-                <Link href={`/content/${s.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-hover sm:px-5">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold">{s.topic?.title ?? "Untitled"}</span>
-                      <StatusBadge status={s.status} />
-                    </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg3">
-                      <span>{s.format === "LONG" ? "Long video" : "Short video"}</span>
-                      <span>{nepalTime(s.createdAt)}</span>
-                      {nepaliFirst(s.variants).map((v) => (
-                        <span key={v.id} className="flex items-center gap-1"><LangBadge lang={v.language} /><StatusBadge status={v.status} /></span>
-                      ))}
-                    </div>
-                    {s.lastError && <p className="mt-1 line-clamp-2 text-xs text-bad">{s.lastError}</p>}
-                  </div>
-                  <IconChevronRight className="shrink-0 text-fg4" />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-      {stories.length >= 50 && <p className="mt-3 text-xs text-fg3">Showing the newest 50 stories.</p>}
+      ) : visible.map((g) => (
+        <section key={g.key} className={only ? "" : "mt-7"}>
+          {!only && <GroupTitle>{g.title}</GroupTitle>}
+          <Card flush>
+            <ul className="divide-y divide-stroke">
+              {g.list.map((s) => <StoryRow key={s.id} s={s} group={g.key} />)}
+            </ul>
+          </Card>
+        </section>
+      ))}
+      {stories.length >= 50 && <p className="mt-3 text-[13px] text-fg3">Showing the newest 50 stories.</p>}
     </>
   );
+}
+
+function StoryRow({ s, group }: { s: Story; group: GroupKey }) {
+  const wide = s.format === "LONG";
+  return (
+    // The whole row opens the story: the title's link is stretched over it (after:inset-0).
+    <li className="relative flex flex-wrap items-center gap-x-4 gap-y-2 px-3.5 py-3 hover:bg-hover sm:px-5">
+      <div className="flex w-[84px] shrink-0 gap-1.5 sm:w-[162px]">
+        {nepaliFirst(s.variants).map((v) => <Picture key={v.id} v={v} wide={wide} />)}
+      </div>
+      <div className="min-w-0 flex-1">
+        <Link href={`/content/${s.id}`} className="break-words text-[15px] font-semibold leading-[22px] after:absolute after:inset-0">{s.topic?.title ?? "Untitled"}</Link>
+        <p className="text-fg3">{wide ? "Full video" : "Short"}, {nepalTime(s.createdAt)}</p>
+        {s.lastError && group !== "uploaded" && <p className="mt-0.5 line-clamp-2 break-words text-bad">{s.lastError}</p>}
+      </div>
+      <div className="flex shrink-0 items-center gap-3 max-sm:w-full max-sm:pl-[100px]">
+        {group === "failed" && (
+          <div className="relative z-10">
+            <ActionButton action={retryStory} fields={{ storyId: s.id }} label="Try again" pendingLabel="Starting…" className="btn" showOk align="end" />
+          </div>
+        )}
+        <StatusBadge status={group === "uploaded" ? "PUBLISHED" : s.status} />
+        <IconChevronRight className="text-fg4 max-sm:hidden" />
+      </div>
+    </li>
+  );
+}
+
+/** The small thumbnail of one language; an empty box when there is none (failed, or the file was cleaned up). */
+function Picture({ v, wide }: { v: Variant; wide: boolean }) {
+  const src = v.thumbnailUrl ?? (v.hasThumbnail ? `/download/${v.id}/thumbnail?inline=1` : null);
+  // On phones a wide picture takes the whole space, so only the Nepali one is shown.
+  const shape = `${wide ? `h-11 w-[78px] ${v.language === "en" ? "max-sm:hidden" : ""}` : "h-[66px] w-[38px]"} rounded-md`;
+  // eslint-disable-next-line @next/next/no-img-element
+  return src ? <img src={src} alt="" loading="lazy" className={`${shape} bg-subtle2 object-cover`} /> : <span aria-hidden className={`${shape} border border-dashed border-stroke-strong bg-subtle`} />;
 }

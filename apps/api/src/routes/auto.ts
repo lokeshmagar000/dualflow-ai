@@ -4,6 +4,7 @@
  *   GET  /auto              Auto mode on/off, next run times, AI-picked topics
  *   POST /auto              { enabled: true | false } = the Auto mode switch
  *   POST /auto/generate-now the "Generate now" button: starts a run that makes one video now
+ *                           { format: "short" (default) | "full" }
  *   POST /auto/tick         backup timer: starts a run when a night video is missing (src/backup-timer.ts)
  *
  * The switch is saved as an AutomationRule without a channel (no new table needed).
@@ -11,12 +12,13 @@
  */
 import type { FastifyInstance } from "fastify";
 import { prisma, shortStoriesMadeSince } from "@dualflow/db";
-import { githubRepo, githubRunConfigured, pipelinePageUrl, triggerPipelineRun } from "../github";
+import { githubRepo, githubRunConfigured, latestPipelineRuns, pipelinePageUrl, triggerPipelineRun } from "../github";
 import { getDefaultWorkspace } from "../workspace";
 import { backupTick, startOfLocalDay } from "../backup-timer";
 import { currentQuotaDayStart, nextQuotaReset } from "@dualflow/ai";
 import { GEMINI_REQUESTS_PER_STORY } from "@dualflow/shared";
 import { readSettings } from "./ai-settings";
+import { FULL_STARTED, makeStory, startStoryRun } from "./stories";
 
 /**
  * When Gemini does the writing and today's free requests are used up, a run makes nothing
@@ -51,6 +53,20 @@ export async function dailyLimitBlocks(workspaceId: string, now = new Date()): P
   const today = await shortStoriesMadeSince(workspaceId, startOfLocalDay(timeZone, now));
   if (today < perDay) return null;
   return `Not started: today already has ${today} of ${perDay} videos (your daily limit, deleted videos count too). The next ones are made tonight.`;
+}
+
+/**
+ * Generate now with "Full video": why it cannot start, or null. (Full videos have no daily limit,
+ * the 2 a day are for shorts.) Only one full video at a time, and only when GitHub is free: GitHub keeps
+ * ONE waiting run, so a full video waiting behind another run could be thrown away by the next one.
+ */
+export async function fullVideoBlocks(workspaceId: string): Promise<string | null> {
+  const making = await prisma.story.findFirst({ where: { workspaceId, format: "LONG", status: "GENERATING" }, select: { topic: { select: { title: true } } } });
+  if (making) return `Not started: the full video "${making.topic.title}" is still being made. Start the next one when it is ready.`;
+  // GitHub does not answer? Then just try: starting the run will say what is wrong.
+  const runs = await latestPipelineRuns().catch(() => []);
+  if (runs.some((r) => r.status !== "completed")) return "Not started: GitHub is making another video right now. Press Generate now again when that one is finished.";
+  return null;
 }
 
 /** The scheduled times in .github/workflows/pipeline.yml, in UTC: 19:20 and 19:50 (= 1:05 and 1:35 AM Nepal). */
@@ -126,15 +142,31 @@ export async function autoRoutes(app: FastifyInstance) {
     }
   });
 
-  app.post("/auto/generate-now", async (_req, reply) => {
+  app.post<{ Body: { format?: string } | null }>("/auto/generate-now", async (req, reply) => {
+    const full = req.body?.format === "full";
     const ws = await getDefaultWorkspace();
     if (await prisma.budget.findFirst({ where: { workspaceId: ws.id, paused: true } })) {
       return reply.code(409).send({ started: false, message: "Automation is paused (kill switch on Costs & limits). Turn it back on first." });
     }
-    const blocked = (await dailyLimitBlocks(ws.id)) ?? (await geminiLimitBlocks(ws.id));
+    if (full && !githubRunConfigured()) return reply.code(409).send(await triggerPipelineRun()); // says which setting is missing
+    const blocked = (await (full ? fullVideoBlocks(ws.id) : dailyLimitBlocks(ws.id))) ?? (await geminiLimitBlocks(ws.id));
     if (blocked) return reply.code(409).send({ started: false, message: blocked });
+    await prisma.auditLog.create({ data: { workspaceId: ws.id, actor: "owner", action: full ? "auto.generate_now_full" : "auto.generate_now" } });
+    if (full) {
+      // Your own waiting idea first (oldest first, like the short videos), with its "My pictures".
+      const idea = await prisma.topic.findFirst({
+        where: { workspaceId: ws.id, status: { in: ["NEW", "ACCEPTED"] }, source: { notIn: ["UPLOAD", "DIRECTOR"] } },
+        orderBy: { createdAt: "asc" },
+      });
+      if (idea) {
+        await makeStory(ws.id, idea.id, "LONG");
+        const run = await startStoryRun("LONG", req.log);
+        return run.started ? { ...run, message: `${FULL_STARTED} Topic: your idea "${idea.title}".` } : reply.code(409).send(run);
+      }
+      const run = await triggerPipelineRun(undefined, { full_video: "now" });
+      return run.started ? { ...run, message: `${FULL_STARTED} The AI picks the topic.` } : reply.code(409).send(run);
+    }
     const result = await triggerPipelineRun(undefined, { auto_now: "true" });
-    await prisma.auditLog.create({ data: { workspaceId: ws.id, actor: "owner", action: "auto.generate_now" } });
     if (!result.started) return reply.code(409).send(result);
     return { ...result, message: "Started! The AI picks a topic and makes the Nepali + English videos. They appear on Ready to upload in about 15-20 minutes." };
   });
