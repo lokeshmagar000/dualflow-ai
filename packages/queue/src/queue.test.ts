@@ -5,7 +5,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "@dualflow/db";
-import { claimNext, done, enqueue, fail, postpone, queueCounts } from "./index";
+import { claimNext, done, enqueue, fail, fullVideosInQueue, nextRunAfter, postpone, queueCounts } from "./index";
 
 const skip = !process.env.DATABASE_URL && "DATABASE_URL not set";
 const story = `test-story-${Date.now()}`;
@@ -55,4 +55,31 @@ test("a permanent error is not retried; postpone keeps the attempt", { skip }, a
   await prisma.pipelineJob.update({ where: { id: job.id }, data: { runAfter: new Date() } });
   job = (await claimNext())!;
   assert.equal(await fail(job, "bad key", { permanent: true }), true);
+});
+
+test("a normal run leaves a full video's steps alone, its own run takes them", { skip }, async () => {
+  await prisma.pipelineJob.deleteMany({ where: { storyId: story } });
+  const ws = await prisma.workspace.create({ data: { slug: `test-${story}`, name: "Test" } });
+  try {
+    const make = async (format: "LONG" | "SHORT") => {
+      const topic = await prisma.topic.create({ data: { workspaceId: ws.id, title: `${format} topic`, source: "MANUAL" } });
+      return prisma.story.create({ data: { workspaceId: ws.id, topicId: topic.id, format, status: "GENERATING" } });
+    };
+    const [long, short] = [await make("LONG"), await make("SHORT")];
+    await enqueue("render", { storyId: long.id, variantId: `${long.id}-ne`, run: 1 }); // the full video is first in line
+    assert.deepEqual(await fullVideosInQueue(), [long.id]);
+    // Only the full video waits: a normal run sees an empty queue and stops, it does not wait for it.
+    assert.equal(await claimNext({ skipFull: true }), null);
+    assert.deepEqual(await queueCounts({ skipFull: true }), { readyNow: 0, later: 0, running: 0 });
+    assert.equal(await nextRunAfter({ skipFull: true }), null);
+    // A short behind it is made at once.
+    await enqueue("render", { storyId: short.id, variantId: `${short.id}-ne`, run: 1 });
+    const first = (await claimNext({ skipFull: true }))!;
+    assert.equal(first.storyId, short.id);
+    await done(first);
+    assert.equal((await claimNext())!.storyId, long.id); // the full video's own run
+    await prisma.pipelineJob.deleteMany({ where: { storyId: { in: [long.id, short.id] } } });
+  } finally {
+    await prisma.workspace.delete({ where: { id: ws.id } });
+  }
 });

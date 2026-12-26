@@ -11,7 +11,7 @@
  * The same queue works for a worker that runs all day on your computer
  * and for a GitHub Actions run that empties the queue and then stops.
  */
-import { prisma, type PipelineJob } from "@dualflow/db";
+import { prisma, Prisma, type PipelineJob } from "@dualflow/db";
 import type { JobName, PipelineJobData } from "@dualflow/shared";
 
 export type { PipelineJob };
@@ -22,6 +22,30 @@ export type { PipelineJob };
 const LOCK_MS = Number(process.env.QUEUE_LOCK_MINUTES ?? 20) * 60 * 1000;
 /** Retry waits: 10 s, 20 s, 40 s ... */
 const RETRY_BASE_MS = 10_000;
+
+/** `skipFull` = leave the steps of FULL VIDEOS (story format LONG) alone. */
+export interface QueueScope {
+  skipFull?: boolean;
+}
+
+/** Story ids of full videos that still have steps in the queue (almost always 0 or 1). */
+export async function fullVideosInQueue(): Promise<string[]> {
+  const jobs = await prisma.pipelineJob.findMany({
+    where: { status: { in: ["QUEUED", "RUNNING"] } },
+    distinct: ["storyId"],
+    select: { storyId: true },
+  });
+  if (!jobs.length) return [];
+  const full = await prisma.story.findMany({ where: { id: { in: jobs.map((j) => j.storyId) }, format: "LONG" }, select: { id: true } });
+  return full.map((s) => s.id);
+}
+
+/** The filter for one scope: nothing, or "not a step of a full video". */
+async function scopeFilter(scope: QueueScope): Promise<{ storyId?: { notIn: string[] } }> {
+  if (!scope.skipFull) return {};
+  const ids = await fullVideosInQueue();
+  return ids.length ? { storyId: { notIn: ids } } : {};
+}
 
 /** A unique key per step, variant and run, so the same job is never added twice. */
 export function jobKey(step: JobName, data: PipelineJobData): string {
@@ -58,12 +82,15 @@ async function addJob(key: string, step: JobName, data: PipelineJobData, opts: {
 }
 
 /** Take the next job that is ready, or null when nothing is ready. */
-export async function claimNext(): Promise<PipelineJob | null> {
+export async function claimNext(scope: QueueScope = {}): Promise<PipelineJob | null> {
   // 1) Jobs stuck in RUNNING after a crash become QUEUED again.
   await prisma.pipelineJob.updateMany({
     where: { status: "RUNNING", lockedUntil: { lt: new Date() } },
     data: { status: "QUEUED", lockedUntil: null },
   });
+  const notFull = scope.skipFull
+    ? Prisma.sql`AND NOT EXISTS (SELECT 1 FROM "Story" s WHERE s."id" = "PipelineJob"."storyId" AND s."format" = 'LONG')`
+    : Prisma.empty;
   // 2) Take one ready job in a single SQL statement, so it is safe with many workers.
   const rows = await prisma.$queryRaw<PipelineJob[]>`
     UPDATE "PipelineJob"
@@ -73,7 +100,7 @@ export async function claimNext(): Promise<PipelineJob | null> {
            "updatedAt" = now()
      WHERE "id" = (
        SELECT "id" FROM "PipelineJob"
-        WHERE "status" = 'QUEUED' AND "runAfter" <= now()
+        WHERE "status" = 'QUEUED' AND "runAfter" <= now() ${notFull}
         ORDER BY "runAfter" ASC, "createdAt" ASC
         LIMIT 1
         FOR UPDATE SKIP LOCKED
@@ -151,20 +178,21 @@ export async function rest(job: PipelineJob, until: Date, reason: string) {
 }
 
 /** How many jobs are ready to run now, waiting for later, and running. */
-export async function queueCounts() {
+export async function queueCounts(scope: QueueScope = {}) {
   const now = new Date();
+  const only = await scopeFilter(scope);
   const [readyNow, later, running] = await Promise.all([
-    prisma.pipelineJob.count({ where: { status: "QUEUED", runAfter: { lte: now } } }),
-    prisma.pipelineJob.count({ where: { status: "QUEUED", runAfter: { gt: now } } }),
-    prisma.pipelineJob.count({ where: { status: "RUNNING" } }),
+    prisma.pipelineJob.count({ where: { ...only, status: "QUEUED", runAfter: { lte: now } } }),
+    prisma.pipelineJob.count({ where: { ...only, status: "QUEUED", runAfter: { gt: now } } }),
+    prisma.pipelineJob.count({ where: { ...only, status: "RUNNING" } }),
   ]);
   return { readyNow, later, running };
 }
 
 /** When the next waiting job becomes ready (null if none is waiting). */
-export async function nextRunAfter(): Promise<Date | null> {
+export async function nextRunAfter(scope: QueueScope = {}): Promise<Date | null> {
   const next = await prisma.pipelineJob.findFirst({
-    where: { status: "QUEUED" },
+    where: { ...(await scopeFilter(scope)), status: "QUEUED" },
     orderBy: { runAfter: "asc" },
     select: { runAfter: true },
   });

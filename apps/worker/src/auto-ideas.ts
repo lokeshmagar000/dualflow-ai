@@ -117,7 +117,7 @@ async function main() {
 
   // Bulk uploads (your own finished videos) are stories too, but they are not counted.
   const made = { workspaceId: workspace.id, topic: { source: { not: "UPLOAD" as const } } };
-  const generating = await prisma.story.findMany({ where: { ...made, status: "GENERATING" }, select: { id: true, run: true } });
+  const generating = await prisma.story.findMany({ where: { ...made, status: "GENERATING" }, select: { id: true, run: true, format: true } });
   let busy = 0;
   let waitingUntil: Date | null = null;
   for (const s of generating) {
@@ -134,6 +134,11 @@ async function main() {
       });
       await prisma.variant.updateMany({ where: { storyId: s.id, status: "GENERATING" }, data: { status: "FAILED" } });
       console.log(`Story ${s.id} was stuck (no step left in the queue). Marked as failed.`);
+      continue;
+    }
+    // A full video is made in its own run, so it never stops the two shorts of the night.
+    if (s.format === "LONG") {
+      console.log(`Full video ${s.id} is still being made in its own run. Not waiting for it.`);
       continue;
     }
     // Resting because the AI was busy (resume.ts): it continues by itself later,
