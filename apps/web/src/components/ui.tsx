@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ApiProblem, oneServerMode } from "@/lib/api";
 import { insideApiStatus } from "@/lib/inside-api";
 import { RetryButton } from "./RetryButton";
-import { IconWarning } from "./icons";
+import { IconChevronDown, IconWarning } from "./icons";
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: React.ReactNode; actions?: React.ReactNode }) {
   return (
@@ -23,7 +23,7 @@ export function Card({ children, className = "", title, action, flush = false }:
   return (
     <section className={`card ${flush ? "overflow-hidden" : "p-4 sm:p-5"} ${className}`}>
       {(title || action) && (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className={`mb-3 flex flex-wrap items-center justify-between gap-2 ${flush ? "px-4 pt-4 sm:px-5 sm:pt-5" : ""}`}>
           {title && <h2 className="text-[17px] font-semibold leading-6">{title}</h2>}
           {action}
         </div>
@@ -46,7 +46,7 @@ export function SectionTitle({ children, action }: { children: React.ReactNode; 
 const STATUS: Record<string, { text: string; cls: string }> = {
   DRAFT: { text: "waiting to start", cls: "bg-subtle2 text-fg2" },
   GENERATING: { text: "making", cls: "bg-warn-tint text-warn" },
-  READY: { text: "ready", cls: "bg-brand-tint text-brand-fg" },
+  READY: { text: "ready", cls: "bg-ok-tint text-ok" },
   APPROVED: { text: "approved", cls: "bg-info-tint text-info" },
   SCHEDULED: { text: "in the queue", cls: "bg-info-tint text-info" },
   PUBLISHED: { text: "uploaded", cls: "bg-ok-tint text-ok" },
@@ -103,20 +103,58 @@ export function EmptyState({ title, children, action }: { title: string; childre
   );
 }
 
-/** A number tile: small label with a coloured dot, the number in the big serif font, a short note. */
-export function Stat({ label, value, note, href, tone, dot }: { label: string; value: React.ReactNode; note?: React.ReactNode; href?: string; tone?: "bad"; dot?: "ne" | "en" | "ok" | "gold" | "brand" }) {
-  const dotCls = { ne: "bg-ne", en: "bg-en", ok: "bg-ok", gold: "bg-gold", brand: "bg-brand" }[dot ?? "brand"];
-  const body = (
-    <>
-      <p className="flex items-center gap-2 text-fg2"><span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${dotCls}`} />{label}</p>
-      <p className="display mt-1 text-[40px] leading-[46px] tabular-nums sm:text-[46px] sm:leading-[52px]">{value}</p>
-      {note && <p className={`mt-1 text-xs ${tone === "bad" ? "font-semibold text-bad" : "text-fg3"}`}>{note}</p>}
-    </>
+/** One line of tabs with a count, used on Ready to upload and All videos. The open tab has an ink underline. */
+export function Tabs({ label, items }: { label: string; items: { href: string; label: string; count?: number; active: boolean }[] }) {
+  return (
+    <nav aria-label={label} className="mb-6 flex gap-5 overflow-x-auto overflow-y-hidden border-b border-stroke-strong sm:gap-6">
+      {items.map((t) => (
+        <Link key={t.href} href={t.href} aria-current={t.active ? "page" : undefined}
+          className={`flex h-11 shrink-0 items-center gap-1.5 border-b-2 text-[15px] font-semibold ${t.active ? "border-ink text-fg1" : "border-transparent text-fg3 hover:text-fg1"}`}>
+          {t.label}{t.count != null && <span className="tabular-nums">{t.count}</span>}
+        </Link>
+      ))}
+    </nav>
   );
-  return href ? (
-    <Link href={href} className="card block p-4 transition-colors hover:border-stroke-strong sm:p-5">{body}</Link>
-  ) : (
-    <div className="card p-4 sm:p-5">{body}</div>
+}
+
+/** A day or group heading in the serif font ("Today, Saturday 26 December"). */
+export function GroupTitle({ children }: { children: React.ReactNode }) {
+  return <h2 className="display mb-3 text-[25px] leading-[30px]">{children}</h2>;
+}
+
+/** A card that is one line until you open it: for things you need only sometimes. */
+export function FoldCard({ title, text, state, children }: { title: React.ReactNode; text?: React.ReactNode; state?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <details className="fold card overflow-hidden">
+      <summary className="flex items-center gap-4 p-4 hover:bg-hover sm:px-5">
+        <span className="min-w-0 flex-1">
+          <span className="block text-[17px] font-semibold leading-6">{title}</span>
+          {text && <span className="mt-0.5 block text-fg3">{text}</span>}
+        </span>
+        {state && <span className="shrink-0 font-semibold text-fg3">{state}</span>}
+        <IconChevronDown className="fold-arrow shrink-0 text-fg3 transition-transform" />
+      </summary>
+      <div className="border-t border-stroke">{children}</div>
+    </details>
+  );
+}
+
+/** One free limit: name, used of limit, and a bar that turns amber at 70% and red at 90%. */
+export function QuotaBar({ name, used, limit }: { name: string; used: number; limit: number | null }) {
+  const pct = limit ? Math.min(100, Math.round((used / limit) * 100)) : 0;
+  const color = pct >= 90 ? "bg-bad" : pct >= 70 ? "bg-warn" : "bg-ink";
+  return (
+    <div>
+      <div className="flex justify-between gap-3">
+        <span className="min-w-0">{name}</span>
+        <span className="shrink-0 tabular-nums text-fg3">{used.toLocaleString()}{limit ? ` of ${limit.toLocaleString()}` : ""}</span>
+      </div>
+      {limit ? (
+        <div className="mt-1.5 h-[5px] overflow-hidden rounded-full bg-subtle2" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={name}>
+          <div className={`h-full rounded-full ${color}`} style={{ width: `${pct}%` }} />
+        </div>
+      ) : null}
+    </div>
   );
 }
 

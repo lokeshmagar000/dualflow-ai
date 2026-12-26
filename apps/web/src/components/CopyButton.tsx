@@ -4,6 +4,7 @@
  * title, description or hashtags straight into YouTube, Facebook, Instagram or TikTok.
  */
 import { useState } from "react";
+import { IconCheck, IconCopy } from "./icons";
 
 export function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false);
@@ -19,7 +20,7 @@ export function CopyButton({ text, label = "Copy" }: { text: string; label?: str
   return (
     <button type="button" onClick={copy}
       className="btn btn-sm shrink-0" aria-live="polite">
-      {copied ? "Copied ✓" : label}
+      {copied ? <><IconCheck className="h-4 w-4 text-ok" /> Copied</> : <><IconCopy className="h-4 w-4" /> {label}</>}
     </button>
   );
 }

@@ -36,10 +36,7 @@ export async function deleteStory(_prev: DeleteState, formData: FormData): Promi
     const alreadyGone = e instanceof ApiProblem && e.status === 404 && e.kind !== "old";
     if (!alreadyGone) return { error: problemText(e) };
   }
-  revalidatePath("/ready");
-  revalidatePath("/content");
-  revalidatePath("/library");
-  revalidatePath("/");
+  revalidatePath("/", "layout"); // every list, and the number in the menu
   // From the story's own page we go back to the list, because the page is gone now.
   if (goTo.startsWith("/")) redirect(goTo);
   return {};

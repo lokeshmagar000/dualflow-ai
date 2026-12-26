@@ -19,8 +19,8 @@ export function PoliticsSwitch({ enabled }: { enabled: boolean }) {
     <form action={action} className="flex flex-col gap-1">
       <input type="hidden" name="enabled" value={enabled ? "false" : "true"} />
       <button disabled={pending} role="switch" aria-checked={enabled} className="flex min-h-10 items-center gap-3 text-left disabled:opacity-60">
-        <span className={`relative inline-flex h-5 w-10 shrink-0 rounded-full border transition-colors ${enabled ? "border-transparent bg-brand" : "border-fg3 bg-transparent"}`}>
-          <span className={`absolute top-1/2 h-3.5 w-3.5 -translate-y-1/2 rounded-full transition-all ${enabled ? "left-[22px] bg-white" : "left-[3px] bg-fg3"}`} />
+        <span className={`relative inline-flex h-5 w-10 shrink-0 rounded-full border transition-colors ${enabled ? "border-transparent bg-ok" : "border-fg3 bg-transparent"}`}>
+          <span className={`absolute top-1/2 h-3.5 w-3.5 -translate-y-1/2 rounded-full transition-all ${enabled ? "left-[22px] bg-surface" : "left-[3px] bg-fg3"}`} />
         </span>
         <span className="font-semibold">{pending ? "Saving…" : enabled ? "News videos are on" : "News videos are off"}</span>
       </button>

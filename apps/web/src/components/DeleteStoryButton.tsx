@@ -24,7 +24,7 @@ export function DeleteStoryButton({ storyId, title, goTo }: { storyId: string; t
     >
       <input type="hidden" name="storyId" value={storyId} />
       {goTo && <input type="hidden" name="goTo" value={goTo} />}
-      <button disabled={pending} className="btn btn-sm btn-danger">
+      <button disabled={pending} className="btn btn-danger">
         <IconTrash className="h-4 w-4" /> {pending ? "Deleting…" : "Delete"}
       </button>
       {state.error && <span role="alert" className="mt-1 max-w-xs text-right text-xs text-bad">{state.error}</span>}
