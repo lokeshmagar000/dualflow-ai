@@ -8,7 +8,7 @@
  *   4. number cards whose big number is not in the facts are dropped (a card on screen must be true).
  */
 import { compareValue, nepaliDigits, pickTitle, surpriseNumbers, type Language } from "@dualflow/shared";
-import { fixNumbers, namesTopic, newestCount, ON_SCREEN_LINE, ON_SUBJECT_FIT, titleFit, type CostLine, type LineToFix, type Research, type Script, type ShortPack } from "@dualflow/ai";
+import { fixNumbers, namesSource, namesTopic, newestCount, ON_SCREEN_LINE, ON_SUBJECT_FIT, titleFit, type CostLine, type LineToFix, type Research, type Script, type ShortPack } from "@dualflow/ai";
 import { numbersIn, unsupportedNumbers } from "@dualflow/video";
 import { numbersOf, outdatedNumbers, pageText, sentencesOf } from "../topic-numbers";
 import { numberPhrase, saysStoryNumber, type StoryNumber } from "./story-number";
@@ -161,9 +161,10 @@ export function agreeNumbers(script: Pick<Script, "scenes" | "title" | "thumbnai
 
 /**
  * Steps 1-4 for one script. Changes `script` in place; returns the AI costs (none when nothing is wrong).
+ * `noSources` (FULL VIDEO SCRIPT) = also rewrite lines that say where a fact was read ("Wikipedia says"), in the same request.
  * `onScreen` (SHORT FACTS) = also fix the title, headline, hook lines and description, in the same single request.
  */
-export async function fixScriptNumbers(script: Pick<Script, "scenes" | "cards">, language: Language, facts: string[], onScreen?: OnScreen, story?: StoryNumber | null): Promise<CostLine[]> {
+export async function fixScriptNumbers(script: Pick<Script, "scenes" | "cards">, language: Language, facts: string[], onScreen?: OnScreen, story?: StoryNumber | null, opts: { noSources?: boolean } = {}): Promise<CostLine[]> {
   const before = script.cards.length;
   // STORY NUMBER: a number can be in the facts and still not be the one the other language says.
   const allowed = story ? story.allowed : facts;
@@ -180,6 +181,13 @@ export async function fixScriptNumbers(script: Pick<Script, "scenes" | "cards">,
     const numbers = unsupportedNumbers(line.parts, allowed);
     if (numbers.length) wrong.push({ ...line, numbers });
   }
+  const sourceLines = opts.noSources ? script.scenes.filter((s) => namesSource(s.text)) : [];
+  for (const s of sourceLines) {
+    const line = wrong.find((l) => l.order === s.order);
+    if (line) line.source = true;
+    else wrong.push({ order: s.order, parts: s.parts.length ? s.parts.map((p) => p.text) : [s.text], numbers: [], source: true });
+  }
+  if (sourceLines.length) console.log(`[script] ${language}: ${sourceLines.length} line(s) name a source in the voice (scene ${sourceLines.map((s) => s.order).join(", ")})`);
   if (wrong.length === 0) {
     console.log(`[numbers] ${language}: every number is in the facts`);
     return [];
@@ -191,6 +199,8 @@ export async function fixScriptNumbers(script: Pick<Script, "scenes" | "cards">,
   });
   const result = applyNumberFixes(script.scenes, answer.lines, allowed, story);
   script.scenes = result.scenes;
+  const stillNamed = opts.noSources ? script.scenes.filter((s) => namesSource(s.text)).map((s) => s.order) : [];
+  if (stillNamed.length) console.warn(`[script] ${language}: scene ${stillNamed.join(", ")} still names a source`);
   for (const line of onScreen ? answer.lines.filter((l) => l.order >= ON_SCREEN_LINE) : []) {
     if (unsupportedNumbers(line.parts, allowed).length) continue; // still wrong: the old text stays and is reported below
     const [first = ""] = line.parts;
@@ -202,7 +212,7 @@ export async function fixScriptNumbers(script: Pick<Script, "scenes" | "cards">,
     result.fixed.push(line.order);
   }
   console.log(
-    `[numbers] ${language}: ${wrong.length} line(s) had a wrong or missing number; fixed ${result.fixed.length}` +
+    `[numbers] ${language}: ${wrong.length} line(s) had a wrong or missing number${sourceLines.length ? " or named a source" : ""}; fixed ${result.fixed.length}` +
       (result.kept.length || wrong.length > result.fixed.length ? `, still wrong: scene ${wrong.map((w) => w.order).filter((o) => !result.fixed.includes(o)).join(", ")}` : ""),
   );
   return answer.costs;

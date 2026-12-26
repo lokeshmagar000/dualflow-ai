@@ -51,7 +51,9 @@ export function CaptionCard({ card, language, frames, count = false }: { card: V
   let body: React.ReactNode = null;
   if (kind === "time" && parseTime(card.big)) body = <Lifted><ClockFace big={card.big} language={language} /></Lifted>;
   if (kind === "date" && parseDate(card.big)) body = <Lifted><CalendarFlip big={card.big} language={language} /></Lifted>;
-  const counting = count && !body;
+  // A year is a name, not an amount: it stands still from the first frame (2026-12-26).
+  const year = kind === "year";
+  const counting = count && !body && !year;
   // The line and the label come in when the number has landed.
   const wait = counting ? landsAt(card.big) - 7 : 0;
   if (counting) {
@@ -61,6 +63,9 @@ export function CaptionCard({ card, language, frames, count = false }: { card: V
         <CountNumber big={card.big} size={size} digit={outlined(size, YELLOW)} unitStyle={outlined(size * 0.62, "white")} />
       </div>
     );
+  }
+  if (count && year) {
+    body = <div style={{ ...outlined(210, YELLOW), fontFamily: /[०-९]/.test(card.big) ? '"Mukta", "Baloo 2", "Noto Sans Devanagari", sans-serif' : captionFont(language), fontWeight: 800, fontSize: 210, lineHeight: 1.12, letterSpacing: -2 }}>{card.big}</div>;
   }
   body ??= <RollingNumber big={card.big} language={language} />;
 

@@ -106,3 +106,14 @@ test("SHORT UPGRADES: one kind of last question and a graphic rule in the prompt
   assert.doesNotMatch(off, /KIND OF LAST QUESTION|newsCards: 0-1/);
   assert.match(off, /newsCards and people: leave empty/);
 });
+
+test("full video: story rules in the script, not in shorts or news, CHAPTER_PLAN=off = without them", async () => {
+  const p = await scriptPromptOf({ format: "LONG" });
+  assert.match(p, /ANSWER EARLY/);
+  assert.match(p, /NEVER says where a fact was read/);
+  assert.match(await scriptPromptOf({ format: "LONG", language: "ne" }), /एक सय दस दशमलव सात छ/);
+  assert.doesNotMatch(await scriptPromptOf(), /ANSWER EARLY/);
+  assert.doesNotMatch(await scriptPromptOf({ format: "LONG", politics: true }), /ANSWER EARLY/);
+  process.env.CHAPTER_PLAN = "off";
+  assert.doesNotMatch(await scriptPromptOf({ format: "LONG" }), /ANSWER EARLY/);
+});

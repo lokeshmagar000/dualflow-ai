@@ -32,6 +32,8 @@ export type FoundMedia = {
   id: number;
   /** Clip length in seconds (0 or missing for photos), so a short clip can loop instead of freezing. */
   durationSec?: number;
+  /** Start here, not at 0 (the clip has a black part before it, see clip-black.ts). durationSec is then where the good part ends. */
+  atSec?: number;
   /** News photos and your own pictures: credit line shown on screen. */
   credit?: string;
   /** Unsplash / Wikimedia photos: credit line for the video DESCRIPTION (not shown on screen). */

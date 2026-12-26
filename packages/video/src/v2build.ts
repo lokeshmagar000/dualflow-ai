@@ -95,6 +95,8 @@ const MONTHS =
  */
 export function cardKindAuto(big: string, kind?: string): V2CardKind {
   const k = cardKind(big, kind);
+  // "2026" is a year, also in Nepali digits and also when the script called it a number: a year never counts up.
+  if (k === "number" && /^(19|20)\d{2}$/.test(ascii(big).trim())) return "year";
   if (kind || k !== "number") return k;
   const t = ascii(big);
   if (MONTHS.test(t) && /\b\d{1,2}\b/.test(t)) return "date";
