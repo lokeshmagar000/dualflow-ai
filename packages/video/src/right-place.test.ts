@@ -28,6 +28,20 @@ test("a picture of another place is never used, a picture of the place or its ar
   assert.equal(wrongPlace("kathmandu street", "a busy street", undefined), false);
 });
 
+test("a building or landscape from somewhere else never stands for Lumbini (full video of 2026-12-26)", () => {
+  const right = { places: placesOfStory("Lumbini monasteries", "") };
+  const line = "buddhist monastery lumbini nepal. monasteries of many countries in Lumbini";
+  for (const no of ["temple, gate, china, guizhou", "whitby abbey, ruins, england", "meteora, monastery, greece", "monastery, cliff, aerial", "palace, architecture, mysore, india", "countryside, field, sky"])
+    assert.equal(wrongPlace(no, line, right), true, no);
+  for (const yes of ["world peace pagoda lumbini", "monastery, nepal", "monk, monastery, prayer", "butter lamps, temple", "prayer flags, sky", "bamboo scaffolding"])
+    assert.equal(wrongPlace(yes, line, right), false, yes);
+  // The Chinese monastery IN Lumbini is not a temple in China; a line about China itself may show China.
+  assert.equal(wrongPlace("chinese temple, china", "chinese monastery lumbini nepal", right), true);
+  assert.equal(wrongPlace("great wall, china, architecture", "the great wall of china", right), false);
+  // A story without a known place: as before.
+  assert.equal(wrongPlace("temple, gate, china", "a temple", undefined), false);
+});
+
 test("frame 1 and the thumbnail: the picture's own words must name the place", () => {
   const strict = { places: muktinath, strict: true };
   for (const no of ["village in the mountains, nepal", "dry valley in mustang", "namche bazaar"]) assert.equal(wrongPlace(no, "Muktinath temple", strict), true, no);
