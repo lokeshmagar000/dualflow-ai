@@ -32,5 +32,5 @@ export async function makeVideo(_prev: ActionResult, formData: FormData): Promis
   revalidatePath("/");
   // Say clearly when GitHub did NOT start, so you are not left waiting (older APIs send nothing).
   if (github && !github.started) return { ok: false, message: github.message };
-  return { ok: true, message: github?.started ? "Started on GitHub. Both videos are ready in about 15-20 minutes." : "Started. The videos are made with the next run." };
+  return { ok: true, message: github?.started ? format === "long" ? github.message : "Started on GitHub. Both videos are ready in about 15-20 minutes." : "Started. The videos are made with the next run." };
 }

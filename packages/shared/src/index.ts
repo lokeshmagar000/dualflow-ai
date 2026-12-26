@@ -98,3 +98,4 @@ export * from "./title-rules";
 export * from "./story-mood";
 export * from "./short-upgrades";
 export * from "./map-places";
+export * from "./my-files";
