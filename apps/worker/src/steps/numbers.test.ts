@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Research } from "@dualflow/ai";
+import { storyNumberFor } from "./story-number";
 import { agreeNumbers, applyNumberFixes, checkShortFacts, fixScriptNumbers, linesWithWrongNumbers, trueCards, trueOnScreen } from "./numbers";
 
 const facts = ["In May 2026 Kami Rita Sherpa reached the summit of Everest for the 32nd time.", "Everest is 8,849 metres high."];
@@ -97,6 +98,32 @@ test("short facts: title, headline and hook are fixed in the same single request
   }
 });
 
+test("full video: a line that names a source is rewritten in the same request; shorts and news do not ask", async () => {
+  const realFetch = globalThis.fetch;
+  const env = { ...process.env };
+  Object.assign(process.env, { AI_PROVIDER: "gemini", GEMINI_API_KEY: "test-key" });
+  delete process.env.AI_MODE;
+  delete process.env.ANTHROPIC_API_KEY;
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls++;
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ lines: [{ order: 1, parts: ["Hindus and Buddhists both pray here."] }] }) }] } }] }));
+  }) as typeof fetch;
+  try {
+    const script = () => ({ scenes: [{ order: 1, text: "Wikipedia says the shrine is sacred to both.", parts: [] }], cards: [] });
+    const plain = script();
+    await fixScriptNumbers(plain, "en", ["The shrine is sacred."]);
+    assert.equal(calls, 0);
+    const full = script();
+    await fixScriptNumbers(full, "en", ["The shrine is sacred."], undefined, null, { noSources: true });
+    assert.equal(calls, 1);
+    assert.equal(full.scenes[0]!.text, "Hindus and Buddhists both pray here.");
+  } finally {
+    globalThis.fetch = realFetch;
+    process.env = env;
+  }
+});
+
 test("short facts: the topic's own number is avoided when only a page (not a fact) has it, for something else", () => {
   const tigers = { pages: [{ ref: "W1", url: "u", title: "Bengal tiger - Wikipedia", text: "Nepal had 355 tigers in 2022. Males weigh about 200 kg. Chitwan covers 952 km2." }] };
   const r = checkShortFacts(planFor(["Nepal had 355 tigers", "The count was made in 2022", "Chitwan covers 952 km2"]), tigers, "Why Nepal shelters over two hundred tigers");
@@ -162,4 +189,18 @@ test("a value on a graphic must be one both languages may say, small ones too", 
   assert.equal(trueOnScreen("5", facts), false);
   assert.equal(trueOnScreen("5", ["Only 5 are left."]), true);
   assert.equal(trueOnScreen("1994", ["8849"]), false);
+});
+
+test("a fix may not put the story's number in the place of another one (Lukla, 26 Dec 2026)", () => {
+  const story = storyNumberFor(["The airport has a 527-metre single asphalt runway.", "The airport is situated at an elevation of 2,860 metres above sea level."], "Why Nepal's Lukla Airport runway terrifies pilots")!;
+  assert.equal(story.lead, "527");
+  const old = "यो विमानस्थल दुई हजार आठ सय साठी मिटर उचाइमा अवस्थित छ। यहाँ गल्तीको ठाउँ हुँदैन।";
+  const lines = [{ order: 3, text: old, parts: [] }];
+  const swapped = applyNumberFixes(lines, [{ order: 3, parts: ["यो विमानस्थल पाँच सय सत्ताईस मिटर उचाइमा अवस्थित छ। यहाँ गल्तीको ठाउँ हुँदैन।"] }], story.allowed, story);
+  assert.deepEqual(swapped.kept, [3]);
+  assert.equal(swapped.scenes[0]!.text, old); // the next step takes only the wrong sentence out
+  const without = applyNumberFixes(lines, [{ order: 3, parts: ["यो विमानस्थल धेरै उचाइमा छ। यहाँ गल्तीको ठाउँ हुँदैन।"] }], story.allowed, story);
+  assert.deepEqual(without.fixed, [3]);
+  const hook = applyNumberFixes([{ order: 1, text: "A 2,860 m runway.", parts: [] }], [{ order: 1, parts: ["A 527 metre runway."] }], story.allowed, story);
+  assert.deepEqual(hook.fixed, [1]);
 });

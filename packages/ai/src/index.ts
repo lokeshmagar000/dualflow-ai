@@ -1,5 +1,6 @@
 export { researchTopic, ResearchSchema, checkPoliticsSources, MIN_POLITICS_SOURCES, type Research } from "./research";
 export { writeScript, ScriptSchema, type Script } from "./script";
+export { namesSource } from "./spoken-sources";
 export { claudeCost, type CostLine } from "./cost";
 export { ConfigError, isPermanentError, currentModel, checkClaudeKey, BUDGET_MODEL, QUALITY_MODEL } from "./client";
 export { isBusyError } from "./busy";

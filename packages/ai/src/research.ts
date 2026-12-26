@@ -428,6 +428,28 @@ PICTURE PLAN FOR EACH CHAPTER (plan it like a documentary sequence):
 - Each chapter has at least ONE scene that states a number, year or record from the facts (a graphic is drawn there),
   and the facts list keeps every number the video will say (a number not in the facts is rewritten later).`;
 
+/**
+ * FULL VIDEO SCRIPT (review of the Muktinath video, 2026-12-26; CHAPTER_PLAN=off removes it): the writer follows this plan
+ * scene by scene, so the answer, the repeats and the odd pictures (a yak for a minister's visit) are decided here.
+ */
+const FULL_STORY_PLAN_RULES = `
+STORY RULES FOR A FULL VIDEO (they win over the rules above):
+- ANSWER EARLY: scene 3 or 4 answers the hook in one plain sentence (within the first 20 seconds). The rest of the video
+  is worth watching for HOW, WHY and what nobody expects. The "open_loop" scene promises one NAMED thing that comes later.
+- ONE FACT, ONE SCENE: a number, a name or a legend is told once in the whole video, even when several notes repeat it.
+  One legend gets at most 2 scenes. Two sources with the same fact are ONE fact. Fewer scenes (40) are better than a repeat;
+  use the room for the next step of the explanation: what happens, why it happens, what it means for people.
+- No scene is about the sources ("sources disagree", "Wikipedia says"). When the notes disagree, use the best-sourced one.
+- Never plan a scene that only sums up or says "this shows how special it is".
+- The facts list says WHEN each number was true ("on one day in August 2026"), and says "peak" when it is a peak.
+PICTURES THAT FIT THE LINE:
+- The picture shows what the LINE says, not only the region. Money = "nepali rupee banknotes" (never dollars or coins of
+  another country). A flood or landslide = a flooded river or a landslide on a mountain road. A visit of a leader or an
+  official = the place they visited. Many visitors = a crowd or a queue of pilgrims or trekkers.
+- An animal, a cart, food or fruit only when the line itself talks about it.
+- "broll" pictures can land under ANY line: only the subject itself, its place and its landscape. No animals, food,
+  vehicles or festivals, unless the whole video is about them.`;
+
 /** FULL VIDEO about the news: what happened, the details, why it matters, what next. Neutral. */
 const LONG_NEWS_RULES = `NEWS FULL VIDEO SHAPE (overrides the hook rule above):
 - Scene 1 (purpose "hook"): a curious, neutral "why / what / how" question under 12 words. No hype words.
@@ -512,7 +534,7 @@ function planPrompt(input: ResearchInput, notes: string) {
   const news = input.politics ? `\n${long ? LONG_NEWS_RULES : NEWS_STORY_RULES(input.politics.seriesName)}` : "";
   const subjectRules = subjectRulesOn() ? SUBJECT_PICTURE_RULES : "";
   // FULL VIDEO V2: person photos + hook moments (not for news full videos: their pictures follow the news rules).
-  const v2Long = long && !input.politics ? `${personRulesOn() ? PERSON_PLAN_RULES : ""}${hookShortsOn() ? HOOK_MOMENT_RULES : ""}${chapterPlanOn() ? CHAPTER_VISUAL_RULES : ""}` : "";
+  const v2Long = long && !input.politics ? `${personRulesOn() ? PERSON_PLAN_RULES : ""}${hookShortsOn() ? HOOK_MOMENT_RULES : ""}${chapterPlanOn() ? `${CHAPTER_VISUAL_RULES}${FULL_STORY_PLAN_RULES}` : ""}` : "";
   // PERSON SHORTS: the same person rules for a short (PERSON_SHORTS=off = before).
   const personShort = !long && !input.politics && personShortsOn() ? PERSON_SHORT_RULES : "";
   return `Topic: "${input.title}". Video format: ${input.format === "SHORT" ? (videoStyle() === "v2" ? (retentionShort(input) ? "vertical short, 25-30 seconds" : "vertical short, 30-45 seconds") : "vertical short, about 60 seconds") : "FULL VIDEO, 4-5 minutes, wide 16:9 for YouTube"}.

@@ -241,6 +241,9 @@ export function spokenNumbers(text: string): string[] {
       out.push(String(WORD_NUMBERS[run[0]!]! * 100 + tens(run[1]!, run[2])));
       continue;
     }
+    // "one hundred ten point seven six" is 110.76 (it was read as 110 and 13).
+    let decimals = "";
+    if (words[i] === "point" && WORD_NUMBERS[words[i + 1] ?? ""]! <= 9) for (i++; WORD_NUMBERS[words[i] ?? ""]! <= 9; i++) decimals += WORD_NUMBERS[words[i]!];
     let total = 0;
     let part = 0;
     for (const w of run) {
@@ -250,7 +253,7 @@ export function spokenNumbers(text: string): string[] {
       else if (w === "million") (total += (part || 1) * 1_000_000), (part = 0);
       else part += WORD_NUMBERS[w]!;
     }
-    out.push(String(total + part));
+    out.push(decimals ? String(Number(`${total + part}.${decimals}`)) : String(total + part));
   }
   return out;
 }
@@ -298,6 +301,28 @@ function neWord(token: string): NeWord | null {
   return null;
 }
 
+const isPoint = (token: string | undefined) => token === "दशमलव" || token === "पोइन्ट";
+
+/**
+ * The digits after "दशमलव": "सात छ" -> "76", "छयहत्तर" -> "76". A last "छ" can also be the word "is" ("... सात छ छ।"), so it
+ * is a digit only when a unit or a bigger number word follows, or when it is the second digit.
+ * 2026-12-26: "एक सय दस दशमलव सात छ छ मिलियन" (the fact was 110.76) passed the check, because only 110 was read.
+ */
+function neDecimals(tokens: string[], from: number): [digits: string, next: number] {
+  let i = from;
+  let digits = "";
+  for (; i < tokens.length; i++) {
+    const zero = neNorm(tokens[i]!) === "शून्य";
+    const w = zero ? { unit: 0, ended: false } : neWord(tokens[i]!);
+    if (!w || w.unit === undefined) break;
+    const after = tokens[i + 1];
+    if (tokens[i] === "छ" && digits.length >= 2 && !(after && (/^(मिलियन|बिलियन|अर्ब)/.test(after) || neWord(after)?.scale || unitOf(after)))) return [digits, i + 1];
+    digits += String(w.unit);
+    if (w.ended) return [digits, i + 1];
+  }
+  return [digits, i];
+}
+
 /**
  * Nepali number words -> digits, for the check only. The Nepali script writes every number as words
  * (the voice reads digits badly), so without this the Nepali video's numbers were never checked.
@@ -308,6 +333,7 @@ export function nepaliSpokenNumbers(text: string): string[] {
   const tokens = text.split(/[\s,.।!?;:"'()\-–—]+/u).filter(Boolean);
   let i = 0;
   while (i < tokens.length) {
+    if (neNorm(tokens[i]!) === "शून्य" && isPoint(tokens[i + 1])) i++; // "शून्य दशमलव पाँच" = 0.5
     const run: NeWord[] = [];
     let w: NeWord | null;
     while (i < tokens.length && (w = neWord(tokens[i]!))) {
@@ -315,7 +341,9 @@ export function nepaliSpokenNumbers(text: string): string[] {
       i++;
       if (w.ended) break; // a word with an ending ("सयभन्दा") closes the number
     }
-    if (!run.length) {
+    const [decimals, next] = isPoint(tokens[i]) ? neDecimals(tokens, i + 1) : ["", i];
+    i = next;
+    if (!run.length && !decimals) {
       i++;
       continue;
     }
@@ -326,7 +354,7 @@ export function nepaliSpokenNumbers(text: string): string[] {
       else if (x.scale === 100) part = (part || 1) * 100;
       else (total += (part || 1) * x.scale!), (part = 0);
     }
-    out.push(String(total + part));
+    out.push(decimals ? String(Number(`${total + part}.${decimals}`)) : String(total + part));
   }
   return out;
 }
@@ -400,6 +428,10 @@ export function smallMeasures(text: string): string[] {
   tokens.forEach((t, i) => {
     const n = valueOf(t);
     if (n === null || n <= 1 || n > 12 || isScale(t)) return;
+    // "Seven point five kilometers", "सात दशमलव पाँच किलोमिटर": a digit after the point is not a number of its own.
+    let d = i - 1;
+    while (d >= 0 && valueOf(tokens[d]) !== null) d--;
+    if (tokens[d] === "point" || isPoint(tokens[d])) return;
     // "Twenty-five years", "a hundred and five years": this is the end of a bigger number.
     const before = tokens[i - 1] === "and" || tokens[i - 1] === "-" ? tokens[i - 2] : tokens[i - 1];
     if (isScale(before) || (tokens[i - 1] !== "and" && /^(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)$/.test(before ?? ""))) return;

@@ -40,6 +40,7 @@ import {
   titleWithNepal,
   videoStyle,
   type Language,
+  chapterPlanOn,
 } from "@dualflow/shared";
 import { SUBJECT_META_RULES, subjectPartsRules, subjectScriptRules } from "./subject-prompts";
 import { isBusyError } from "./busy";
@@ -209,6 +210,28 @@ const LONG_SCRIPT_RULES = `- Scene 1 is the hook: one curious sentence under 12 
 - The last scenes: a one-line summary, then ONE neutral question for the comments (the same as commentQuestion), then "subscribe for more".
 - Talk like a calm, friendly news explainer: clear, warm, no shouting, no filler. Each fact only once.
 - chapterTitles: one short title per chapter (same order as the chapters list), in the target language.`;
+
+/**
+ * FULL VIDEO SCRIPT (review of the Muktinath video, 2026-12-26; CHAPTER_PLAN=off removes it): the answer came after two
+ * minutes, the altitude was said three times, and the voice kept saying "Wikipedia says". Not for news videos.
+ */
+const FULL_STORY_SCRIPT_RULES: Record<Language, string> = (() => {
+  const both = `- ANSWER EARLY: the scene that answers the hook says the answer in plain words. Never "keep watching to find out".
+- A number, name or fact that was already said is never said again. If a scene's idea repeats an earlier scene, say the next
+  NEW detail of that idea from the facts instead.
+- The voice NEVER says where a fact was read: no "Wikipedia says", "one guide says", "tour sources", "sources disagree".
+  Say the fact. When the facts call it a legend or a belief, say "people believe" or "the legend says" ONCE. When they call it
+  unproven or unverified, say "probably" or "scientists have not proved it yet".
+- An unproven thing stays unproven to the end: the summary may not turn "probably" into a sure fact.
+- TIME: a number from one day, one month or one season is told with that time ("on one day in August 2026"). Never as "now",
+  "every day" or "usually" when the fact is about a peak.
+- No empty scenes ("each detail shows why this place is special"): every scene tells the viewer something new.`;
+  return {
+    en: both,
+    ne: `${both}
+- A decimal number is read digit by digit after "दशमलव", each digit ONCE: 110.76 = "एक सय दस दशमलव सात छ", 8.5 = "आठ दशमलव पाँच".`,
+  };
+})();
 
 const CLASSIC_SCRIPT_RULES = `- Scene 1 is a strong hook (surprise or question). No greeting, no "welcome", no "in this video".
 - No filler ("did you know that..." more than once, "interestingly", "let's find out").
@@ -390,7 +413,7 @@ Rules (the picture changes with every scene, so the words must fit the picture):
 - Each entry says ONLY that scene's "say" idea, and talks about what is "on screen" at that moment.
   Never talk about the next scene's thing early, and never go back to an earlier one.
 - Each entry: one or two short sentences, at most ${MAX_SCENE_WORDS[language]} words.
-${long ? LONG_SCRIPT_RULES : fix ? `${clean ? subjectScriptRules(input.title) : RETENTION_SCRIPT_RULES}${firstSecondsOn() ? `\n${SECOND_LINE_RULES}` : ""}` : v3 ? V3_SCRIPT_RULES(input.title) : videoStyle() === "v2" ? V2_SCRIPT_RULES : CLASSIC_SCRIPT_RULES}
+${long ? `${LONG_SCRIPT_RULES}${chapterPlanOn() && !input.politics ? `\n${FULL_STORY_SCRIPT_RULES[language]}` : ""}` : fix ? `${clean ? subjectScriptRules(input.title) : RETENTION_SCRIPT_RULES}${firstSecondsOn() ? `\n${SECOND_LINE_RULES}` : ""}` : v3 ? V3_SCRIPT_RULES(input.title) : videoStyle() === "v2" ? V2_SCRIPT_RULES : CLASSIC_SCRIPT_RULES}
 - Plain spoken words only: no emojis, hashtags, brackets, stage directions or "Scene 1:" labels.
 
 ${clean ? `${subjectPartsRules(subject)}
@@ -424,7 +447,7 @@ ${videoStyle() === "v2" ? "" : '- The call to action is one part, visualQuery "s
 - topicChip: 2-3 words naming the topic.
 - emphasis: 1-2 key words per scene, copied exactly as written in the narration.
 - cards: for each striking number, year, date or time in the narration (${long ? "4-8" : v3 ? `0-${MAX_SHORT_CARDS}` : "0-3"} in total), an animated card
-  on that scene: kind "number" (counts up), "year" (digits roll), "date" (calendar flips), "time" (clock turns).${subjectRulesOn() ? CARD_TIMING_RULES : ""}
+  on that scene: kind "number" (counts up), "year" (a year stands still, it never counts up), "date" (calendar flips), "time" (clock turns).${subjectRulesOn() ? CARD_TIMING_RULES : ""}
 ${titleRulesOn() && !input.politics ? (v3 ? "" : `${TITLE_PROMPT}\n`) : subjectRulesOn() ? `- title: name the subject (${subject}) in its first words, in the target language, and keep the big number when the story has one.\n` : ""}- followText: ${long ? 'a short "Subscribe for more" message.' : 'a short "Follow for more facts" message. Never promise a "Part 2": there is none.'}
 - commentQuestion: one easy question about this topic for the pinned comment (answerable in 1-3 words).
 ${fix ? (firstSecondsOn() ? "- popText: 1-3 words copied EXACTLY, letter for letter, from the first sentence of scene 2 (its strongest words). They pop big while the voice says them.\n" : "- popText: 1-3 words that pop big on screen at second 4 (the key word of the 'why' scene, target language).\n") : ""}

@@ -68,7 +68,7 @@ import {
 } from "../budget";
 import { planStory } from "../publishing";
 import { planShots, type ScenePart } from "./shots";
-import { cinemaOn, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, planCamera, qcSummary, qualityCheck, shotTypeOf } from "@dualflow/video";
+import { skipBlack, cinemaOn, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, planCamera, qcSummary, qualityCheck, shotTypeOf } from "@dualflow/video";
 import { devanagariShare } from "@dualflow/ai";
 import { agreeNumbers, checkShortFacts, fixScriptNumbers, trueCards, trueOnScreen } from "./numbers";
 import { factsOnly, keepStoryNumber, saysStoryNumber, storyNumberFor, storyNumberRule, type StoryNumber } from "./story-number";
@@ -312,7 +312,9 @@ const script: Step = async (data) => {
   // rewritten now, before the voice is paid for. The Kami Rita video had 10 such numbers in Nepali.
   // PERSON SHORTS: a person short gets the same fix (a wrong count is the worst mistake in a record story).
   if ((story.format === "LONG" && chapterPlanOn()) || personShort) {
-    const fixCosts = await fixScriptNumbers(script, variant.language as Language, saved.facts.map((f) => f.claim));
+    const fixCosts = await fixScriptNumbers(script, variant.language as Language, saved.facts.map((f) => f.claim), undefined, null, {
+      noSources: story.format === "LONG" && story.topic.category !== POLITICS_CATEGORY,
+    });
     if (fixCosts.length) await recordCosts(story.workspaceId, story.id, fixCosts);
   } else if ((saved as { factsChecked?: boolean }).factsChecked) {
     // SHORT FACTS: at most 1 more request, only when a wrong number is still there, and only when enough free
@@ -922,6 +924,13 @@ const render: Step = async (data) => {
       for (let i = 0; i < media.length; i++) media[i] ??= media.slice(0, i).reverse().find(Boolean) ?? media.slice(i + 1).find(Boolean) ?? null;
     }
 
+    // A stock clip that fades in from black showed a black screen (Muktinath, 1:09): play its part without black.
+    const trimmed = await skipBlack(
+      finalMedia.map((m, i) => (m?.kind === "video" ? { media: m, needSec: (finalShots[i]!.endMs - finalShots[i]!.startMs) / 1000 } : null)).filter((x) => x !== null),
+      job.dir,
+    );
+    if (trimmed) console.log(`[clips] ${language}: ${trimmed} clip(s) had a black part; it is not shown`);
+
     // "Namaste Facts" in English videos, "नमस्ते फ्याक्ट्स" in Nepali videos (BRAND_NAME_* settings).
     const brandInfo = brandFor(language);
     const brand = brandInfo.name;
@@ -933,6 +942,7 @@ const render: Step = async (data) => {
             src: job.url(m.file),
             kind: m.kind,
             durationSec: m.durationSec,
+            ...(m.atSec ? { atSec: m.atSec } : {}),
             ...(m.credit ? { credit: m.credit } : {}),
             ...(m.fit ? { fit: m.fit } : {}),
             ...(m.subjectZone ? { subjectZone: m.subjectZone } : {}),
@@ -1126,7 +1136,7 @@ const render: Step = async (data) => {
     // (a frame of the place itself when the video has one: the first frame became all 8 Muktinath thumbnails)
     const firstClip = (places.length ? media.find((m) => m?.tags && namesPlace(m.tags, places)) : null) ?? media.find((m) => m) ?? null;
     if (places.length && !thumbPhoto && !(firstClip?.tags && namesPlace(firstClip.tags, places))) console.warn(`[place] ${language} thumbnail: no picture names ${placeName}; look at it before you post.`);
-    const clipFrame: Media | null = firstClip ? { ...toMedia(firstClip)!, atSec: 1.5 } : null;
+    const clipFrame: Media | null = firstClip ? { ...toMedia(firstClip)!, atSec: (firstClip.atSec ?? 0) + 1.5 } : null;
     const thumbEp = seriesEpisodeOf(story.topic, language);
     const thumbSeries = thumbEp ? { label: thumbEp.label, color: thumbEp.color, ink: thumbEp.ink } : null;
     // One of 5 styles (number / question / cinematic / close-up / Nepal map), rotated per story.
