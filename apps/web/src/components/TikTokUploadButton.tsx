@@ -108,7 +108,7 @@ export function TikTokUploadButton({ variantId, label, platforms }: Props) {
 
   return (
     <div className="flex flex-col items-start gap-1">
-      <button type="button" onClick={open} className="btn btn-primary">{label}</button>
+      <button type="button" onClick={open} className="btn w-full">{label}</button>
       {result.message && (
         <span role="status" className={`max-w-xs text-xs ${result.ok ? "text-ok" : "text-bad"}`}>{result.message}</span>
       )}

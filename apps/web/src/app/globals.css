@@ -6,7 +6,8 @@
  * - Colors live in CSS variables ("tokens"). Light values first, dark values below.
  *   Every page uses the token names (bg-surface, text-fg2, ...), so both modes work everywhere.
  * - Crimson marks Nepali, blue marks English (the two colours of the Nepal flag), gold marks post-at times.
- * - The brand gradient (crimson -> violet -> blue) is used only for main buttons and small accents.
+ * - Main buttons and "you are here" marks are plain ink (white in dark mode), so the pictures carry the colour
+ *   (owner-approved 2026-12-26; before, they used a crimson-violet-blue gradient).
  * Fonts (loaded in layout.tsx): Geist for text, Instrument Serif for big titles and numbers,
  * Mukta for Nepali (Devanagari) letters.
  */
@@ -16,53 +17,49 @@
 
 :root {
   color-scheme: light;
-  --mica: #f4f5f8; /* app background behind everything */
-  --layer: #f4f5f8;
+  --mica: #f3f4f7; /* app background behind everything */
+  --layer: #f3f4f7;
   --sidebar: #fbfbfd; /* the menu on big screens */
   --surface: #ffffff; /* cards */
-  --subtle: #f3f4f7; /* boxes inside cards */
+  --subtle: #f5f6f9; /* boxes inside cards */
   --subtle2: #e9ebf0;
   --hover: #eef0f4;
   --pressed: #e3e6ec;
-  --stroke: #e4e7ee;
-  --stroke-strong: #cdd2dc;
+  --stroke: #e3e6ed;
+  --stroke-strong: #cfd4de;
   --fg1: #0e1320;
   --fg2: #3b4354;
-  --fg3: #5e6678;
-  --fg4: #7a8294;
+  --fg3: #5b6375;
+  --fg4: #6d7588;
 
   --brand: #4b5bdc;
   --brand-hover: #3e4cc4;
-  --brand-pressed: #3442ab;
   --brand-fg: #3b4bcf; /* brand-colored text and links */
   --brand-tint: #eef0fd;
-  --brand-gradient: linear-gradient(90deg, #f0465f 0%, #9b4dff 50%, #5b8cff 100%);
-  --brand-glow: 0 8px 22px -10px rgb(155 77 255 / 0.55);
 
-  --ne: #d7263d; /* Nepali (crimson) */
+  --ink: #0e1320; /* main buttons and "you are here" marks: ink in light mode, white in dark mode */
+  --on-ink: #ffffff;
+
+  --ne: #c4203a; /* Nepali (crimson) */
   --ne-tint: #fdecef;
-  --en: #2f5bea; /* English (blue) */
+  --en: #2850d8; /* English (blue) */
   --en-tint: #ebf0fe;
-  --gold: #9a6100; /* post-at times */
-  --gold-tint: #fff4dd;
+  --gold: #875400; /* post-at times */
+  --gold-tint: #fff2d6;
 
-  --ok: #11805b;
-  --ok-tint: #e8f7f0;
+  --ok: #0c7350;
+  --ok-tint: #e5f6ee;
   --ok-stroke: #a7e0c6;
-  --warn: #9a5b00;
-  --warn-tint: #fff6e5;
+  --warn: #8a5200;
+  --warn-tint: #fff4df;
   --warn-stroke: #f5d39a;
-  --bad: #c8102e;
+  --bad: #bd1230;
   --bad-tint: #fdeef0;
   --bad-stroke: #f3b5bf;
   --info: #5b3fd9;
   --info-tint: #f1eefd;
 
-  --card-sheen: rgb(255 255 255 / 0);
   --nav-active: #ffffff;
-  --aura-1: rgb(107 59 255 / 0.07);
-  --aura-2: rgb(240 70 95 / 0.05);
-  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.04), 0 6px 18px -8px rgb(16 24 40 / 0.1);
   --shadow-flyout: 0 0 8px rgb(16 24 40 / 0.08), 0 18px 40px -8px rgb(16 24 40 / 0.22);
 }
 
@@ -72,27 +69,28 @@
   --layer: #090c13;
   --sidebar: #0c1018;
   --surface: #10141e;
-  --subtle: #151a26;
+  --subtle: #161b27;
   --subtle2: #1b2130;
   --hover: #1a2030;
   --pressed: #202738;
-  --stroke: #232a3a;
-  --stroke-strong: #313a4f;
+  --stroke: #242b3b;
+  --stroke-strong: #38425a;
   --fg1: #f3f5f9;
-  --fg2: #b9c0cd;
-  --fg3: #8a93a6;
-  --fg4: #6c7589;
+  --fg2: #bcc3d0;
+  --fg3: #959eb1;
+  --fg4: #828ba0;
 
   --brand: #6d63ff;
   --brand-hover: #7c73ff;
-  --brand-pressed: #5b52e6;
   --brand-fg: #a9b4ff;
   --brand-tint: #1c1f3d;
-  --brand-glow: 0 8px 24px -8px rgb(155 77 255 / 0.6);
 
-  --ne: #ff6b80;
+  --ink: #f3f5f9;
+  --on-ink: #0e1320;
+
+  --ne: #ff7a8d;
   --ne-tint: #3a1520;
-  --en: #86a8ff;
+  --en: #92b0ff;
   --en-tint: #16224a;
   --gold: #f6b94a;
   --gold-tint: #33260d;
@@ -103,17 +101,13 @@
   --warn: #f6b94a;
   --warn-tint: #33240c;
   --warn-stroke: #6b4a14;
-  --bad: #ff7a8a;
+  --bad: #ff8493;
   --bad-tint: #3a1218;
   --bad-stroke: #6e2a33;
   --info: #b4a6ff;
   --info-tint: #231e4a;
 
-  --card-sheen: rgb(255 255 255 / 0.035);
-  --nav-active: rgb(255 255 255 / 0.07);
-  --aura-1: rgb(107 59 255 / 0.17);
-  --aura-2: rgb(240 70 95 / 0.09);
-  --shadow-card: 0 14px 34px -14px rgb(0 0 0 / 0.65);
+  --nav-active: #10141e;
   --shadow-flyout: 0 0 8px rgb(0 0 0 / 0.4), 0 18px 40px rgb(0 0 0 / 0.55);
 }
 
@@ -136,6 +130,8 @@
   --color-fg2: var(--fg2);
   --color-fg3: var(--fg3);
   --color-fg4: var(--fg4);
+  --color-ink: var(--ink);
+  --color-on-ink: var(--on-ink);
   --color-brand: var(--brand);
   --color-brand-hover: var(--brand-hover);
   --color-brand-fg: var(--brand-fg);
@@ -158,7 +154,6 @@
   --color-info: var(--info);
   --color-info-tint: var(--info-tint);
 
-  --shadow-card: var(--shadow-card);
   --shadow-flyout: var(--shadow-flyout);
 }
 
@@ -166,12 +161,7 @@ html {
   -webkit-text-size-adjust: 100%;
 }
 body {
-  /* Two soft colour glows at the top (violet + crimson) over the plain background. */
-  background:
-    radial-gradient(900px 600px at 88% -12%, var(--aura-1), transparent 70%),
-    radial-gradient(700px 480px at 30% -18%, var(--aura-2), transparent 70%),
-    var(--mica);
-  background-attachment: fixed;
+  background: var(--mica);
   color: var(--fg1);
   font-size: 14px;
   line-height: 20px;
@@ -199,26 +189,26 @@ body {
     font-weight: 600;
     font-size: 14px;
     line-height: 20px;
-    border: 1px solid var(--stroke);
+    border: 1px solid var(--stroke-strong);
     background: var(--surface);
     color: var(--fg1);
     white-space: nowrap;
-    transition: background-color 0.12s, border-color 0.12s, filter 0.12s, box-shadow 0.12s;
+    transition: background-color 0.12s, border-color 0.12s, opacity 0.12s;
     cursor: pointer;
     text-decoration: none;
   }
   @media (min-width: 768px) {
     .btn { min-height: 36px; padding: 0 14px; border-radius: 11px; }
   }
-  .btn:hover { background: var(--hover); border-color: var(--stroke-strong); }
+  .btn:hover { background: var(--hover); }
   .btn:active { background: var(--pressed); }
   .btn:disabled, .btn[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
-  /* Main action: the brand gradient with a soft glow. */
-  .btn-primary { background: var(--brand-gradient); border-color: transparent; color: #fff; box-shadow: var(--brand-glow); }
-  .btn-primary:hover { background: var(--brand-gradient); border-color: transparent; filter: brightness(1.08); }
-  .btn-primary:active { background: var(--brand-gradient); filter: brightness(0.95); }
-  .btn-ok { background: #0f9f6e; border-color: transparent; color: #fff; }
-  .btn-ok:hover { background: #0f9f6e; border-color: transparent; filter: brightness(1.08); }
+  /* Main action: solid ink (white in dark mode). Only one per group, so the next step is clear. */
+  .btn-primary { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
+  .btn-primary:hover { background: var(--ink); border-color: var(--ink); opacity: 0.88; }
+  .btn-primary:active { background: var(--ink); opacity: 0.78; }
+  .btn-ok { background: #0c7350; border-color: transparent; color: #fff; }
+  .btn-ok:hover { background: #0c7350; border-color: transparent; filter: brightness(1.08); }
   .btn-danger { color: var(--bad); border-color: var(--bad-stroke); }
   .btn-danger:hover { background: var(--bad-tint); border-color: var(--bad-stroke); }
   .btn-danger-solid { background: #d7263d; border-color: transparent; color: #fff; }
@@ -249,12 +239,11 @@ body {
   .field:focus { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-tint); }
   .field::placeholder { color: var(--fg4); }
 
-  /* Cards: rounded, a thin border and (in dark mode) a faint light sheen at the top. */
+  /* Cards: rounded with a thin border. No shadow: the border already separates them. */
   .card {
-    background: linear-gradient(180deg, var(--card-sheen), transparent 160px), var(--surface);
+    background: var(--surface);
     border: 1px solid var(--stroke);
-    border-radius: 18px;
-    box-shadow: var(--shadow-card);
+    border-radius: 16px;
   }
 
   /* Small labels such as "Nepali" or "uploaded". */
@@ -270,14 +259,17 @@ body {
     white-space: nowrap;
   }
 
+  /* The fold-open rows (<details>): our own arrow instead of the browser's triangle. */
+  .fold > summary { cursor: pointer; list-style: none; }
+  .fold > summary::-webkit-details-marker { display: none; }
+  .fold[open] > summary .fold-arrow { transform: rotate(180deg); }
+
   .link { color: var(--brand-fg); text-decoration: none; }
   .link:hover { text-decoration: underline; }
 
   /* Big serif titles and numbers ("1:05 AM", "$1.84"). */
   .display { font-family: var(--font-display); font-weight: 400; letter-spacing: -0.01em; }
 
-  /* A thin brand-gradient line (top of the hero card, active menu item). */
-  .brand-bar { background: var(--brand-gradient); }
 }
 
 /* A gentle fade when a flyout (the phone menu) opens. Turned off for people who prefer less motion. */

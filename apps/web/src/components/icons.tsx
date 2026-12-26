@@ -24,9 +24,6 @@ export const IconSparkle = (p: P) => (
 export const IconVideo = (p: P) => (
   <svg {...base} {...p}><rect x="2.5" y="5" width="11" height="10" rx="2" /><path d="m13.5 8.5 4-2.5v8l-4-2.5" /></svg>
 );
-export const IconImages = (p: P) => (
-  <svg {...base} {...p}><rect x="2.5" y="4.5" width="12" height="10" rx="2" /><path d="M5.5 17h9a3 3 0 0 0 3-3V7.5" /><path d="m4.5 12.5 3-3 2.5 2.5 1.5-1.5 2 2" /></svg>
-);
 export const IconDownload = (p: P) => (
   <svg {...base} {...p}><path d="M10 3v9.5M6 9l4 4 4-4M4 16.5h12" /></svg>
 );
@@ -38,9 +35,6 @@ export const IconUpload = (p: P) => (
 );
 export const IconPeople = (p: P) => (
   <svg {...base} {...p}><circle cx="7.5" cy="7" r="2.75" /><path d="M2.5 16c.4-2.6 2.4-4.25 5-4.25s4.6 1.65 5 4.25" /><circle cx="14" cy="7.5" r="2.25" /><path d="M14 11.75c1.9 0 3.3 1.2 3.5 3.25" /></svg>
-);
-export const IconChart = (p: P) => (
-  <svg {...base} {...p}><path d="M3.5 16.5h13M6 13.5V9M10 13.5V5M14 13.5v-6" /></svg>
 );
 /** Growth plan: an arrow going up. */
 export const IconGrowth = (p: P) => (
@@ -96,4 +90,10 @@ export const IconCopy = (p: P) => (
 );
 export const IconOpen = (p: P) => (
   <svg {...base} {...p}><path d="M11.5 3.5h5v5M16.5 3.5 9.5 10.5M14.5 11.5V15a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5h3.5" /></svg>
+);
+export const IconChevronDown = (p: P) => (
+  <svg {...base} {...p}><path d="m5 8 5 5 5-5" /></svg>
+);
+export const IconPlay = (p: P) => (
+  <svg {...base} {...p} fill="currentColor"><path d="M6.5 4.5 15 10l-8.5 5.5z" /></svg>
 );

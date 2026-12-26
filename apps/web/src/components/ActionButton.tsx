@@ -16,17 +16,18 @@ type Props = {
   className?: string; // button look, e.g. "btn btn-primary"
   showOk?: boolean; // also show the green "done" note
   align?: "start" | "end";
+  full?: boolean; // the button fills its column
   children?: React.ReactNode; // extra form controls placed before the button (e.g. a select)
 };
 
-export function ActionButton({ action, fields = {}, label, pendingLabel = "Working…", className = "btn", showOk = false, align = "start", children }: Props) {
+export function ActionButton({ action, fields = {}, label, pendingLabel = "Working…", className = "btn", showOk = false, align = "start", full = false, children }: Props) {
   const [state, run, pending] = useActionState<ActionResult, FormData>(action, {});
   return (
-    <form action={run} className={`flex flex-col gap-1 ${align === "end" ? "items-end text-right" : "items-start"}`}>
+    <form action={run} className={`flex flex-col gap-1 ${full ? "items-stretch" : align === "end" ? "items-end text-right" : "items-start"}`}>
       {Object.entries(fields).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
       <div className="flex flex-wrap items-center gap-2">
         {children}
-        <button disabled={pending} aria-busy={pending} className={className}>
+        <button disabled={pending} aria-busy={pending} className={`${className} ${full ? "w-full" : ""}`}>
           {pending ? pendingLabel : label}
         </button>
       </div>

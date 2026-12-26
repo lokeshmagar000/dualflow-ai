@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { api, type AutoStatus, type PoliticsStatus, type Topic } from "@/lib/api";
-import { ApiError, Card, EmptyState, Notice, PageHeader, SectionTitle, StatusBadge } from "@/components/ui";
+import { ApiError, Card, FoldCard, Notice, PageHeader, StatusBadge } from "@/components/ui";
 import { AutoSwitch, GenerateNowButton } from "@/components/AutoControls";
 import { PoliticsGenerateNow, PoliticsSeriesForm, PoliticsSwitch } from "@/components/PoliticsControls";
 import { ActionButton } from "@/components/ActionButton";
@@ -29,7 +29,7 @@ export default async function IdeasPage() {
 
   return (
     <>
-      <PageHeader title="Ideas & auto mode" subtitle="Let the AI make videos by itself, or add your own ideas. Your ideas always go first." />
+      <PageHeader title="Ideas & auto mode" subtitle="The AI makes videos by itself. Your own ideas go first." />
 
       {auto ? <AutoCard auto={auto} /> : (
         <Notice tone="warn" title="Auto mode controls are not available">
@@ -37,27 +37,25 @@ export default async function IdeasPage() {
         </Notice>
       )}
 
-      {politics && <PoliticsCard status={politics} />}
-
-      <div className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
-        <Card title="Add your own idea">
-          <IdeaForm />
-        </Card>
-
-        <div>
-          <h2 className="mb-3 text-base font-semibold">Waiting ideas ({waiting.length})</h2>
-          {waiting.length === 0 ? (
-            <EmptyState title="No waiting ideas">Add one on the left, or let auto mode pick topics.</EmptyState>
-          ) : (
-            <Card flush>
+      <Card className="mt-4">
+        <div className="grid gap-7 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+          <div>
+            <h2 className="mb-3 text-[17px] font-semibold leading-6">Add your own idea</h2>
+            <IdeaForm />
+          </div>
+          <div className="min-w-0">
+            <h2 className="mb-2 text-[17px] font-semibold leading-6">Waiting ideas ({waiting.length})</h2>
+            {waiting.length === 0 ? (
+              <p className="text-fg2">Your ideas wait here and go before AI topics. Add one, or let auto mode pick.</p>
+            ) : (
               <ul className="divide-y divide-stroke">
                 {waiting.map((t) => (
-                  <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
-                    <div className="min-w-0 flex-1">
-                      <p className="font-semibold">{t.title}</p>
-                      <p className="text-xs text-fg3">{t.source === "DIRECTOR" ? "Picked by AI" : "Your idea"} · added {nepalTime(t.createdAt)}</p>
+                  <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                    <div className="min-w-0 flex-1 basis-40">
+                      <p className="break-words font-semibold">{t.title}</p>
+                      <p className="text-[13px] text-fg3">{t.source === "DIRECTOR" ? "Picked by AI" : "Your idea"}, added {nepalTime(t.createdAt)}</p>
                     </div>
-                    <ActionButton action={makeVideo} fields={{ topicId: t.id }} label="Make video" pendingLabel="Starting…" className="btn btn-primary" showOk>
+                    <ActionButton action={makeVideo} fields={{ topicId: t.id }} label="Make video" pendingLabel="Starting…" className="btn" showOk>
                       <label className="sr-only" htmlFor={`f-${t.id}`}>Length</label>
                       <select id={`f-${t.id}`} name="format" className="field w-auto">
                         <option value="short">Short</option>
@@ -70,26 +68,27 @@ export default async function IdeasPage() {
                   </li>
                 ))}
               </ul>
-            </Card>
-          )}
+            )}
+          </div>
         </div>
-      </div>
+      </Card>
 
-      {used.length > 0 && (
-        <>
-          <SectionTitle>Already made ({used.length})</SectionTitle>
-          <Card flush>
-            <ul className="divide-y divide-stroke">
-              {used.slice(0, 20).map((t) => (
-                <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 sm:px-5">
-                  <span className="min-w-0 flex-1 truncate">{t.title}</span>
-                  <span className="text-xs text-fg3">{t.source === "DIRECTOR" ? "AI" : "you"} · {nepalTime(t.createdAt)}</span>
+      {/* Needed only sometimes, so one line each until you open them. */}
+      <div className="mt-4 space-y-4">
+        {politics && <PoliticsCard status={politics} />}
+        {used.length > 0 && (
+          <FoldCard title={`Topics already used (${used.length})`} text="So you can see what was made before.">
+            <ul className="max-h-[480px] divide-y divide-stroke overflow-y-auto">
+              {used.map((t) => (
+                <li key={t.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 px-4 py-2.5 sm:px-5">
+                  <span className="min-w-0 flex-1 basis-52 break-words">{t.title}</span>
+                  <span className="text-[13px] text-fg3">{t.source === "DIRECTOR" ? "AI" : "you"}, {nepalTime(t.createdAt)}</span>
                 </li>
               ))}
             </ul>
-          </Card>
-        </>
-      )}
+          </FoldCard>
+        )}
+      </div>
     </>
   );
 }
@@ -99,15 +98,13 @@ function AutoCard({ auto }: { auto: AutoStatus }) {
   const nextRuns = auto.nextRuns ?? [];
   return (
     <section className="card overflow-hidden">
-      <div className="flex flex-wrap items-start justify-between gap-4 p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-4 p-4 sm:px-5">
         <div className="min-w-[15rem] max-w-2xl flex-1">
-          <h2 className="text-lg font-semibold">Automatic videos</h2>
-          <p className="mt-1 text-fg2">
-            When auto mode is on, the AI picks a topic and makes a Nepali and an English video every night at
-            <b> 1:05 AM</b> and <b>1:35 AM</b> Nepal time (ready by 3 AM). Never more than <b>{auto.perDay} a day</b>: Generate now counts too, and deleting a
-            video does not make room for a new one. Plus <b>one full video (4-5 min) every week</b>, ready on Friday morning.
-            You only download and upload them.
+          <h2 className="text-[17px] font-semibold leading-6">Automatic videos</h2>
+          <p className="mt-0.5 text-fg2">
+            {auto.perDay} {auto.perDay === 1 ? "story" : "stories"} every night at 1:05 and 1:35 AM Nepal time, plus one full video every Friday morning.
           </p>
+          <p className="mt-0.5 text-[13px] text-fg3">Never more than {auto.perDay} a day: Generate now counts too, and deleting a video does not make room for a new one.</p>
         </div>
         <AutoSwitch enabled={auto.enabled} />
       </div>
@@ -120,29 +117,20 @@ function AutoCard({ auto }: { auto: AutoStatus }) {
         </div>
       )}
 
-      <div className="grid gap-px border-t border-stroke bg-stroke sm:grid-cols-2">
-        <div className="bg-surface p-4 sm:p-5">
-          <p className="text-fg3">Next automatic runs</p>
+      <div className="flex flex-wrap items-center justify-between gap-4 border-t border-stroke p-4 sm:px-5">
+        <div className="min-w-[15rem] flex-1">
           {auto.enabled && !auto.paused && nextRuns.length > 0 ? (
-            <ul className="mt-1 space-y-0.5 font-semibold">
-              {nextRuns.map((r) => <li key={r}>{nepalTime(r)}</li>)}
-            </ul>
+            <p className="text-fg2">Next: <b className="text-fg1">{nextRuns.map(nepalTime).join(" and ")}</b></p>
           ) : (
-            <p className="mt-1 text-fg2">None while auto mode is off.</p>
+            <p className="text-fg2">No automatic runs while auto mode is off.</p>
           )}
           {auto.waitingIdeas > 0 && (
-            <p className="mt-2 text-xs text-fg3">First it makes your {auto.waitingIdeas} waiting idea{auto.waitingIdeas === 1 ? "" : "s"}, then AI topics.</p>
+            <p className="mt-0.5 text-[13px] text-fg3">First it makes your {auto.waitingIdeas} waiting idea{auto.waitingIdeas === 1 ? "" : "s"}, then AI topics.</p>
           )}
+          {auto.generateNowAvailable && <p className="mt-0.5 text-[13px] text-fg3">Generate now makes one extra video, ready in about 15 to 20 minutes.</p>}
         </div>
-        <div className="bg-surface p-4 sm:p-5">
-          <p className="mb-2 text-fg3">Want a video right now?</p>
-          <GenerateNowButton available={auto.generateNowAvailable} pipelineUrl={auto.pipelineUrl} missing={auto.missing} />
-          {auto.generateNowAvailable && (
-            <p className="mt-2 text-xs text-fg3">Ready on <Link href="/ready" className="link">Ready to upload</Link> in about 15 to 20 minutes. Auto mode stays as it is (on or off): this is one extra video.</p>
-          )}
-        </div>
+        <GenerateNowButton available={auto.generateNowAvailable} pipelineUrl={auto.pipelineUrl} missing={auto.missing} />
       </div>
-
     </section>
   );
 }
@@ -154,15 +142,15 @@ function AutoCard({ auto }: { auto: AutoStatus }) {
 function PoliticsCard({ status }: { status: PoliticsStatus }) {
   const names = Object.fromEntries(status.allSeries.map((s) => [s.id, s.nameEn]));
   return (
-    <section className="card mt-6 overflow-hidden">
+    <FoldCard title={<>Nepal News &amp; Politics</>} text={`Trending news, ${status.allSeries.length} series, always waits for your check. Open to choose series or make one now.`}
+      state={status.enabled ? <span className="text-ok">On</span> : "Off"}>
       <div className="flex flex-wrap items-start justify-between gap-4 p-4 sm:p-5">
         <div className="min-w-[15rem] max-w-2xl flex-1">
-          <h2 className="text-lg font-semibold">Nepal News &amp; Politics <span className="text-fg3">· नेपाल समाचार र राजनीति</span></h2>
-          <p className="mt-1 text-fg2">
+          <p className="text-fg2">
             Fact videos about what is <b>trending in Nepal right now</b> (read from real news, never made up), plus history, PMs, the constitution and numbers.
             Strictly neutral: no opinions, every fact has a source, and the source is shown in the video.
           </p>
-          <p className="mt-2 text-xs text-fg3">These videos are never uploaded by themselves. They wait on Ready to upload with their sources for you to check.</p>
+          <p className="mt-2 text-[13px] text-fg3">These videos are never uploaded by themselves. They wait on Ready to upload with their sources for you to check.</p>
         </div>
         <PoliticsSwitch enabled={status.enabled} />
       </div>
@@ -196,6 +184,6 @@ function PoliticsCard({ status }: { status: PoliticsStatus }) {
           )}
         </div>
       </div>
-    </section>
+    </FoldCard>
   );
 }

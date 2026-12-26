@@ -109,7 +109,6 @@ export default async function SettingsPage() {
             {[
               ["automatic-videos.md", "How automatic videos work"],
               ["channel-and-token-guide.md", "Make channels and get upload tokens"],
-              ["bulk-upload.md", "Bulk upload setup"],
               ["claude-for-writing.md", "Use Claude for writing (API key steps)"],
             ].map(([file, label]) => (
               <li key={file}>

@@ -19,26 +19,25 @@ const ORDER = ["YOUTUBE", "FACEBOOK", "INSTAGRAM", "TIKTOK"];
 
 type Props = {
   variantId: string;
-  langName: string;
   /** Platforms with a connected channel in this video's language, e.g. ["YOUTUBE", "TIKTOK"]. */
   platforms: string[];
 };
 
-export function UploadButtons({ variantId, langName, platforms }: Props) {
+export function UploadButtons({ variantId, platforms }: Props) {
   const available = ORDER.filter((p) => platforms.includes(p));
   const [ticked, setTicked] = useState<string[]>(available);
 
   const allTicked = available.every((p) => ticked.includes(p));
   // Send a list only when something is unticked, so the default stays exactly the old request.
   const choice = allTicked ? undefined : ORDER.filter((p) => ticked.includes(p)).join(",");
-  const label = <><IconUpload className="h-4 w-4" /> Upload to my {langName} channels</>;
+  const label = <><IconUpload className="h-4 w-4" /> Upload to channels</>;
 
   function toggle(p: string) {
     setTicked((t) => (t.includes(p) ? t.filter((x) => x !== p) : [...t, p]));
   }
 
   return (
-    <div className="flex flex-col items-start gap-2">
+    <div className="flex flex-col gap-2">
       {available.length > 1 && (
         <fieldset className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
           <legend className="sr-only">Choose platforms</legend>
@@ -58,7 +57,7 @@ export function UploadButtons({ variantId, langName, platforms }: Props) {
         <TikTokUploadButton variantId={variantId} label={label} platforms={choice} />
       ) : (
         <ActionButton action={uploadVideo} fields={{ variantId, ...(choice ? { platforms: choice } : {}) }} showOk
-          label={label} pendingLabel="Adding…" className="btn btn-primary" />
+          label={label} pendingLabel="Adding…" full />
       )}
     </div>
   );

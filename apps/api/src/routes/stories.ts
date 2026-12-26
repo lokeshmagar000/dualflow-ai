@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { prisma } from "@dualflow/db";
 import { createStorySchema, JOB_NAMES, LANGUAGES } from "@dualflow/shared";
 import { buildCues, type WordTiming } from "@dualflow/voice";
-import { contentTypeFor, deleteFile, fileExists, listFiles, readFile } from "@dualflow/storage";
+import { contentTypeFor, deleteFile, downloadUrlFor, fileExists, listFiles, readFile } from "@dualflow/storage";
 import { enqueue } from "../queue";
 import { triggerQuietly } from "../github";
 import { getDefaultWorkspace } from "../workspace";
@@ -10,12 +10,29 @@ import { getDefaultWorkspace } from "../workspace";
 export async function storyRoutes(app: FastifyInstance) {
   app.get("/stories", async () => {
     const ws = await getDefaultWorkspace();
-    return prisma.story.findMany({
+    const stories = await prisma.story.findMany({
       where: { workspaceId: ws.id },
-      include: { topic: true, variants: true },
+      include: {
+        topic: true,
+        variants: { include: { thumbnails: { select: { storageKey: true }, orderBy: { createdAt: "desc" }, take: 1 } } },
+      },
       orderBy: { createdAt: "desc" },
       take: 50,
     });
+    // All videos shows a small picture per language. Same rule as Ready to upload: a direct R2 address
+    // (signed here, without asking R2), and no picture once the video file was cleaned up.
+    return Promise.all(
+      stories.map(async (s) => ({
+        ...s,
+        variants: await Promise.all(
+          s.variants.map(async ({ thumbnails, ...v }) => ({
+            ...v,
+            hasThumbnail: Boolean(thumbnails[0] && v.outputKey),
+            thumbnailUrl: thumbnails[0] && v.outputKey ? await downloadUrlFor(thumbnails[0].storageKey, { inline: true }) : null,
+          })),
+        ),
+      })),
+    );
   });
 
   // One story with both languages, their scenes, and the research facts.

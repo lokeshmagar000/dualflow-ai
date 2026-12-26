@@ -200,6 +200,10 @@ export interface Variant {
   status: string;
   /** Set when you pressed "Mark as uploaded" on the Ready page (posting by hand). */
   manualUploadedAt?: string | null;
+  /** Small picture for All videos: a direct address (fast), or null. Older API: missing. */
+  thumbnailUrl?: string | null;
+  /** True when the video and its thumbnail still exist (then /download/<id>/thumbnail works too). */
+  hasThumbnail?: boolean;
 }
 export interface Story {
   id: string;
