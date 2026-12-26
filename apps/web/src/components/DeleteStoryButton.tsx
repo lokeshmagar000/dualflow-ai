@@ -9,7 +9,7 @@ import { useActionState } from "react";
 import { IconTrash } from "./icons";
 import { deleteStory, type DeleteState } from "@/app/(dashboard)/content/actions";
 
-export function DeleteStoryButton({ storyId, title, goTo }: { storyId: string; title: string; goTo?: string }) {
+export function DeleteStoryButton({ storyId, title, goTo, small = false }: { storyId: string; title: string; goTo?: string; small?: boolean }) {
   const [state, action, pending] = useActionState<DeleteState, FormData>(deleteStory, {});
   return (
     <form
@@ -24,7 +24,7 @@ export function DeleteStoryButton({ storyId, title, goTo }: { storyId: string; t
     >
       <input type="hidden" name="storyId" value={storyId} />
       {goTo && <input type="hidden" name="goTo" value={goTo} />}
-      <button disabled={pending} className="btn btn-danger">
+      <button disabled={pending} className={`btn btn-danger ${small ? "btn-sm max-md:min-h-10" : ""}`}>
         <IconTrash className="h-4 w-4" /> {pending ? "Deleting…" : "Delete"}
       </button>
       {state.error && <span role="alert" className="mt-1 max-w-xs text-right text-xs text-bad">{state.error}</span>}

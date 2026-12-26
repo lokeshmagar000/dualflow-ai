@@ -1,5 +1,6 @@
 /**
- * Growth plan page: best posting times, the numbered series, and the rules every video follows.
+ * The numbered series (Ideas & auto mode), the best posting times, and the rules every video follows.
+ * (Until 2026-12-26 they had their own "Growth plan" page.)
  *
  *   GET  /growth   times, rules, series (ticked, next episode, playlist names), big days coming up
  *   POST /growth   { enabled?: boolean, series?: string[] } = save the series settings

@@ -3,11 +3,15 @@
 The research "Namaste Facts growth plan: best times and ideas" (2026-11-29) is now part of the robot and the dashboard.
 The rules live in one file: `packages/shared/src/growth.ts`.
 
+**2026-12-26:** the separate Growth plan page was removed from the dashboard (owner's wish). Nothing changed in the videos:
+the series switch and the series to use are now on **Ideas & auto mode**, under **Numbered series**, and each video on
+**Ready to upload** still shows its own **Post at** time, pinned comment and playlist. `/growth` opens Ideas & auto mode.
+
 ## What changed
 
 | Where | What |
 |---|---|
-| **Growth plan page** (new, sidebar under Ideas) | Best posting times (Nepal time) for Nepali and English channels, per app, weekly full video; series switch and series to use; playlist names to copy; the rules every video follows; big days in the next 30 days; the weekly check. |
+| **Growth plan page** (removed 2026-12-26, see above) | Best posting times (Nepal time) for Nepali and English channels, per app, weekly full video; series switch and series to use; playlist names to copy; the rules every video follows; big days in the next 30 days; the weekly check. |
 | **Ready to upload** | Each video shows **Post at** (the day's 1st video gets the morning time, the 2nd the evening time; full videos the next Friday). A **Pinned comment** box with Copy. Series videos show their badge and playlist. Full videos get a pinned comment for their shorts, with a box to paste the full video link. |
 | **Zip download** | The text file of each video also holds the pinned comment. |
 | **Topic picker** | Most topics are about Nepal or have a Nepal link; every topic must have a surprising-fact hook; big days 3-7 days away are mentioned. |

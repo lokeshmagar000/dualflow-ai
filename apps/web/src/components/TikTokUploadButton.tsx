@@ -35,9 +35,11 @@ type Props = {
   label: React.ReactNode;
   /** "Choose platforms": the ticked platforms (comma list). Missing = every connected channel. */
   platforms?: string;
+  /** A smaller button (Ready to upload). */
+  small?: boolean;
 };
 
-export function TikTokUploadButton({ variantId, label, platforms }: Props) {
+export function TikTokUploadButton({ variantId, label, platforms, small = false }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [choices, setChoices] = useState<TikTokChoices | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -108,7 +110,7 @@ export function TikTokUploadButton({ variantId, label, platforms }: Props) {
 
   return (
     <div className="flex flex-col items-start gap-1">
-      <button type="button" onClick={open} className="btn w-full">{label}</button>
+      <button type="button" onClick={open} className={`btn w-full ${small ? "btn-sm max-md:min-h-10" : ""}`}>{label}</button>
       {result.message && (
         <span role="status" className={`max-w-xs text-xs ${result.ok ? "text-ok" : "text-bad"}`}>{result.message}</span>
       )}

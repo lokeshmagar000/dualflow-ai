@@ -4,14 +4,14 @@
  * - Big screens: the menu on the left.
  * - Phones and tablets: a slim top bar plus a bottom tab bar (Home, Ready, Make, Videos, More).
  *   "More" opens the full menu as a drawer.
- * Pages are grouped by how often you need them: every day, for the channel, and control.
+ * Pages are grouped by how often you need them: every day, and control.
  */
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   IconClock, IconDismiss, IconDownload, IconHome, IconMenu, IconMoney,
-  IconPeople, IconSettings, IconSignOut, IconSparkle, IconGrowth, IconUpload, IconVideo, IconBolt,
+  IconPeople, IconSettings, IconSignOut, IconSparkle, IconUpload, IconVideo, IconBolt,
 } from "./icons";
 import { ThemeSwitch } from "./ThemeSwitch";
 
@@ -30,15 +30,9 @@ const GROUPS: { title?: string; items: Item[] }[] = [
     ],
   },
   {
-    title: "Channel",
-    items: [
-      { href: "/growth", label: "Growth plan", icon: IconGrowth },
-      { href: "/channels", label: "Channels", icon: IconPeople },
-    ],
-  },
-  {
     title: "Control",
     items: [
+      { href: "/channels", label: "Channels", icon: IconPeople },
       { href: "/costs", label: "Costs & limits", icon: IconMoney },
       { href: "/settings", label: "Settings", icon: IconSettings },
     ],
