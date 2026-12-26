@@ -23,7 +23,7 @@ export function Card({ children, className = "", title, action, flush = false }:
   return (
     <section className={`card ${flush ? "overflow-hidden" : "p-4 sm:p-5"} ${className}`}>
       {(title || action) && (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className={`mb-3 flex flex-wrap items-center justify-between gap-2 ${flush ? "px-4 pt-4 sm:px-5 sm:pt-5" : ""}`}>
           {title && <h2 className="text-[17px] font-semibold leading-6">{title}</h2>}
           {action}
         </div>
