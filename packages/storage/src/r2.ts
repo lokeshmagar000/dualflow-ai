@@ -131,6 +131,43 @@ export async function r2Size(key: string): Promise<number | null> {
 }
 
 /**
+ * Join files that are already in R2 into one file ("multipart upload"), then delete them.
+ * R2 wants every part except the last to be 5 MB or more and all of the same size, so
+ * `perPart` neighbours are put together into one part. Only a few parts are in memory at a time.
+ */
+export async function r2Join(pieces: string[], key: string, contentType: string, perPart: number): Promise<void> {
+  const started = await check(await r2().fetch(`${objectUrl(key)}?uploads`, { method: "POST", headers: { "content-type": contentType } }), `start of ${key}`);
+  const uploadId = unescapeXml(tagValues(await started.text(), "UploadId")[0] ?? "");
+  if (!uploadId) throw new Error(`R2 gave no upload id for ${key}`);
+  const part = `${objectUrl(key)}?uploadId=${encodeURIComponent(uploadId)}`;
+  try {
+    const groups: string[][] = [];
+    for (let i = 0; i < pieces.length; i += perPart) groups.push(pieces.slice(i, i + perPart));
+    const etags: string[] = new Array(groups.length);
+    let next = 0;
+    // 4 parts at the same time: fast enough for a phone clip, and at most ~32 MB in memory.
+    const worker = async () => {
+      while (next < groups.length) {
+        const n = next++;
+        const body = Buffer.concat(await Promise.all(groups[n]!.map(r2Get)));
+        const res = await check(await r2().fetch(`${part}&partNumber=${n + 1}`, { method: "PUT", body: new Uint8Array(body) }), `part ${n + 1} of ${key}`);
+        etags[n] = res.headers.get("etag") ?? "";
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(4, groups.length) }, worker));
+    const list = etags.map((etag, i) => `<Part><PartNumber>${i + 1}</PartNumber><ETag>${etag}</ETag></Part>`).join("");
+    const end = await check(await r2().fetch(part, { method: "POST", body: `<CompleteMultipartUpload>${list}</CompleteMultipartUpload>` }), `end of ${key}`);
+    // This one request can answer "200 OK" with an error inside.
+    const answer = await end.text();
+    if (answer.includes("<Error>")) throw new Error(`R2 could not join ${key}: ${tagValues(answer, "Message")[0] ?? answer.slice(0, 200)}`);
+  } catch (err) {
+    await r2().fetch(part, { method: "DELETE" }).catch(() => undefined); // give the half-made file back
+    throw err;
+  }
+  await Promise.all(pieces.map((p) => r2Delete(p).catch(() => undefined)));
+}
+
+/**
  * A "presigned" upload address: a normal web address with a signature in it,
  * which lets a browser PUT one file to one key for a short time, WITHOUT knowing our secret key.
  * Used by the bulk upload page, so a big video goes straight to R2 (not through our small free server).

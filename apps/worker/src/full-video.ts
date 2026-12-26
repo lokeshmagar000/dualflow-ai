@@ -13,6 +13,8 @@
  *   FULL_LANGUAGES  "ne,en" (default), or "ne" for Nepali only
  *   FULL_TOPIC=resume  finish a full video whose run was stopped (no new story, no new AI writing)
  *   FULL_TOPIC=remake <story id>  make that story's videos again (Ready page "Remake" button)
+ *   FULL_TOPIC=now     the "Generate now" button with "Full video" chosen: the AI picks a deep Nepal topic.
+ *                      Works with Auto mode off and when this week's full video was already made.
  *   FULL_TOPIC=auto    the WEEKLY full video (Thursday night timer, owner's plan 2026-12-07):
  *                      your oldest waiting idea, otherwise the AI picks a deep Nepal topic.
  *                      It does nothing when a full video was already made in the last 3 days,
@@ -123,6 +125,24 @@ async function weeklyTopic(workspaceId: string): Promise<{ title: string; notes:
     return null;
   }
   if (made > 0) console.log("This week's full video failed: trying once more with a new topic.");
+  return pickFullTopic(workspaceId);
+}
+
+/** "now" (the Generate now button): a topic for one full video, or null when one is being made already. */
+async function topicNow(workspaceId: string): Promise<{ title: string; notes: string } | null> {
+  if (await prisma.budget.findFirst({ where: { workspaceId, paused: true } })) {
+    console.log("Automation is paused (kill switch on the Costs page): no full video.");
+    return null;
+  }
+  if (await prisma.story.count({ where: { workspaceId, format: "LONG", status: "GENERATING" } })) {
+    console.log("A full video is already being made: this run finishes that one and adds no new one.");
+    return null;
+  }
+  return pickFullTopic(workspaceId);
+}
+
+/** The AI picks a topic that is deep enough for a full video and was not used before. */
+async function pickFullTopic(workspaceId: string): Promise<{ title: string; notes: string }> {
   await applyDashboardAiChoice(); // Claude or Gemini, chosen on the dashboard
   const recent = await prisma.topic.findMany({
     where: { workspaceId, source: { not: "UPLOAD" } },
@@ -142,7 +162,7 @@ async function weeklyTopic(workspaceId: string): Promise<{ title: string; notes:
         extra: WEEKLY_FULL_BRIEF,
         hasPersonPhotos: personFirstCheck(),
       }),
-    { label: "Weekly full video topic", isPermanent: (err) => isPermanentError(err) || err instanceof AIQuotaError },
+    { label: "Full video topic", isPermanent: (err) => isPermanentError(err) || err instanceof AIQuotaError },
   );
   if (costs.length) await prisma.costEvent.createMany({ data: costs.map((c) => ({ workspaceId, ...c })) });
   return { title: idea.title, notes: topicNotes(idea) };
@@ -151,13 +171,14 @@ async function weeklyTopic(workspaceId: string): Promise<{ title: string; notes:
 async function main() {
   const command = (process.env.FULL_TOPIC ?? "").trim();
   if (command.toLowerCase() === "resume") return resume();
-  if (command.toLowerCase() === "auto") {
+  const weekly = command.toLowerCase() === "auto";
+  if (weekly || command.toLowerCase() === "now") {
     const ws = await prisma.workspace.upsert({ where: { slug: "default" }, update: {}, create: { slug: "default", name: "DualFlow" } });
-    const picked = await weeklyTopic(ws.id);
+    const picked = weekly ? await weeklyTopic(ws.id) : await topicNow(ws.id);
     if (!picked) return prisma.$disconnect();
-    console.log(`Weekly full video topic: "${picked.title}"`);
+    console.log(`${weekly ? "Weekly full" : "Full"} video topic: "${picked.title}"`);
     process.env.FULL_TOPIC = picked.notes ? `${picked.title} || ${picked.notes}` : picked.title;
-    process.env.FULL_WEEKLY = "true";
+    if (weekly) process.env.FULL_WEEKLY = "true";
   }
   const remakeId = /^remake\s+([a-z0-9]{10,40})$/i.exec(command)?.[1];
   if (remakeId) return remake(remakeId);

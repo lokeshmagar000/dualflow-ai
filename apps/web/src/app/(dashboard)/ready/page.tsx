@@ -25,6 +25,9 @@ const TABS = [
   { key: "all", label: "All" },
 ] as const;
 
+/** Joining a big clip that came in pieces can take a while (My pictures). */
+export const maxDuration = 60;
+
 export default async function ReadyPage({ searchParams }: { searchParams: Promise<{ show?: string; page?: string; open?: string }> }) {
   // open=<story id>: the "Open" links on Home open that topic instead of the first one.
   const { show: rawShow, page: rawPage, open: wanted } = await searchParams;

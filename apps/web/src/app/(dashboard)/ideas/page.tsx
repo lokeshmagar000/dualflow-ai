@@ -9,6 +9,9 @@ import { MyPictures } from "@/components/MyPictures";
 import { nepalTime } from "@/components/UploadStatus";
 import { makeVideo } from "./actions";
 
+/** Joining a big clip that came in pieces can take a while (My pictures). */
+export const maxDuration = 60;
+
 export default async function IdeasPage() {
   let topics: Topic[] = [];
   let auto: AutoStatus | null = null;
@@ -59,7 +62,7 @@ export default async function IdeasPage() {
                       <label className="sr-only" htmlFor={`f-${t.id}`}>Length</label>
                       <select id={`f-${t.id}`} name="format" className="field w-auto">
                         <option value="short">Short</option>
-                        <option value="long">Long</option>
+                        <option value="long">Full (4-5 min)</option>
                       </select>
                     </ActionButton>
                     <div className="basis-full">
@@ -104,7 +107,7 @@ function AutoCard({ auto }: { auto: AutoStatus }) {
           <p className="mt-0.5 text-fg2">
             {auto.perDay} {auto.perDay === 1 ? "story" : "stories"} every night at 1:05 and 1:35 AM Nepal time, plus one full video every Friday morning.
           </p>
-          <p className="mt-0.5 text-[13px] text-fg3">Never more than {auto.perDay} a day: Generate now counts too, and deleting a video does not make room for a new one.</p>
+          <p className="mt-0.5 text-[13px] text-fg3">Never more than {auto.perDay} short videos a day: Generate now counts too, and deleting a video does not make room for a new one.</p>
         </div>
         <AutoSwitch enabled={auto.enabled} />
       </div>
@@ -127,7 +130,6 @@ function AutoCard({ auto }: { auto: AutoStatus }) {
           {auto.waitingIdeas > 0 && (
             <p className="mt-0.5 text-[13px] text-fg3">First it makes your {auto.waitingIdeas} waiting idea{auto.waitingIdeas === 1 ? "" : "s"}, then AI topics.</p>
           )}
-          {auto.generateNowAvailable && <p className="mt-0.5 text-[13px] text-fg3">Generate now makes one extra video, ready in about 15 to 20 minutes.</p>}
         </div>
         <GenerateNowButton available={auto.generateNowAvailable} pipelineUrl={auto.pipelineUrl} missing={auto.missing} />
       </div>

@@ -1,7 +1,7 @@
 "use client";
 /**
  * "My pictures" panel under a story on the Ready page, and under a waiting idea on the Ideas page.
- *  - Add your own real photos (or short .mp4 clips), with a credit line ("Photo: RSS").
+ *  - Add your own real photos (or short .mp4 / .mov clips, straight from the phone), with a credit line ("Photo: RSS").
  *  - Press "Remake video with my pictures": same script and voice, your pictures come first
  *    (lines about the news event first, the rest spread over the video). No AI writing is paid again.
  * On the Ideas page there is no Remake: add pictures, then press "Make video" (the video uses them).
@@ -11,22 +11,11 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { addMyPicture, remakeStory, removeMyPicture, startMyPicture, type PictureTarget } from "@/app/(dashboard)/ready/mypictures-actions";
 
+import { prepareFile, sendDirect, sendInPieces } from "@/lib/send-file";
 import type { MyPictureRow } from "@/lib/api";
 export type { MyPictureRow };
 
-const ACCEPT = "image/jpeg,image/png,image/webp,video/mp4";
-
-/** Send one file to its upload address (R2). */
-function sendFile(url: string, file: File): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("PUT", url);
-    xhr.setRequestHeader("content-type", file.type);
-    xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`The storage said ${xhr.status}.`)));
-    xhr.onerror = () => reject(new Error("The picture could not be sent. Check the R2 CORS rule (docs/bulk-upload.md)."));
-    xhr.send(file);
-  });
-}
+const ACCEPT = "image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,video/mp4,video/quicktime,.mp4,.mov";
 
 export function MyPictures({ id, pictures, target = "stories" }: { id: string; pictures: MyPictureRow[]; target?: PictureTarget }) {
   const isIdea = target === "topics";
@@ -41,18 +30,25 @@ export function MyPictures({ id, pictures, target = "stories" }: { id: string; p
     if (!files?.length) return;
     setMessage(null);
     let added = 0;
-    for (const file of Array.from(files)) {
-      setBusy(`Sending ${file.name}…`);
+    let direct = true; // false once R2 refused this browser: then the rest goes in pieces at once
+    for (const original of Array.from(files)) {
+      const progress = (part: number) => setBusy(`Sending ${original.name}… ${Math.floor(part * 100)}%`);
+      setBusy(`Preparing ${original.name}…`);
       try {
+        const file = await prepareFile(original);
         const start = await startMyPicture(target, id, { fileName: file.name, sizeBytes: file.size, contentType: file.type });
         if (!start.ok) throw new Error(start.error);
         if (!start.uploadUrl) throw new Error("My pictures need the Cloudflare R2 video storage.");
-        await sendFile(start.uploadUrl, file);
-        const saved = await addMyPicture(target, id, { key: start.key, credit: credit.trim(), name: file.name });
+        progress(0);
+        let pieces: number | undefined;
+        if (direct) direct = await sendDirect(start.uploadUrl, file, progress);
+        if (!direct) pieces = await sendInPieces({ target, id, key: start.key }, file, start.pieceBytes, progress);
+        setBusy(`Saving ${original.name}…`);
+        const saved = await addMyPicture(target, id, { key: start.key, credit: credit.trim(), name: original.name, pieces });
         if (!saved.ok) throw new Error(saved.error);
         added++;
       } catch (e) {
-        setMessage({ text: `${file.name}: ${(e as Error).message}`, bad: true });
+        setMessage({ text: `${original.name}: ${(e as Error).message}`, bad: true });
         break;
       }
     }
@@ -91,12 +87,12 @@ export function MyPictures({ id, pictures, target = "stories" }: { id: string; p
       <p className="font-semibold">My pictures</p>
       {isIdea ? (
         <p className="mt-0.5 text-fg2">
-          Add real photos or short .mp4 clips for this idea (yours, or used with permission). Then press Make video: your pictures come
+          Add real photos or short clips (up to 200 MB) for this idea (yours, or used with permission). Then press Make video: your pictures come
           first, news lines first, and the robot finds the rest.
         </p>
       ) : (
         <p className="mt-0.5 text-fg2">
-          Add real photos or short .mp4 clips (yours, or used with permission). They replace the robot&apos;s pictures, news lines first.
+          Add real photos or short clips, up to 200 MB (yours, or used with permission). They replace the robot&apos;s pictures, news lines first.
           Then press Remake: same script and voice, no new AI cost.
         </p>
       )}

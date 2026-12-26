@@ -13,7 +13,8 @@
  *     Finished videos you never mark are deleted after READY_KEEP_DAYS (default 30).
  *  5. Bulk upload videos (uploads/...): deleted once every ticked channel has them, after
  *     RETENTION_DAYS in any case, and after 1 day if no upload uses them (the sending was stopped).
- *  6. Deletes finished job rows older than 30 days, so the database stays small (Neon free: 1 GB).
+ *  6. "My pictures" files that were sent in pieces but never finished: deleted after 1 day.
+ *  7. Deletes finished job rows older than 30 days, so the database stays small (Neon free: 1 GB).
  */
 import { prisma, Prisma } from "@dualflow/db";
 import { deleteFile, listFiles } from "@dualflow/storage";
@@ -89,6 +90,14 @@ async function main() {
       deleted++;
       freedBytes += file.size;
     }
+  }
+
+  // Pieces look like: mypictures/<id>/<random>.mp4.piece-003 (they are joined, then deleted, when all arrived).
+  for (const file of await listFiles("mypictures/")) {
+    if (!/\.piece-\d+$/.test(file.key) || file.modified >= new Date(Date.now() - DAY)) continue;
+    await deleteFile(file.key);
+    deleted++;
+    freedBytes += file.size;
   }
 
   if (goneVideos.size > 0) {

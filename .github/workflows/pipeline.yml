@@ -78,7 +78,7 @@ on:
         type: string
         default: ""
       full_video:
-        description: "FULL VIDEO (4-5 min, wide 16:9) + 2-3 shorts cut from it: the topic (notes may follow after ||). Write resume to finish a full video that was stopped"
+        description: "FULL VIDEO (4-5 min, wide 16:9) + 2-3 shorts cut from it: the topic (notes may follow after ||). Write now = the AI picks the topic, resume = finish a full video that was stopped"
         type: string
         default: ""
       full_sources:
