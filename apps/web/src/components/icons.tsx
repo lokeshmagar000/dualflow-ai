@@ -36,10 +36,6 @@ export const IconUpload = (p: P) => (
 export const IconPeople = (p: P) => (
   <svg {...base} {...p}><circle cx="7.5" cy="7" r="2.75" /><path d="M2.5 16c.4-2.6 2.4-4.25 5-4.25s4.6 1.65 5 4.25" /><circle cx="14" cy="7.5" r="2.25" /><path d="M14 11.75c1.9 0 3.3 1.2 3.5 3.25" /></svg>
 );
-/** Growth plan: an arrow going up. */
-export const IconGrowth = (p: P) => (
-  <svg {...base} {...p}><path d="M3 15.5 8 10.5l3 3 6-6.5M12.5 7h4.5v4.5" /></svg>
-);
 export const IconMoney = (p: P) => (
   <svg {...base} {...p}><rect x="2.5" y="5" width="15" height="10" rx="2" /><circle cx="10" cy="10" r="2" /><path d="M5.5 8v4M14.5 8v4" /></svg>
 );

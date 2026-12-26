@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { api, type AutoStatus, type PoliticsStatus, type Topic } from "@/lib/api";
+import { api, type AutoStatus, type GrowthStatus, type PoliticsStatus, type Topic } from "@/lib/api";
 import { ApiError, Card, FoldCard, Notice, PageHeader, StatusBadge } from "@/components/ui";
 import { AutoSwitch, GenerateNowButton } from "@/components/AutoControls";
 import { PoliticsGenerateNow, PoliticsSeriesForm, PoliticsSwitch } from "@/components/PoliticsControls";
+import { GrowthSeriesForm, GrowthSwitch } from "@/components/SeriesControls";
 import { ActionButton } from "@/components/ActionButton";
 import { IdeaForm } from "@/components/IdeaForm";
 import { MyPictures } from "@/components/MyPictures";
@@ -16,12 +17,14 @@ export default async function IdeasPage() {
   let topics: Topic[] = [];
   let auto: AutoStatus | null = null;
   let politics: PoliticsStatus | null = null;
+  let series: GrowthStatus | null = null;
   try {
     // All at the same time. If the automatic-videos part fails (older API), the page still works.
-    [topics, auto, politics] = await Promise.all([
+    [topics, auto, politics, series] = await Promise.all([
       api<Topic[]>("/topics"),
       api<AutoStatus>("/auto").catch(() => null),
       api<PoliticsStatus>("/politics").catch(() => null),
+      api<GrowthStatus>("/growth").catch(() => null),
     ]);
   } catch (e) {
     return (<><PageHeader title="Ideas & auto mode" /><ApiError error={e} /></>);
@@ -78,6 +81,7 @@ export default async function IdeasPage() {
 
       {/* Needed only sometimes, so one line each until you open them. */}
       <div className="mt-4 space-y-4">
+        {series && <SeriesCard status={series} />}
         {politics && <PoliticsCard status={politics} />}
         {used.length > 0 && (
           <FoldCard title={`Topics already used (${used.length})`} text="So you can see what was made before.">
@@ -134,6 +138,25 @@ function AutoCard({ auto }: { auto: AutoStatus }) {
         <GenerateNowButton available={auto.generateNowAvailable} pipelineUrl={auto.pipelineUrl} missing={auto.missing} />
       </div>
     </section>
+  );
+}
+
+/** The numbered series ("Nepal Fact #12") the AI makes episodes of, in turns. Before, these were on the Growth plan page. */
+function SeriesCard({ status }: { status: GrowthStatus }) {
+  return (
+    <FoldCard title="Numbered series" text={`Every AI topic is the next episode, like Nepal Fact #12. ${status.series.length} of ${status.allSeries.length} series in use. Open to choose them.`}
+      state={status.enabled ? <span className="text-ok">On</span> : "Off"}>
+      <div className="flex flex-wrap items-start justify-between gap-4 p-4 sm:p-5">
+        <p className="min-w-[15rem] max-w-2xl flex-1 text-fg2">
+          The number goes at the end of the title, in the video and on the thumbnail, so viewers find the other episodes.
+          Your own ideas and the news videos are not part of a series.
+        </p>
+        <GrowthSwitch enabled={status.enabled} />
+      </div>
+      <div className="border-t border-stroke p-4 sm:p-5">
+        <GrowthSeriesForm all={status.allSeries} ticked={status.series} />
+      </div>
+    </FoldCard>
   );
 }
 

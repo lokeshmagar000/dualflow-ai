@@ -2,6 +2,8 @@
  * "Ready to upload" page: finished videos you download and upload yourself.
  *
  *   GET  /ready?show=waiting|uploaded|all&page=1   finished stories, newest first, 10 per page
+ *        &day=2026-12-26 &kind=short|full &left=ne|en &q=words   filters (ready-filter.ts)
+ *        &open=<id>                              without a page: the page that holds this topic
  *   GET  /ready/count                              { waiting } = topics still to upload (menu number)
  *   GET  /ready/zip?show=waiting|uploaded|all      "Download all": every video of that tab in one .zip
  *   GET  /ready/zip?story=<id>                     "Download this topic": only that topic's Nepali + English pair
@@ -20,6 +22,7 @@ import { contentTypeFor, downloadUrlFor, fileExists, fileSize, readFile, readStr
 import { captionText, contentRules, descriptionText, titleText, requiredCredits, sourceLines, sourceLinks, sourcesLine, sourceNames, videoTextFile, type FactSource, shortDescription, facebookCheck, GROWTH_CATEGORY, growthSeries, pinnedComment, postAtFor, seriesLabel, seriesPlaylist, slotOfDay, textDigits, postTextDigits, type Language } from "@dualflow/shared";
 import { personCheckNote, type PersonCheck, POLITICS_CATEGORY, politicsSeries, sourceName, THUMBNAIL_SIZE_NAMES, thumbnailKeyFor, type ThumbnailSizeName } from "@dualflow/shared";
 import { getDefaultWorkspace } from "../workspace";
+import { countTopics, filterTopics, pageOfTopic, readFilter } from "../ready-filter";
 
 const KINDS = ["video", "thumbnail", "srt", "clip", "clipthumb", "text"] as const;
 type Kind = (typeof KINDS)[number];
@@ -192,52 +195,58 @@ export async function readyRoutes(app: FastifyInstance) {
     return { waiting: await prisma.story.count({ where: storyFilterFor(ws.id, "waiting") }) };
   });
 
-  app.get<{ Querystring: { show?: string; page?: string } }>("/ready", async (req) => {
+  app.get<{ Querystring: { show?: string; page?: string; day?: string; kind?: string; left?: string; q?: string; open?: string } }>("/ready", async (req) => {
     const ws = await getDefaultWorkspace();
     const show = req.query.show ?? "waiting";
-    const page = Math.max(1, Math.floor(Number(req.query.page) || 1));
-    const where = storyFilterFor(ws.id, show);
-
-    // Both questions go to the database at the same time.
-    const [total, stories, videoCount] = await Promise.all([
-      prisma.story.count({ where }),
+    // 1. A small line for every topic of the tab: the filters and their numbers need all of them.
+    const [index, videoCount] = await Promise.all([
       prisma.story.findMany({
-        where,
-        select: {
-          id: true,
-          status: true,
-          format: true,
-          createdAt: true,
-          topic: { select: { title: true, source: true, category: true, series: true, episode: true, sources: true } },
-          research: true, // read for the sources and the person photo check
-          myPictures: true,
-          variants: {
-            orderBy: { language: "asc" }, // "en" first, then "ne"
-            select: {
-              id: true,
-              language: true,
-              title: true,
-              description: true,
-              hashtags: true,
-              durationSec: true,
-              outputKey: true,
-              manualUploadedAt: true,
-              clips: true,
-              style: true, // the comment question (growth plan)
-              thumbnails: { select: { storageKey: true, sizes: true }, orderBy: { createdAt: "desc" }, take: 1 },
-              subtitles: { select: { id: true }, take: 1 },
-              // Where this video was sent with the Upload buttons (or by Auto upload).
-              publications: { select: { status: true, postUrl: true, error: true, scheduledAt: true, channel: { select: { name: true, platform: true } } } },
-            },
-          },
-        },
+        where: storyFilterFor(ws.id, show),
+        select: { id: true, createdAt: true, format: true, topic: { select: { title: true } }, variants: { select: { language: true, title: true, outputKey: true, manualUploadedAt: true } } },
         orderBy: { createdAt: "desc" },
-        skip: (page - 1) * PAGE_SIZE,
-        take: PAGE_SIZE,
       }),
-      // For the "Download all" button: how many video files this tab has.
+      // For the "Download all" button: how many video files this tab has (the filters do not change that button).
       prisma.variant.count({ where: { ...variantFilterFor(show), outputKey: { not: null }, story: storyFilterFor(ws.id, show) } }),
     ]);
+    const found = filterTopics(index, readFilter(req.query));
+    const total = found.length;
+    const askedPage = Math.floor(Number(req.query.page)) || pageOfTopic(found, req.query.open, PAGE_SIZE) || 1;
+    // A page that does not exist any more (you just marked its last topic) shows the last page, not an empty one.
+    const page = Math.min(Math.max(1, askedPage), Math.max(1, Math.ceil(total / PAGE_SIZE)));
+
+    // 2. Everything about the topics of the open page.
+    const stories = await prisma.story.findMany({
+      where: { id: { in: found.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((s) => s.id) } },
+      select: {
+        id: true,
+        status: true,
+        format: true,
+        createdAt: true,
+        topic: { select: { title: true, source: true, category: true, series: true, episode: true, sources: true } },
+        research: true, // read for the sources and the person photo check
+        myPictures: true,
+        variants: {
+          orderBy: { language: "asc" }, // "en" first, then "ne"
+          select: {
+            id: true,
+            language: true,
+            title: true,
+            description: true,
+            hashtags: true,
+            durationSec: true,
+            outputKey: true,
+            manualUploadedAt: true,
+            clips: true,
+            style: true, // the comment question (growth plan)
+            thumbnails: { select: { storageKey: true, sizes: true }, orderBy: { createdAt: "desc" }, take: 1 },
+            subtitles: { select: { id: true }, take: 1 },
+            // Where this video was sent with the Upload buttons (or by Auto upload).
+            publications: { select: { status: true, postUrl: true, error: true, scheduledAt: true, channel: { select: { name: true, platform: true } } } },
+          },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+    });
 
     // "Post at": the day's 1st short goes in the morning slot, the 2nd in the evening slot.
     // Look at every short made on the days of this page, so the order is right across tabs and pages.
@@ -294,7 +303,7 @@ export async function readyRoutes(app: FastifyInstance) {
         };
       }),
     );
-    return { stories: withPictures, total, page, pageSize: PAGE_SIZE, videoCount: Math.min(videoCount, ZIP_MAX_VIDEOS) };
+    return { stories: withPictures, total, page, pageSize: PAGE_SIZE, videoCount: Math.min(videoCount, ZIP_MAX_VIDEOS), tab: countTopics(index) };
   });
 
   /**

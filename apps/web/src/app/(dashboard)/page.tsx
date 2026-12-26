@@ -34,13 +34,15 @@ export default async function HomePage() {
   const waiting = ready?.total ?? 0;
   const all = videosToPost(ready);
   const slots = postingOrder(all.slice(0, MAX_VIDEOS));
+  // The API sends the newest 10 topics, so count the rest from its total, not from the list.
+  const more = Math.max(all.length, ready?.videoCount ?? 0) - Math.min(all.length, MAX_VIDEOS);
 
   return (
     <>
       <PageHeader title={greeting()} subtitle={`${longDay(new Date())}, Nepal time`}
         actions={waiting > 0 ? <Link href="/ready" className="btn btn-primary"><IconDownload className="h-4 w-4" /> Ready to upload ({waiting})</Link> : undefined} />
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_280px]">
         <div className="min-w-0">
           <GroupTitle>Post these, in this order</GroupTitle>
           {!ready ? (
@@ -54,10 +56,10 @@ export default async function HomePage() {
               {slots.map((slot) => <SlotRow key={slot.key} slot={slot} />)}
             </Card>
           )}
-          {all.length > MAX_VIDEOS && <p className="mt-3"><Link href="/ready" className="link font-semibold">{all.length - MAX_VIDEOS} more on Ready to upload</Link></p>}
+          {ready && more > 0 && <p className="mt-3"><Link href="/ready" className="link font-semibold">{more} more on Ready to upload</Link></p>}
         </div>
 
-        <div className="space-y-4 lg:pt-[42px]">
+        <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-1 xl:pt-[42px]">
           <TonightCard auto={auto} paused={costs.paused} making={making} />
           <LimitsCard costs={costs} pipeline={pipeline} />
         </div>

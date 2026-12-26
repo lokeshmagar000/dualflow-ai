@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { api, type ReadyPage as ReadyData, type ReadyStory, type ReadyVariant } from "@/lib/api";
 import { clockText, dayKey, lengthText, longDay, shortDay } from "@/lib/nepal-time";
-import { ApiError, EmptyState, GroupTitle, LangBadge, nepaliFirst, Notice, PageHeader, Tabs } from "@/components/ui";
+import { ApiError, EmptyState, LangBadge, nepaliFirst, Notice, PageHeader, Tabs } from "@/components/ui";
 import { LanguageLanes, TextLine, TopicCard, VideoPreview } from "@/components/ReadyTopic";
+import { ReadyFilters } from "@/components/ReadyFilters";
+import { readyHref, type ReadyQuery } from "@/lib/ready-query";
 import { nepalTime } from "@/components/UploadStatus";
 import { DeleteStoryButton } from "@/components/DeleteStoryButton";
 import { ActionButton } from "@/components/ActionButton";
@@ -10,14 +12,14 @@ import { IconCheck, IconChevronLeft, IconChevronRight, IconDownload, IconOpen, I
 import { setUploaded, uploadAll } from "./actions";
 import { UploadButtons } from "@/components/UploadButtons";
 import { MyPictures } from "@/components/MyPictures";
-import { ShortsPinnedComment } from "@/components/GrowthControls";
+import { ShortsPinnedComment } from "@/components/SeriesControls";
 import { descriptionText, LONG_LINK_PLACEHOLDER, pinnedComment } from "@dualflow/shared";
 
 /**
- * Ready to upload: every finished topic, grouped by the day it was made.
- * One topic is open, the rest are one line each. An open topic has one lane per language:
- * the picture (press Play), the texts to copy, and the downloads. Upload it yourself,
- * then press "Mark as uploaded".
+ * Ready to upload: every finished topic, one short line each, grouped by the day it was made.
+ * Open a topic to get one lane per language: the picture (press Play), the texts to copy, and the
+ * downloads. Upload it yourself, then press "Mark as uploaded".
+ * The filters only hide topics on the screen, and the page always says how many are hidden.
  */
 const TABS = [
   { key: "waiting", label: "Waiting" },
@@ -28,18 +30,25 @@ const TABS = [
 /** Joining a big clip that came in pieces can take a while (My pictures). */
 export const maxDuration = 60;
 
-export default async function ReadyPage({ searchParams }: { searchParams: Promise<{ show?: string; page?: string; open?: string }> }) {
-  // open=<story id>: the "Open" links on Home open that topic instead of the first one.
-  const { show: rawShow, page: rawPage, open: wanted } = await searchParams;
+/** Finished videos you never mark are deleted after 30 days (worker: cleanup.ts). Warn in the last week. */
+const KEEP_DAYS = 30;
+const WARN_DAYS = 7;
+
+type Search = { show?: string; page?: string; open?: string; day?: string; kind?: string; left?: string; q?: string };
+
+export default async function ReadyPage({ searchParams }: { searchParams: Promise<Search> }) {
+  // open=<story id>: the "Open" links on Home open that topic, on whatever page it is.
+  const { show: rawShow, page: rawPage, open: wanted, day, kind, left, q } = await searchParams;
   const show = TABS.some((t) => t.key === rawShow) ? rawShow! : "waiting";
-  const page = Math.max(1, Number(rawPage) || 1);
+  const query: ReadyQuery = { show, day, kind, left, q: q?.trim() || undefined };
+  const filtered = Boolean(query.day || query.kind || query.left || query.q);
   let data: ReadyData;
   let canUpload = false; // true when at least one channel is connected (Channels page)
   const platformsByLang: Record<string, string[]> = {}; // connected platforms per language (for "Choose platforms")
   try {
     // Only 10 stories at a time (one "page"), so the page loads fast.
     const [ready, connect] = await Promise.all([
-      api<ReadyData>(`/ready?show=${show}&page=${page}`),
+      api<ReadyData>(`/ready?${apiQuery(query, rawPage, wanted)}`),
       api<{ channels?: { connected: boolean; platform?: string; language?: string }[] }>("/connect").catch(() => null),
     ]);
     data = ready;
@@ -64,25 +73,30 @@ export default async function ReadyPage({ searchParams }: { searchParams: Promis
   const videoCount = data.videoCount ?? 0;
   const pages = Math.max(1, Math.ceil(total / pageSize));
 
-  const openId = stories.some((s) => s.id === wanted) ? wanted : stories[0]?.id;
+  const page = data.page ?? 1;
+  const tab = data.tab ?? { total, days: [], short: 0, full: 0, left: { ne: 0, en: 0 } };
+
+  // Everything starts closed, so you see all topics at once. Only one topic on the page = it is open.
+  const openId = stories.some((s) => s.id === wanted) ? wanted : stories.length === 1 ? stories[0]!.id : undefined;
   const videos = videoCount || stories.reduce((n, s) => n + (s.variants ?? []).filter((v) => v.outputKey).length, 0);
 
   return (
     <>
       <PageHeader
         title="Ready to upload"
-        subtitle={total > 0
-          ? `${total} ${total === 1 ? "topic" : "topics"}, ${videos} ${videos === 1 ? "video" : "videos"}.${show === "waiting" ? " Download, paste the text, then mark as uploaded." : ""}`
+        subtitle={tab.total > 0
+          ? `${count(tab.total, "topic")}, ${count(videos, "video")}`
           : undefined}
-        actions={videoCount > 0 ? (
+        // These two are about the whole tab, so they step aside while a filter is on.
+        actions={videoCount > 0 && !filtered ? (
           <>
             {canUpload && show === "waiting" && (
               <ActionButton action={uploadAll} label={<><IconUpload className="h-4 w-4" /> Upload all to my channels</>}
-                pendingLabel="Adding…" className="btn" showOk align="end" />
+                pendingLabel="Adding…" className="btn btn-sm max-md:min-h-10" showOk align="end" />
             )}
             {/* A plain link: the browser shows the download progress. */}
-            <a href={`/download/all?show=${show}`} className="btn btn-primary" title="A Nepali and an English folder: each video with its thumbnail, subtitles and text file. A big zip takes a few minutes.">
-              <IconDownload className="h-4 w-4" /> Download all ({videoCount}) as .zip
+            <a href={`/download/all?show=${show}`} className="btn btn-sm max-md:min-h-10" title="A Nepali and an English folder: each video with its thumbnail, subtitles and text file. A big zip takes a few minutes.">
+              <IconDownload className="h-4 w-4" /> Download all ({videoCount})
             </a>
           </>
         ) : undefined}
@@ -102,9 +116,13 @@ export default async function ReadyPage({ searchParams }: { searchParams: Promis
         </Notice>
       )}
 
-      <Tabs label="Show" items={TABS.map((t) => ({ href: `/ready?show=${t.key}`, label: t.label, active: show === t.key, count: show === t.key ? total : undefined }))} />
+      <Tabs label="Show" items={TABS.map((t) => ({ href: `/ready?show=${t.key}`, label: t.label, active: show === t.key, count: show === t.key ? tab.total : undefined }))} />
 
-      {stories.length === 0 && (
+      {tab.total > 0 && data.tab && (
+        <ReadyFilters query={query} tab={data.tab} shown={total} today={dayKey(new Date())} />
+      )}
+
+      {stories.length === 0 && !filtered && (
         <EmptyState title={show === "waiting" ? "Nothing waiting for upload" : "No videos here yet"}
           action={show === "waiting" ? <Link href="/ideas" className="btn">Make a video now</Link> : undefined}>
           {show === "waiting"
@@ -113,27 +131,59 @@ export default async function ReadyPage({ searchParams }: { searchParams: Promis
         </EmptyState>
       )}
 
-      {byDay(stories).map(({ day, list }) => (
-        <section key={day} className="mt-7">
-          <GroupTitle>{day === dayKey(new Date()) ? "Today, " : ""}{longDay(list[0]!.createdAt)}</GroupTitle>
-          <div className="space-y-3.5">
-            {list.map((s) => <Topic key={s.id} s={s} startOpen={s.id === openId} canUpload={canUpload} platformsByLang={platformsByLang} />)}
-          </div>
-        </section>
-      ))}
+      {/* One group per day: the date stands beside its topics on wide screens and above them on small ones. */}
+      <div className="space-y-6 xl:space-y-5">
+        {byDay(stories).map(({ day, list }) => (
+          <section key={day} aria-label={longDay(list[0]!.createdAt)} className="xl:grid xl:grid-cols-[92px_minmax(0,1fr)] xl:gap-x-5">
+            <DayTitle day={day} iso={list[0]!.createdAt} topics={(!filtered && tab.days.find((d) => d.day === day)?.count) || list.length} />
+            <div className="space-y-2.5">
+              {list.map((s) => <Topic key={s.id} s={s} startOpen={s.id === openId} canUpload={canUpload} platformsByLang={platformsByLang} />)}
+            </div>
+          </section>
+        ))}
+      </div>
 
       {/* Page buttons: only shown when there are more than 10 stories. */}
       {pages > 1 && (
         <nav aria-label="Pages" className="mt-6 flex items-center justify-center gap-3">
-          {page > 1 && <Link href={`/ready?show=${show}&page=${page - 1}`} className="btn"><IconChevronLeft className="h-4 w-4" /> Newer</Link>}
-          <span className="text-fg3">Page {page} of {pages}</span>
-          {page < pages && <Link href={`/ready?show=${show}&page=${page + 1}`} className="btn">Older <IconChevronRight className="h-4 w-4" /></Link>}
+          {page > 1 && <Link href={readyHref({ ...query, page: page - 1 })} className="btn"><IconChevronLeft className="h-4 w-4" /> Newer</Link>}
+          <span className="text-fg3">Topics {(page - 1) * pageSize + 1} to {Math.min(page * pageSize, total)} of {total}</span>
+          {page < pages && <Link href={readyHref({ ...query, page: page + 1 })} className="btn">Older <IconChevronRight className="h-4 w-4" /></Link>}
         </nav>
       )}
 
       <p className="mt-6 text-[13px] text-fg3">
         Files are deleted 7 days after both languages are marked as uploaded, or 30 days after they were made. The story text stays.
       </p>
+    </>
+  );
+}
+
+/** The question for the API: the tab, the filters and the page (or the topic that should be open). */
+function apiQuery(query: ReadyQuery, page: string | undefined, open: string | undefined): string {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries({ ...query, page, open })) if (typeof v === "string" && v) p.set(k, v);
+  return p.toString();
+}
+
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** The day of a group: "Today, Saturday 26 December" on small screens, a calendar-like date beside the topics on wide ones. */
+function DayTitle({ day, iso, topics }: { day: string; iso: string; topics: number }) {
+  const today = day === dayKey(new Date());
+  const [weekday, date, month] = shortDay(iso).split(" ");
+  return (
+    <>
+      <h2 className="mb-2.5 flex flex-wrap items-baseline justify-between gap-x-3 xl:hidden">
+        <span className="display text-[23px] leading-7">{today ? "Today, " : ""}{longDay(iso)}</span>
+        <span className="text-[13px] text-fg3">{count(topics, "topic")}</span>
+      </h2>
+      {/* The same day for the eyes only: screen readers get the heading of the section. */}
+      <div aria-hidden className="hidden self-start pt-2 xl:sticky xl:top-6 xl:block">
+        <p className="display text-[46px] leading-[42px]">{date}</p>
+        <p className="mt-1 font-semibold">{month}, {weekday}</p>
+        <p className="text-[13px] text-fg3">{today ? <span className="font-semibold text-ok">Today</span> : count(topics, "topic")}</p>
+      </div>
     </>
   );
 }
@@ -160,6 +210,13 @@ function postAtText(postAt: string, madeAt: string): string {
   return dayKey(postAt) === dayKey(madeAt) ? clockText(postAt) : `${shortDay(postAt)}, ${clockText(postAt)}`;
 }
 
+/** Whole days until the files of this topic are deleted; null = more than a week, or already uploaded. */
+function daysLeft(s: ReadyStory): number | null {
+  if (!s.variants.some((v) => v.outputKey && !v.manualUploadedAt)) return null;
+  const left = Math.ceil((Date.parse(s.createdAt) + KEEP_DAYS * 864e5 - Date.now()) / 864e5);
+  return left <= WARN_DAYS ? Math.max(0, left) : null;
+}
+
 /** One topic: its line, and (when open) the notes, one lane per language and "My pictures". */
 function Topic({ s, startOpen, canUpload, platformsByLang }: { s: ReadyStory; startOpen: boolean; canUpload: boolean; platformsByLang: Record<string, string[]> }) {
   const title = s.topic?.title ?? "Untitled";
@@ -168,42 +225,54 @@ function Topic({ s, startOpen, canUpload, platformsByLang }: { s: ReadyStory; st
   const clips = Math.max(0, ...variants.map((v) => v.clips?.length ?? 0));
   const seconds = variants.find((v) => v.durationSec != null)?.durationSec;
   const name = { ne: "नेपाली", en: "English" };
+  const files = variants.filter((v) => v.outputKey);
+  const left = daysLeft(s);
   return (
     <TopicCard
       title={title}
+      titleNe={variants.find((v) => v.language === "ne")?.title ?? undefined}
       startOpen={startOpen}
       meta={
         <>
-          {s.politics && <span className="rounded-md bg-[#C8102E] px-2 text-xs font-semibold leading-[22px] text-white">{s.politics.series}</span>}
-          {s.series && <span className="rounded-md px-2 text-xs font-semibold leading-[22px]" style={{ background: s.series.color, color: s.series.ink }}>{s.series.label}</span>}
+          <span className={`badge ${wide ? "bg-ink text-on-ink" : "bg-subtle2 text-fg2"}`}>{wide ? "Full video" : "Short"}{seconds ? `, ${lengthText(seconds)}` : ""}</span>
+          {s.politics && <span className="badge bg-[#C8102E] text-white">{s.politics.series}</span>}
+          {s.series && <span className="badge" style={{ background: s.series.color, color: s.series.ink }}>{s.series.label}</span>}
           {(s.politics || s.personNote) && <span className="badge bg-warn-tint text-warn">Check before you post</span>}
-          <span>
-            {wide && `Full video${seconds ? `, ${lengthText(seconds)}` : ""}${clips ? `, with ${clips} ${clips === 1 ? "short" : "shorts"} in each language` : ""}. `}
-            Made at {clockText(s.createdAt)}, {s.politics ? "Nepal News & Politics" : s.topic?.source === "DIRECTOR" ? "topic picked by AI" : "your idea"}.
-          </span>
+          {left !== null && <span className="badge bg-bad-tint text-bad">{left === 0 ? "Files are deleted today" : `Files are deleted in ${count(left, "day")}`}</span>}
+          <span className="text-[13px]">Made {clockText(s.createdAt)}{clips > 0 && `, with ${count(clips, "short")} in each language`}</span>
         </>
       }
-      details={<Link href={`/content/${s.id}`} className="link">Script and voice</Link>}
+      details={
+        <span className="text-[13px]">
+          {s.politics ? "Nepal News & Politics" : s.topic?.source === "DIRECTOR" ? "Topic picked by AI" : "Your idea"}. <Link href={`/content/${s.id}`} className="link">Script and voice</Link>
+        </span>
+      }
       pictures={variants.map((v) => {
         const src = pictureOf(v);
-        const shape = `${wide ? "w-[84px] aspect-video sm:w-28" : "w-[44px] aspect-[9/16] sm:w-[54px]"} rounded-lg bg-subtle2 ${v.language === "en" ? "max-sm:hidden" : ""}`;
+        const shape = `${wide ? "w-[84px] aspect-video" : "w-[38px] aspect-[9/16]"} rounded-md bg-subtle2 ${v.language === "en" ? "max-sm:hidden" : ""}`;
         // eslint-disable-next-line @next/next/no-img-element
         return src ? <img key={v.id} src={src} alt="" loading="lazy" className={`${shape} object-cover`} /> : <span key={v.id} className={shape} />;
       })}
       times={variants.map((v) => (
-        <span key={v.id} className="flex items-center gap-1.5">
+        <span key={v.id} className="flex items-center gap-1.5 text-[13px]">
           <LangBadge lang={v.language} />
-          {v.manualUploadedAt ? <span className="badge bg-ok-tint text-ok">uploaded</span>
-            : v.postAt && <span className="badge bg-gold-tint text-gold">{postAtText(v.postAt, s.createdAt)}</span>}
+          {v.manualUploadedAt ? <span className="font-semibold text-ok">Uploaded ✓</span>
+            : !v.outputKey ? <span className="text-fg3">file deleted</span>
+              : v.postAt && <span className="font-semibold text-gold">Post {postAtText(v.postAt, s.createdAt)}</span>}
         </span>
       ))}
-      download={variants.some((v) => v.outputKey) && (
+      download={files.length > 0 && (
         // Only THIS topic: its Nepali + English video, thumbnails, subtitles and text files.
-        <a href={`/download/all?story=${s.id}`} className="btn flex-1 md:flex-none" title="One .zip with only this topic: Nepali + English video, thumbnails, subtitles and text">
-          <IconDownload className="h-4 w-4" /> Download this topic (.zip)
-        </a>
+        <div className="flex-1 md:flex-none">
+          <a href={`/download/all?story=${s.id}`} className="btn btn-primary btn-sm w-full max-md:min-h-10" title="One .zip with only this topic: its videos, thumbnails, subtitles and text files">
+            <IconDownload className="h-4 w-4" /> Download this topic
+          </a>
+          <p className="mt-1 text-center text-xs text-fg3">
+            {files.length === 1 ? `Only the ${files[0]!.language === "ne" ? "Nepali" : "English"} video, in one .zip` : "नेपाली + English in one .zip"}
+          </p>
+        </div>
       )}
-      remove={<DeleteStoryButton storyId={s.id} title={title} />}
+      remove={<DeleteStoryButton storyId={s.id} title={title} small />}
     >
       {/* FULL VIDEO V2: too few real photos of the person this video is about. */}
       {s.personNote && (
@@ -228,8 +297,10 @@ function Topic({ s, startOpen, canUpload, platformsByLang }: { s: ReadyStory; st
         </div>
       )}
       <LanguageLanes
+        sideBySide={!wide}
         lanes={variants.map((v) => ({
           lang: v.language,
+          done: Boolean(v.manualUploadedAt),
           label: `${name[v.language]}${v.manualUploadedAt ? " ✓" : v.postAt ? `, ${postAtText(v.postAt, s.createdAt)}` : ""}`,
           content: <VideoLane v={v} canUpload={canUpload} platforms={platformsByLang[v.language] ?? []} wide={wide} madeAt={s.createdAt} />,
         }))}
@@ -252,9 +323,9 @@ function VideoLane({ v, canUpload, platforms, wide, madeAt }: { v: ReadyVariant;
   const langName = v.language === "ne" ? "Nepali" : "English";
 
   return (
-    <div className={`px-3.5 py-4 sm:px-5 sm:py-5 ${v.manualUploadedAt ? "bg-ok-tint" : ""}`}>
-      <div className={`grid gap-x-3.5 gap-y-4 md:grid-rows-[auto_1fr] md:gap-x-6 ${wide ? "md:grid-cols-[240px_minmax(0,1fr)_204px]" : "grid-cols-[134px_minmax(0,1fr)] md:grid-cols-[176px_minmax(0,1fr)_204px]"}`}>
-        <div className="md:row-span-2">
+    <div className={`h-full px-3.5 py-4 sm:px-5 ${v.manualUploadedAt ? "bg-ok-tint" : ""}`}>
+      <div className={`grid gap-x-4 gap-y-3.5 ${wide ? "md:grid-cols-[208px_minmax(0,1fr)]" : "grid-cols-[104px_minmax(0,1fr)]"}`}>
+        <div className="self-start md:row-span-3">
           {hasVideo ? (
             <VideoPreview src={`/download/${v.id}/video?inline=1`} poster={poster} wide={wide}
               label={`the ${langName} video`} length={v.durationSec != null ? lengthText(v.durationSec) : undefined} />
@@ -265,39 +336,35 @@ function VideoLane({ v, canUpload, platforms, wide, madeAt }: { v: ReadyVariant;
           )}
         </div>
 
-        {/* Downloads: the video first, then its small files. */}
-        <div className="flex flex-col gap-2 md:col-start-3 md:gap-0">
-          {hasVideo && (
-            <a href={`/download/${v.id}/video`} className="btn btn-primary min-h-12 md:mb-2 md:min-h-11">
-              <IconDownload className="h-4 w-4" /> Download video
+        {/* Downloads: the video first, then its small files. Beside the picture on phones, under the texts on big screens. */}
+        <div className="flex flex-col gap-1.5 md:order-3 md:col-start-2 md:flex-row md:flex-wrap">
+          {hasVideo && <a href={`/download/${v.id}/video`} className={FILE}><IconDownload className="h-4 w-4" /> Video</a>}
+          {hasThumb && (
+            <a href={`/download/${v.id}/thumbnail`} className={FILE} title={wide ? "1280x720 (16:9) for the full YouTube video" : "1080x1920 (9:16) for Shorts, Reels and TikTok"}>
+              <IconDownload className="h-4 w-4" /> Thumbnail
             </a>
           )}
-          {hasThumb && (
-            <div className="flex items-center gap-1 max-md:gap-2 md:border-b md:border-stroke">
-              <a href={`/download/${v.id}/thumbnail`} className={FILE} title={wide ? "1280x720 (16:9) for the full YouTube video" : "1080x1920 (9:16) for Shorts, Reels and TikTok"}>
-                <IconDownload className="h-4 w-4" /> Thumbnail
-              </a>
-              <a href={`/download/${v.id}/thumbnail?inline=1`} target="_blank" rel="noreferrer" aria-label={`Open the ${langName} thumbnail full size`} title="Open full size"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] text-fg3 hover:bg-hover max-md:hidden">
-                <IconOpen className="h-4 w-4" />
-              </a>
-            </div>
-          )}
           {hasVideo && (v.subtitles?.length ?? 0) > 0 && (
-            <a href={`/download/${v.id}/srt`} className={`${FILE} md:border-b md:border-stroke`}><IconDownload className="h-4 w-4" /> Subtitles (.srt)</a>
+            <a href={`/download/${v.id}/srt`} className={FILE}><IconDownload className="h-4 w-4" /> Subtitles</a>
           )}
           {/* The ONE text file: Title, Description, Hashtags, Sources (same as in the zip). */}
-          <a href={`/download/${v.id}/text`} className={FILE} title="One .txt: Title, Description, Hashtags, Sources"><IconDownload className="h-4 w-4" /> Text file (.txt)</a>
+          <a href={`/download/${v.id}/text`} className={FILE} title="One .txt: Title, Description, Hashtags, Sources"><IconDownload className="h-4 w-4" /> Text file</a>
+          {hasThumb && (
+            <a href={`/download/${v.id}/thumbnail?inline=1`} target="_blank" rel="noreferrer" aria-label={`Open the ${langName} thumbnail full size`} title="Open the thumbnail full size"
+              className="btn btn-subtle btn-sm w-8 px-0 max-md:hidden">
+              <IconOpen className="h-4 w-4 text-fg3" />
+            </a>
+          )}
         </div>
 
-        <div className={`min-w-0 md:col-start-2 md:row-span-2 md:row-start-1 ${wide ? "" : "max-md:col-span-2"}`}>
-          <div className="mb-3 flex flex-wrap items-center gap-2">
+        <div className={`min-w-0 md:order-2 md:col-start-2 ${wide ? "" : "max-md:col-span-2"}`}>
+          <div className="mb-2 flex flex-wrap items-center gap-2">
             <LangBadge lang={v.language} />
             {v.postAt && !v.manualUploadedAt && (
-              // Growth plan: the best time for this channel (Nepal time).
-              <Link href="/growth" className="badge bg-gold-tint text-gold" title="Best time for your channel, from the Growth plan">
+              // The best time for this channel (packages/shared/src/growth.ts), in Nepal time.
+              <span className="badge bg-gold-tint text-gold" title="The best time for this channel, Nepal time">
                 Post at {postAtText(v.postAt, madeAt)}
-              </Link>
+              </span>
             )}
             {v.facebook && <FacebookCheck check={v.facebook} />}
           </div>
@@ -311,10 +378,10 @@ function VideoLane({ v, canUpload, platforms, wide, madeAt }: { v: ReadyVariant;
           </div>
         </div>
 
-        <div className={`flex flex-col gap-2 md:col-start-3 md:self-end ${wide ? "" : "max-md:col-span-2"}`}>
+        <div className={`flex flex-col gap-2 md:order-4 md:col-start-2 md:flex-row md:flex-wrap md:items-end md:justify-between md:border-t md:border-stroke md:pt-3 ${wide ? "" : "max-md:col-span-2"}`}>
           {hasVideo && canUpload && (
             // "Choose platforms" + the Upload button (TikTok ticked = its upload window first).
-            <UploadButtons variantId={v.id} platforms={platforms} />
+            <UploadButtons variantId={v.id} platforms={platforms} small />
           )}
           {v.manualUploadedAt ? (
             <ActionButton action={setUploaded} fields={{ variantId: v.id, uploaded: "false" }} full
@@ -322,7 +389,7 @@ function VideoLane({ v, canUpload, platforms, wide, madeAt }: { v: ReadyVariant;
               pendingLabel="Saving…" className="btn btn-subtle btn-sm" />
           ) : (
             <ActionButton action={setUploaded} fields={{ variantId: v.id, uploaded: "true" }} full
-              label={<><IconCheck className="h-4 w-4 shrink-0" /> Mark {langName} as uploaded</>} pendingLabel="Saving…" className="btn btn-ok min-h-11 px-2" />
+              label={<><IconCheck className="h-4 w-4 shrink-0" /> Mark {langName} as uploaded</>} pendingLabel="Saving…" className="btn btn-ok btn-sm max-md:min-h-11" />
           )}
         </div>
       </div>
@@ -334,9 +401,8 @@ function VideoLane({ v, canUpload, platforms, wide, madeAt }: { v: ReadyVariant;
   );
 }
 
-/** A small file link: a button on phones (easy to tap), a plain line on big screens. */
-const FILE =
-  "flex min-h-11 flex-1 items-center gap-2 rounded-[11px] font-medium text-fg2 hover:text-fg1 max-md:justify-center max-md:border max-md:border-stroke-strong max-md:bg-surface max-md:font-semibold md:min-h-10 md:flex-auto md:rounded-none";
+/** A small file button; a little taller on phones, so it is easy to tap. */
+const FILE = "btn btn-sm max-md:min-h-[42px] max-md:justify-start";
 
 /** Full video: the 2-3 shorts cut from it (tall 9:16), each with a preview and a download button. */
 function Shorts({ v, langName }: { v: ReadyVariant; langName: string }) {
@@ -345,7 +411,7 @@ function Shorts({ v, langName }: { v: ReadyVariant; langName: string }) {
       <p className="mb-3 font-semibold">{v.clips!.length} {langName} {v.clips!.length === 1 ? "short" : "shorts"} cut from this video</p>
       <ul className="flex flex-wrap gap-4">
         {v.clips!.map((c) => (
-          <li key={c.n} className="w-[136px]">
+          <li key={c.n} className="w-[112px]">
             <VideoPreview src={`/download/${v.id}/clip?n=${c.n}&inline=1`} poster={c.hasThumb ? `/download/${v.id}/clipthumb?n=${c.n}&inline=1` : undefined}
               label={`${langName} short ${c.n}`} length={lengthText(c.durationSec)} />
             <p lang={v.language} className="mt-2 line-clamp-2 min-h-10 text-[13px] font-semibold leading-5" title={c.title}>{c.n}. {c.title}</p>

@@ -21,9 +21,11 @@ type Props = {
   variantId: string;
   /** Platforms with a connected channel in this video's language, e.g. ["YOUTUBE", "TIKTOK"]. */
   platforms: string[];
+  /** A smaller button (Ready to upload). */
+  small?: boolean;
 };
 
-export function UploadButtons({ variantId, platforms }: Props) {
+export function UploadButtons({ variantId, platforms, small = false }: Props) {
   const available = ORDER.filter((p) => platforms.includes(p));
   const [ticked, setTicked] = useState<string[]>(available);
 
@@ -37,7 +39,7 @@ export function UploadButtons({ variantId, platforms }: Props) {
   }
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className={small ? "flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center md:gap-x-4" : "flex flex-col gap-2"}>
       {available.length > 1 && (
         <fieldset className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
           <legend className="sr-only">Choose platforms</legend>
@@ -54,10 +56,10 @@ export function UploadButtons({ variantId, platforms }: Props) {
         <span className="text-xs text-bad">Tick at least one platform.</span>
       ) : ticked.includes("TIKTOK") ? (
         // TikTok needs its own upload window first (account, privacy, caption, comments/duet/stitch).
-        <TikTokUploadButton variantId={variantId} label={label} platforms={choice} />
+        <TikTokUploadButton variantId={variantId} label={label} platforms={choice} small={small} />
       ) : (
         <ActionButton action={uploadVideo} fields={{ variantId, ...(choice ? { platforms: choice } : {}) }} showOk
-          label={label} pendingLabel="Adding…" full />
+          label={label} pendingLabel="Adding…" className={small ? "btn btn-sm max-md:min-h-10" : "btn"} full />
       )}
     </div>
   );

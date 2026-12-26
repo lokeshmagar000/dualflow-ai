@@ -2,7 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { api, problemText, type ActionResult } from "@/lib/api";
 
-/** Save the series settings of the Growth plan page (on/off switch, ticked series). */
+/** Save the numbered series (on/off switch, ticked series). The robot reads them when it picks a topic. */
 export async function saveGrowth(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   const body: Record<string, unknown> = {};
   if (formData.has("enabled")) body.enabled = formData.get("enabled") === "true";
@@ -12,6 +12,6 @@ export async function saveGrowth(_prev: ActionResult, formData: FormData): Promi
   } catch (e) {
     return { message: problemText(e) };
   }
-  revalidatePath("/growth");
+  revalidatePath("/ideas");
   return { ok: true, message: "Saved. The next AI-picked video uses it." };
 }

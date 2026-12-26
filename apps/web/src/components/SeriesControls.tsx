@@ -1,11 +1,11 @@
 "use client";
 /**
- * Buttons of the Growth plan page: the series on/off switch and the series checkboxes.
- * Plus PinnedComment: the pinned comment with a box for the full video's link.
+ * The numbered series on Ideas & auto mode: the on/off switch and the series checkboxes.
+ * Plus ShortsPinnedComment (Ready to upload): the pinned comment with a box for the full video's link.
  * useActionState shows "Saving…" while waiting, then the server's answer.
  */
 import { useActionState, useState } from "react";
-import { saveGrowth } from "@/app/(dashboard)/growth/actions";
+import { saveGrowth } from "@/app/(dashboard)/ideas/series-actions";
 import type { ActionResult, GrowthSeriesRow } from "@/lib/api";
 import { CopyButton } from "./CopyButton";
 

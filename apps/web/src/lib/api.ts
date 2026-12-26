@@ -360,6 +360,14 @@ export interface ReadyPage {
   page: number;
   pageSize: number;
   videoCount: number; // video files "Download all" puts in the zip
+  /** Numbers of the whole tab, without filters (for the filter buttons). Older API: missing. */
+  tab?: {
+    total: number;
+    days: { day: string; count: number }[]; // days in Nepal ("2026-12-26"), newest first
+    short: number;
+    full: number;
+    left: { ne: number; en: number }; // topics whose Nepali / English video still waits
+  };
 }
 
 /* ---------- Nepal News & Politics (Ideas page) ---------- */
@@ -372,7 +380,7 @@ export interface PoliticsStatus {
   recent: { id: string; title: string; series: string | null; createdAt: string; storyId: string | null; storyStatus: string | null }[];
 }
 
-/* ---------- Growth plan page ---------- */
+/* ---------- Numbered series and posting times (series: Ideas page) ---------- */
 export interface GrowthSlot { time: string; label: string; who: string }
 export interface GrowthSeriesRow {
   id: string;
