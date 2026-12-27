@@ -1,0 +1,131 @@
+/** VIDEO CHECK (2026-12-27): look at the finished short, take a fault out once, hold the video when it is still there. */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { checkAndFix, CHECK_FRAMES, checkTimes, faultText, lookAtVideo, lookInstructions, readFaults, videoCheckMode, withoutFaults, type VideoFault } from "./video-check";
+import type { V2Props } from "./v2types";
+
+const shot = (n: number, startMs: number, endMs: number) => ({ startMs, endMs, media: { src: `http://x/shot-${n}.jpg`, kind: "image" as const } });
+const props = (over: Partial<V2Props> = {}): V2Props => ({
+  language: "en", audioFile: "", durationMs: 24_000,
+  shots: Array.from({ length: 12 }, (_, i) => shot(i, i * 2000, (i + 1) * 2000)),
+  words: [], emphasis: [], hook: { lines: ["1", "2"], highlight: 0 }, topic: "",
+  cards: [{ startMs: 9000, endMs: 11_000, big: "355", small: "tigers" }],
+  sfx: [{ atMs: 9000, src: "http://x/ding.wav", volume: 0.2 }, { atMs: 9000, src: "http://x/impact.wav", volume: 0.2 }, { atMs: 4100, src: "http://x/pop.wav", volume: 0.2 }],
+  musicFile: null, musicVolume: 0, brand: "", brandTag: "", follow: null,
+  beat: { atMs: 4000, text: "ONLY HERE", textAtMs: 4100 },
+  payoffPop: { atMs: 18_000, text: "SAVED" },
+  ...over,
+});
+const fault = (kind: VideoFault["kind"], atMs: number): VideoFault => ({ kind, atMs, why: "x" });
+
+test("VIDEO_CHECK: fix by default, warn and off", () => {
+  assert.equal(videoCheckMode({}), "fix");
+  assert.equal(videoCheckMode({ VIDEO_CHECK: "" }), "fix"); // an unset GitHub variable
+  assert.equal(videoCheckMode({ VIDEO_CHECK: "warn" }), "warn");
+  assert.equal(videoCheckMode({ VIDEO_CHECK: " OFF " }), "off");
+});
+
+test("8 frames: frame 1, every big text, and pictures from start to end", () => {
+  const times = checkTimes(props());
+  assert.equal(times.length, CHECK_FRAMES);
+  assert.deepEqual(times, [...times].sort((a, b) => a - b));
+  assert.ok(times[0]! < 1000);
+  for (const [from, to] of [[4100, 5800], [9000, 11_000], [18_000, 20_000]] as const) assert.ok(times.some((t) => t >= from && t < to), `${from}`);
+  assert.ok(times.filter((t) => t < 8000).length >= 3);
+  // A very short video never asks for a moment after its end.
+  assert.ok(checkTimes(props({ durationMs: 3000, shots: [shot(0, 0, 3000)], cards: [], beat: null, payoffPop: null })).every((t) => t < 3000));
+});
+
+test("wrong picture: it goes, the one before stays longer, no gap in the video", () => {
+  const out = withoutFaults(props(), [fault("wrong_picture", 6500)])!;
+  assert.equal(out.shots.length, 11);
+  assert.deepEqual([out.shots[2]!.startMs, out.shots[2]!.endMs], [4000, 8000]);
+  const first = withoutFaults(props(), [fault("wrong_picture", 400)])!;
+  assert.deepEqual([first.shots[0]!.startMs, first.shots[0]!.media?.src], [0, "http://x/shot-1.jpg"]);
+  for (const v of [out, first]) v.shots.forEach((s, i) => assert.equal(s.startMs, i ? v.shots[i - 1]!.endMs : 0));
+  // Too few pictures left: that is no fix.
+  assert.equal(withoutFaults(props({ shots: [0, 1, 2, 3].map((i) => shot(i, i * 6000, (i + 1) * 6000)) }), [fault("wrong_picture", 7000)]), null);
+});
+
+test("overlap or wrong number: the extra text goes with its own sound; captions and hook can not be taken out", () => {
+  const card = withoutFaults(props(), [fault("wrong_number", 10_000)])!;
+  assert.equal(card.cards.length, 0);
+  assert.deepEqual(card.sfx.map((s) => s.src), ["http://x/impact.wav", "http://x/pop.wav"]);
+  const beat = withoutFaults(props(), [fault("overlap", 4500)])!;
+  assert.equal(beat.beat?.text, "");
+  assert.equal(beat.beat?.atMs, 4000); // the zoom stays
+  assert.equal(withoutFaults(props(), [fault("overlap", 18_500)])!.payoffPop, null);
+  assert.equal(withoutFaults(props(), [fault("overlap", 400)]), null);
+});
+
+test("look, fix once, look again", async () => {
+  const run = async (answers: (VideoFault[] | null)[], more: { mode?: "fix" | "warn"; trusted?: (src: string) => boolean } = {}) => {
+    let looks = 0;
+    let renders = 0;
+    const r = await checkAndFix({ props: props(), mode: more.mode ?? "fix", trusted: more.trusted, look: async () => answers[looks++]!, render: async () => void renders++ });
+    return [r.state, looks, renders];
+  };
+  const bad = [fault("wrong_picture", 6500)];
+  const hook = [fault("overlap", 400)];
+  assert.deepEqual(await run([[]]), ["ok", 1, 0]);
+  assert.deepEqual(await run([bad, []]), ["fixed", 2, 1]);
+  assert.deepEqual(await run([bad, [fault("wrong_picture", 9000)]]), ["held", 2, 1]);
+  assert.deepEqual(await run([bad, null]), ["fixed", 2, 1]);
+  assert.deepEqual(await run([null]), ["unchecked", 1, 0]); // a busy AI never costs the video
+  // Nothing to take out: only a fault that both looks saw holds the video.
+  assert.deepEqual(await run([hook, hook]), ["held", 2, 0]);
+  assert.deepEqual(await run([hook, []]), ["ok", 2, 0]);
+  assert.deepEqual(await run([hook, null]), ["unchecked", 2, 0]);
+  assert.deepEqual(await run([bad], { mode: "warn" }), ["warn", 1, 0]);
+  // Your own picture is never called wrong.
+  assert.deepEqual(await run([bad], { trusted: (src) => src.endsWith("shot-3.jpg") }), ["ok", 1, 0]);
+});
+
+test("the answer is read strictly; the reason is short and has its time", () => {
+  const times = [400, 63_000];
+  assert.deepEqual(readFaults({ faults: [{ frame: 2, kind: "wrong_picture", why: "a statue,\nnot a lake" }, { frame: 9, kind: "overlap" }, { frame: 1, kind: "ugly" }] }, times), [
+    { atMs: 63_000, kind: "wrong_picture", why: "a statue, not a lake" },
+  ]);
+  assert.throws(() => readFaults({ pass: [] }, times));
+  assert.equal(faultText([{ atMs: 63_000, kind: "wrong_picture", why: "a statue" }]), "wrong picture at 1:03 (a statue)");
+  assert.match(lookInstructions({ subject: "Tilicho Lake", facts: ["4,919 m high"], lines: [{ startMs: 0, endMs: 2000, text: "The lake." }] }, times), /Frame 1 \(0\.4 s\): "The lake\."/);
+});
+
+test("a real video file: real frames, one request; busy or a broken answer = null", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "look-"));
+  const file = path.join(dir, "v.mp4");
+  execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc=size=1080x1920:rate=30:duration=24", "-pix_fmt", "yuv420p", "-preset", "ultrafast", file]);
+  const realFetch = globalThis.fetch;
+  const key = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = "test-key";
+  const bodies: string[] = [];
+  const answer = (text: string | null) => {
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      assert.match(String(url), /flash-lite/);
+      bodies.push(String(init.body));
+      return text === null ? new Response("busy", { status: 503 }) : new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }));
+    }) as typeof fetch;
+    bodies.length = 0;
+    return lookAtVideo(file, props(), { subject: "tigers", facts: [], lines: [] }, path.join(dir, "look"), async () => {});
+  };
+  try {
+    const found = await answer(JSON.stringify({ faults: [{ frame: 1, kind: "overlap", why: "two texts" }] }));
+    assert.deepEqual(found, [{ atMs: 400, kind: "overlap", why: "two texts" }]);
+    assert.equal(bodies.length, 1);
+    const parts = JSON.parse(bodies[0]!).contents[0].parts as { inline_data?: { data: string } }[];
+    const frames = parts.filter((p) => p.inline_data).map((p) => p.inline_data!.data);
+    assert.equal(new Set(frames).size, CHECK_FRAMES); // 8 different pictures
+    assert.equal(await answer(null), null);
+    assert.equal(bodies.length, 3);
+    assert.equal(await answer("sorry"), null);
+  } finally {
+    globalThis.fetch = realFetch;
+    if (key === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = key;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

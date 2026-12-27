@@ -20,7 +20,8 @@ import { VoiceConfigError } from "@dualflow/voice";
 import { claimNext, done, fail, isResting, nextRunAfter, postpone, queueCounts, rest, RESTING_MARK } from "@dualflow/queue";
 import type { JobName } from "@dualflow/shared";
 import { steps } from "./steps";
-import { StopError } from "./errors";
+import { HeldError, StopError } from "./errors";
+import { holdVideo } from "./held";
 import { localTime, planRest, resumeSettings } from "./resume";
 
 const once = (process.env.WORKER_MODE ?? "forever").toLowerCase() === "once";
@@ -82,6 +83,11 @@ async function runJob(job: PipelineJob) {
     }
     console.error(`${label} failed${permanent ? " (will not retry)" : ""}: ${message}`);
     const final = await fail(job, message, { permanent });
+    // VIDEO CHECK: only this language is held back; the other one can still be ready.
+    if (final && err instanceof HeldError && job.variantId) {
+      await holdVideo(job.storyId, job.variantId, message);
+      return;
+    }
     // After the last try, mark the story FAILED and save the reason for the dashboard.
     if (final) {
       const reason = `${job.step}: ${message}`.slice(0, 500);
