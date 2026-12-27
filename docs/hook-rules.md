@@ -11,7 +11,8 @@ From the reach check of 27 December. The hook check passed any number in the fir
 | "3x deeper than the Grand Canyon." (comparison) | passes | passes |
 
 - The writer is told this at once, and again in the ONE retry a script already has. No extra AI request is added,
-  but a label hook can now be the reason for that retry.
+  but a label hook can now be the reason for that retry. It asks only when enough free requests are left (the same rule as
+  for a script that is only too short), so the night's second story keeps its requests.
 - Among the AI's 4 hook versions, a label loses 6 points, so a real sentence wins.
 - Frame 1: when the big text is only a year and a name, the spoken hook (3-8 words) takes its place.
 - If the retry is a label too, the better answer is kept: a night video is never lost because of this rule.

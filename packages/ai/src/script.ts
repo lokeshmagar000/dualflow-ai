@@ -904,7 +904,8 @@ export async function writeScript(input: ScriptInput): Promise<{ script: Script;
     let polished = applyV3(result.script, input.research, hookOk);
     const problems = v3Problems(polished, fix, hookOk);
     // Only too short: a video that is a few seconds short is better than a night video lost to the free limit.
-    const onlyShort = problems.length > 0 && problems.every((p) => p.startsWith(TOO_SHORT));
+    // The same for a label hook (HOOK_RULES): the stricter rule must not use up the requests of the night's second story.
+    const onlyShort = problems.length > 0 && problems.every((p) => p.startsWith(TOO_SHORT) || p === LABEL_HOOK || p === YEAR_HOOK);
     if (onlyShort && !input.mayAskLonger) {
       console.warn(`Script (${input.language}): ${problems.join("; ")}. Kept: the free AI requests are needed for the other scripts.`);
     } else if (problems.length) {

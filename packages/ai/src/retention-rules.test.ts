@@ -205,6 +205,10 @@ test("too short: asked once more only when requests are left; a busy AI keeps th
   const short = spokenWordCount(shortLines);
   assert.deepEqual(await write([shortLines, longer], true), { calls: 2, words: spokenWordCount(longer), requests: 2 });
   assert.deepEqual(await write([shortLines, longer], false), { calls: 1, words: short, requests: 1 });
+  // HOOK RULES: a label hook alone does not spend the second story's requests either.
+  const label = ["355 Nepal tigers", ...longer.slice(1)];
+  assert.equal((await write([label, longer], false)).calls, 1);
+  assert.equal((await write([label, longer], true)).calls, 2);
   // Busy once (2026-12-24, 48 words): the longer version is asked for again. Still busy: the first script is kept.
   assert.deepEqual(await write([shortLines, null, longer], true), { calls: 3, words: spokenWordCount(longer), requests: 2 });
   assert.deepEqual(await write([shortLines, null, null], true), { calls: 3, words: short, requests: 1 });
