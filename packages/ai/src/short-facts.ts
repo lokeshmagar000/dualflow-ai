@@ -128,13 +128,16 @@ export function usefulText(text: string, title: string, max = MAX_CHARS): string
   const lead = text.slice(0, cut > LEAD_CHARS / 2 ? cut + 1 : LEAD_CHARS).trim();
   const picked: string[] = [];
   let size = lead.length;
-  for (const sentence of text.slice(lead.length).split(/(?<=[.!?])\s+|\n+/)) {
-    const s = sentence.trim();
-    if (s.length < 25 || s.length > 400 || !/\d/.test(s)) continue;
-    if (!/nepal/i.test(s) && !namesTopic(s, title)) continue;
-    if (size + s.length > max) break;
-    picked.push(s);
-    size += s.length + 1;
+  const sentences = text.slice(lead.length).split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim());
+  // Digits first. Then, when there is room, counts written as words ("six climatic zones"), which topic-numbers.ts checks.
+  for (const wanted of [/\d/, /\b(three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/i]) {
+    for (const s of sentences) {
+      if (s.length < 25 || s.length > 400 || !wanted.test(s) || picked.includes(s)) continue;
+      if (!/nepal/i.test(s) && !namesTopic(s, title)) continue;
+      if (size + s.length > max) break;
+      picked.push(s);
+      size += s.length + 1;
+    }
   }
   return picked.length ? `${lead}\n...\n${picked.join("\n")}` : lead;
 }

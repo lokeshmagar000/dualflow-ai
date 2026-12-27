@@ -26,6 +26,14 @@ export function linesWithWrongNumbers(scenes: Scene[], facts: string[]): LineToF
 }
 
 /**
+ * "धेरै मिटरको लार्के ला पास" ("the pass of many metres"): the number is gone but its unit stayed (Manaslu, 2026-12-27).
+ * The words go too: "लार्के ला पास".
+ */
+export function withoutEmptyMeasure(text: string): string {
+  return text.replace(/धेरै\s+(मिटर|किलोमिटर|फिट|किलो)(को|का|की)\s+/g, "").replace(/\b(of|at) many (metres|meters|kilometres|kilometers|feet)\b\s*/gi, "").trim();
+}
+
+/**
  * Put the rewritten lines in. A line is replaced only when its new text has no wrong number;
  * its pieces keep their pictures (visualQuery, mustShow), only the words change.
  */
@@ -34,7 +42,7 @@ export function applyNumberFixes(scenes: Scene[], fixes: { order: number; parts:
   const fixed: number[] = [];
   const kept: number[] = [];
   const out = scenes.map((s) => {
-    const parts = byOrder.get(s.order);
+    const parts = byOrder.get(s.order)?.map(withoutEmptyMeasure);
     if (!parts) return s;
     const text = parts.join(" ").replace(/\s+/g, " ").trim();
     // STORY NUMBER: the AI put the story's number in the place of another true one ("elevation 2,860 m" became "elevation

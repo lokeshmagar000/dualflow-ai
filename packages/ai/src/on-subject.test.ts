@@ -117,3 +117,16 @@ test("full video: story rules in the script, not in shorts or news, CHAPTER_PLAN
   process.env.CHAPTER_PLAN = "off";
   assert.doesNotMatch(await scriptPromptOf({ format: "LONG" }), /ANSWER EARLY/);
 });
+
+test("the free daily limit counts only the main Gemini model, not the backup (night of 2026-12-27)", async () => {
+  const { geminiCounted, DEFAULT_GEMINI_FALLBACK } = await import("./gemini");
+  assert.equal(geminiCounted(), "gemini:gemini-flash-latest");
+  assert.notEqual(geminiCounted(), `gemini:${DEFAULT_GEMINI_FALLBACK}`);
+});
+
+test("a page keeps its counts written as words, after the sentences with digits", async () => {
+  const { usefulText } = await import("./short-facts");
+  const long = `Manaslu is a mountain in Nepal. ${"It is a high and quiet place with many old paths. ".repeat(400)}`;
+  const text = usefulText(`${long}The Manaslu region from Arughat to Larkhe La has six climatic zones. The Manaslu pass is 5,106 m high.`, "Why Nepal's Manaslu circuit packs five climate zones");
+  assert.ok(text.indexOf("5,106") > 0 && text.indexOf("six climatic zones") > text.indexOf("5,106"));
+});

@@ -84,6 +84,9 @@ export function splitHeadline(headline: string, style: ThumbnailStyle): { number
   return { number, words, key: Math.max(0, words.length - 1) };
 }
 
+/** Words that belong to the number before them. */
+export const SCALE_WORD = /^(सय|हजार|लाख|करोड|अर्ब|hundred|thousand|million|billion|lakh|crore)$/i;
+
 /**
  * FULL PHOTO: the headline around its number, in reading order. The number is drawn big, but it stays at its place in the
  * sentence: "एउटै जन्मस्थल, १५ देश" was drawn as "१५ / एउटै जन्मस्थल, / देश" (Lumbini, 2026-12-26).
@@ -91,5 +94,8 @@ export function splitHeadline(headline: string, style: ThumbnailStyle): { number
 export function aroundNumber(headline: string): { before: string[]; number: string | null; after: string[] } {
   const words = headline.trim().split(/\s+/).filter(Boolean);
   const i = words.findIndex((w) => /^[0-9०-९]+[%+]?$/.test(w));
-  return i < 0 ? { before: [], number: null, after: words } : { before: words.slice(0, i), number: words[i]!, after: words.slice(i + 1) };
+  if (i < 0) return { before: [], number: null, after: words };
+  // "६ सय" (6 hundred) is one number: the thumbnail showed a big ६ with "सय मिटरबाट" under it (Manaslu, 2026-12-27).
+  const end = SCALE_WORD.test(words[i + 1] ?? "") ? i + 2 : i + 1;
+  return { before: words.slice(0, i), number: words.slice(i, end).join(" "), after: words.slice(end) };
 }

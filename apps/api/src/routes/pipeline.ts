@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { prisma } from "@dualflow/db";
-import { currentQuotaDayStart } from "@dualflow/ai";
+import { currentQuotaDayStart, geminiCounted } from "@dualflow/ai";
 import { queueCounts, nextRunAfter } from "@dualflow/queue";
 import { listFiles, storageDriver } from "@dualflow/storage";
 import { githubRunConfigured, triggerPipelineRun } from "../github";
@@ -28,7 +28,7 @@ export async function pipelineRoutes(app: FastifyInstance) {
     const [queue, next, gemini, geminiVoice, azure, edge, files] = await Promise.all([
       queueCounts(),
       nextRunAfter(),
-      sumUnits({ startsWith: "gemini:" }, currentQuotaDayStart()), // text requests
+      sumUnits(geminiCounted(), currentQuotaDayStart()), // text requests of the main model (the backup has its own limit)
       sumUnits("gemini-tts", currentQuotaDayStart()), // voice requests
       sumUnits("azure-tts", startOfMonth),
       sumUnits("edge-tts", startOfMonth),

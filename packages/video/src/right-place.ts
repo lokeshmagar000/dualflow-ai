@@ -45,9 +45,12 @@ export function namesPlace(tags: string, places: NepalPlace[]): boolean {
 /** Countries (and their famous sights) that stock sites name. Only for a story about a known place of Nepal. */
 const OTHER_COUNTRIES =
   /\b(china|chinese|tibet|tibetan|india|indian|england|english|britain|british|uk|ireland|irish|greece|greek|meteora|spain|spanish|portugal|russia|russian|usa|america|american|europe|european|bhutan|myanmar|burma|cambodia|angkor|laos|taiwan|mongolia|malaysia|singapore|bangladesh|pakistan|egypt|morocco|mexico|brazil|australia)\b/gi;
-/** Words of a picture that shows a whole place: these look wrong at once when they are from somewhere else. */
+/**
+ * Words of a picture that shows a whole place: these look wrong at once when they are from somewhere else. Mountains and
+ * trails too: a story about Manaslu was full of peaks that looked like the Alps (2026-12-27).
+ */
 const WHOLE_PLACE =
-  /\b(temples?|monaster(y|ies)|gompas?|pagodas?|stupas?|shrines?|abbeys?|church(es)?|cathedrals?|mosques?|castles?|palaces?|ruins?|buildings?|architecture|villages?|towns?|city|cities|cityscape|skyline|landscapes?|countryside|valleys?)\b/i;
+  /\b(temples?|monaster(y|ies)|gompas?|pagodas?|stupas?|shrines?|abbeys?|church(es)?|cathedrals?|mosques?|castles?|palaces?|ruins?|buildings?|architecture|villages?|towns?|city|cities|cityscape|skyline|landscapes?|countryside|valleys?|mountains?|peaks?|summits?|alpine|meadows?|trails?|hiking)\b/i;
 /** Words of a close picture of a thing, a person or an animal: it may be from anywhere, the picture check looks at it. */
 const CLOSE_THING =
   /\b(close ?up|macro|portrait|persons?|people|m[ae]n|wom[ae]n|child(ren)?|monks?|nuns?|pilgrims?|hands?|lamps?|candles?|incense|bells?|flowers?|lea(f|ves)|statues?|flags?|food|books?|maps?|animals?|wildlife|birds?|eagles?|yaks?|horses?|cows?|goats?|sheep|deer|elephants?|rhinos?|tigers?)\b/i;

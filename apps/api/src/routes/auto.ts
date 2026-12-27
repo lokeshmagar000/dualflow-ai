@@ -15,7 +15,7 @@ import { prisma, shortStoriesMadeSince } from "@dualflow/db";
 import { githubRepo, githubRunConfigured, latestPipelineRuns, pipelinePageUrl, triggerPipelineRun } from "../github";
 import { getDefaultWorkspace } from "../workspace";
 import { backupTick, startOfLocalDay } from "../backup-timer";
-import { currentQuotaDayStart, nextQuotaReset } from "@dualflow/ai";
+import { currentQuotaDayStart, geminiCounted, nextQuotaReset } from "@dualflow/ai";
 import { GEMINI_REQUESTS_PER_STORY } from "@dualflow/shared";
 import { readSettings } from "./ai-settings";
 import { FULL_STARTED, makeStory, startStoryRun } from "./stories";
@@ -30,7 +30,7 @@ export async function geminiLimitBlocks(workspaceId: string, now = new Date()): 
   // Your own waiting ideas skip the topic step, but research and scripts still need Gemini.
   const used = await prisma.costEvent.aggregate({
     _sum: { units: true },
-    where: { workspaceId, provider: { startsWith: "gemini:" }, createdAt: { gte: currentQuotaDayStart(now) } },
+    where: { workspaceId, provider: geminiCounted(), createdAt: { gte: currentQuotaDayStart(now) } },
   });
   const limit = Number(process.env.GEMINI_DAILY_REQUESTS ?? 20);
   const usedNow = used._sum.units ?? 0;

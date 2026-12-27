@@ -44,13 +44,41 @@ function confirms(said: number, real: number, text: string): boolean {
   return /\b(about|around|roughly)\b/i.test(text) && Math.abs(real - said) <= said * 0.1;
 }
 
+const SMALL = ["", "", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+/** "five climate zones", "8 lakes": a small number, at most two words, and the plural thing it counts. */
+const SMALL_COUNT = new RegExp(`\\b(${SMALL.filter(Boolean).join("|")}|[2-9]|1[0-2])[ -](?:[a-z-]+ ){0,2}?([a-z]{3,}s)\\b`, "gi");
+/** Units are measured, not counted: "four days" on another page says nothing about "five days". */
+const NOT_COUNTED = /^(years|days|hours|minutes|seconds|weeks|months|times|metres|meters|kilometres|kilometers|miles|percent|degrees|others|this|its|was|has)$/i;
+
+/** The small counts in a text: thing -> number. */
+export function smallCounts(text: string): { thing: string; n: number }[] {
+  return [...text.matchAll(SMALL_COUNT)]
+    .map((m) => ({ thing: m[2]!.toLowerCase(), n: SMALL.indexOf(m[1]!.toLowerCase()) > 0 ? SMALL.indexOf(m[1]!.toLowerCase()) : Number(m[1]) }))
+    .filter((c) => !NOT_COUNTED.test(c.thing));
+}
+
+/**
+ * A small count that the subject's own page contradicts: "five climate zones" while Wikipedia says "six climatic zones"
+ * (Manaslu, 2026-12-27). Only when a page counts the same thing and no page has the idea's number.
+ */
+export function smallCountProblem(text: string, pack: ShortPack, title: string): string {
+  const pages = pack.pages.filter((p) => p.ref.startsWith("W") && namesTopic(p.title, title));
+  const real = pages.flatMap((p) => sentencesOf(pageText(p)).flatMap((s) => smallCounts(s).map((c) => ({ ...c, s }))));
+  for (const said of smallCounts(text)) {
+    const same = real.filter((r) => r.thing === said.thing);
+    if (same.length && !same.some((r) => r.n === said.n)) return `says ${said.n} ${said.thing}, but a real page says ${same[0]!.n}: "${same[0]!.s.slice(0, 200)}"`;
+  }
+  return "";
+}
+
 /** Why the idea's number cannot be used, in words the topic AI can act on. "" = confirmed, or the idea has no number. */
 export function topicNumberProblem(idea: Pick<TopicIdea, "title" | "hook">, pack: ShortPack | null): string {
   const text = `${idea.title}\n${idea.hook ?? ""}`;
   // "Fits inside India twenty-two times" is worked out from two sizes, so no page has the number itself.
   const plain = text.replace(/\S+\s+times\b|\d+x\b/gi, " ");
   const numbers = numbersOf(plain);
-  if (!numbers.length) return "";
+  const small = pack ? smallCountProblem(plain, pack, idea.title) : "";
+  if (small || !numbers.length) return small;
   if (!pack) return `says ${numbers.join(", ")}, but no Wikipedia page about its subject was found to check it`;
   const newest = newestCount(pack, idea.title);
   const old = outdatedNumbers(numbers, pack, idea.title);
@@ -66,5 +94,5 @@ export function topicNumberProblem(idea: Pick<TopicIdea, "title" | "hook">, pack
 /** The check to give suggestTopic, or undefined when SHORT_FACTS=off. */
 export function topicNumberCheck(): ((idea: TopicIdea) => Promise<string>) | undefined {
   if (!shortFactsOn()) return undefined;
-  return async (idea) => (numbersOf(`${idea.title}\n${idea.hook ?? ""}`).length ? topicNumberProblem(idea, await fetchShortPack(idea.title)) : "");
+  return async (idea) => (numbersOf(`${idea.title}\n${idea.hook ?? ""}`).length || smallCounts(`${idea.title}\n${idea.hook ?? ""}`).length ? topicNumberProblem(idea, await fetchShortPack(idea.title)) : "");
 }

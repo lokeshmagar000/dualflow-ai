@@ -39,7 +39,7 @@
 import { prisma, recordStoryMade, shortStoriesMadeSince } from "@dualflow/db";
 import { enqueue, isResting } from "@dualflow/queue";
 import { GEMINI_REQUESTS_PER_STORY, GROWTH_CATEGORY, JOB_NAMES, LANGUAGES } from "@dualflow/shared";
-import { aiProvider, currentQuotaDayStart, nextQuotaReset, RECENT_TOPICS, suggestTopic, topicNotes } from "@dualflow/ai";
+import { aiProvider, currentQuotaDayStart, geminiCounted, nextQuotaReset, RECENT_TOPICS, suggestTopic, topicNotes } from "@dualflow/ai";
 import { calendarNote, growthSettings, nextSeriesEpisode, WORLD_SERIES } from "./growth-topic";
 import { geminiDailyLimit } from "./budget";
 import { createPoliticsTopic, isPoliticsTurn, politicsSettings } from "./politics-topic";
@@ -195,7 +195,7 @@ async function main() {
     if (!topic && aiProvider() === "gemini") {
       const used = await prisma.costEvent.aggregate({
         _sum: { units: true },
-        where: { workspaceId: workspace.id, provider: { startsWith: "gemini:" }, createdAt: { gte: currentQuotaDayStart() } },
+        where: { workspaceId: workspace.id, provider: geminiCounted(), createdAt: { gte: currentQuotaDayStart() } },
       });
       if ((used._sum.units ?? 0) + GEMINI_REQUESTS_PER_STORY > geminiDailyLimit()) {
         const resetAt = nextQuotaReset().toLocaleTimeString("en-US", { timeZone, hour: "numeric", minute: "2-digit" });

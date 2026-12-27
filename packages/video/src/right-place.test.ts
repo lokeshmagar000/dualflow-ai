@@ -31,9 +31,9 @@ test("a picture of another place is never used, a picture of the place or its ar
 test("a building or landscape from somewhere else never stands for Lumbini (full video of 2026-12-26)", () => {
   const right = { places: placesOfStory("Lumbini monasteries", "") };
   const line = "buddhist monastery lumbini nepal. monasteries of many countries in Lumbini";
-  for (const no of ["temple, gate, china, guizhou", "whitby abbey, ruins, england", "meteora, monastery, greece", "monastery, cliff, aerial", "palace, architecture, mysore, india", "countryside, field, sky"])
+  for (const no of ["temple, gate, china, guizhou", "whitby abbey, ruins, england", "meteora, monastery, greece", "monastery, cliff, aerial", "palace, architecture, mysore, india", "countryside, field, sky", "alps, mountains, path, meadow", "mountain peak, clouds"])
     assert.equal(wrongPlace(no, line, right), true, no);
-  for (const yes of ["world peace pagoda lumbini", "monastery, nepal", "monk, monastery, prayer", "butter lamps, temple", "prayer flags, sky", "bamboo scaffolding"])
+  for (const yes of ["world peace pagoda lumbini", "monastery, nepal", "monk, monastery, prayer", "butter lamps, temple", "prayer flags, sky", "bamboo scaffolding", "himalaya mountain, snow", "hikers, people, mountain"])
     assert.equal(wrongPlace(yes, line, right), false, yes);
   // The Chinese monastery IN Lumbini is not a temple in China; a line about China itself may show China.
   assert.equal(wrongPlace("chinese temple, china", "chinese monastery lumbini nepal", right), true);

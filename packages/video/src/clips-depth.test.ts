@@ -50,6 +50,7 @@ test("depth: the number of a headline, and it always fits the picture", () => {
   assert.equal(behindNumber("8,849 METRES AND GROWING"), "8,849");
   assert.equal(behindNumber("१९५७ पछि कोही गएन"), "१९५७");
   assert.equal(behindNumber("Only 95%"), "95%");
+  assert.equal(behindNumber("६ सय मिटरबाट मनास्लु"), "६ सय");
   assert.equal(behindNumber("EVEREST'S NEW 8,848.86 M"), "8,848.86 M"); // the M stood alone at the bottom (test video, 2026-12-25)
   assert.equal(behindNumber("नयाँ उचाइ: ८,८४८.८६ मिटर"), "८,८४८.८६ मिटर");
   assert.equal(behindNumber("Only 95% survive"), null); // "Only survive" would be left
