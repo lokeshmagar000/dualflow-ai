@@ -51,6 +51,10 @@ import {
   renderVideoV2,
   visionRequests,
   visionCosts,
+  visionCheckOn,
+  videoCheckMode,
+  checkAndFix,
+  lookAtVideo,
   type FoundMedia,
   type Media,
   type V2Text,
@@ -77,7 +81,8 @@ import { fullVideoExtras, makeShorts, personPhotosFor, sharedPictures, type Save
 import { licenceOf, recentPictureIds, withPhotoCredits } from "./recent-pictures";
 import { findNewsPhoto, newsPhotoCheck, isNepalTopic, namesPlace, placesOfStory, tagsNameSubject, type RightPlace, findPersonPhotos, personNameMatches } from "@dualflow/video";
 import { capNamedRepeats, chapterPlanOn, heldTooLong, isComparisonSubject, onSubjectOn, pickScriptShape, subjectViews, fullCardsOn, headlinesFromSources, personCheckNote, personFirstOn, personGate, personRulesFor, personRulesOn, personShareAlikeOn, withoutPerson, type PersonCheck } from "@dualflow/shared";
-import { StopError } from "../errors";
+import { HeldError, StopError } from "../errors";
+import { settleStory } from "../held";
 import { easyClip, pictureSpots, type MyPicture } from "./mypictures";
 
 type Step = (data: PipelineJobData) => Promise<void>;
@@ -953,6 +958,8 @@ const render: Step = async (data) => {
     const videoFile = path.join(job.dir, "video.mp4");
     const started = Date.now();
     let fullProps: V2Props | null = null;
+    /** Pictures the VIDEO CHECK took out of the video: never the thumbnail either. */
+    const takenOut = new Set<string>();
     if (v2) {
       // STYLE V2: hook on frame 1 (no logo intro), music + sound effects, key-word stickers,
       // number card, follow pill in the middle and a loop ending (no like & follow card).
@@ -1054,6 +1061,40 @@ const render: Step = async (data) => {
       }
       // PHOTO DEPTH: the photos of a short move like a filmed scene (PHOTO_DEPTH=off = flat, as before).
       await renderVideoV2(long ? shown : await addPhotoDepth(shown, job), raw);
+      // VIDEO CHECK (2026-12-27; VIDEO_CHECK=off = before): the AI looks at the finished short before it can be Ready.
+      const checkMode = v3Render && visionCheckOn() && process.env.GEMINI_API_KEY ? videoCheckMode() : "off";
+      if (checkMode !== "off") {
+        const trusted = new Set(finalMedia.filter((m) => m && (m.provider === "mine" || (person && m.provider === "commons"))).map((m) => job.url(m!.file)));
+        const checked = await checkAndFix({
+          props,
+          mode: checkMode,
+          trusted: (src) => trusted.has(src),
+          look: (p) =>
+            lookAtVideo(
+              raw,
+              p,
+              {
+                subject: subject || story.topic.title,
+                facts: ((story.research as { facts?: { claim: string }[] } | null)?.facts ?? []).map((f) => f.claim),
+                lines: variant.scenes.map((s) => ({ startMs: s.startMs ?? 0, endMs: s.endMs ?? durationMs, text: s.text })),
+              },
+              path.join(job.dir, "look"),
+            ),
+          render: async (p) => {
+            console.log(`[video check] ${language}: rendering once more without the fault`);
+            // Its own file names: the first video's depth clips have other lengths.
+            await renderVideoV2(await addPhotoDepth(upgraded ? { ...p, shots: reframeHeld(p.shots) } : p, job, undefined, "again-"), raw);
+          },
+        });
+        console.log(`[video check] ${language}: ${checked.state}${checked.note ? ` · ${checked.note}` : ""}`);
+        const kept = new Set(checked.props.shots.map((s) => s.media?.src));
+        for (const m of finalMedia) if (m && !kept.has(job.url(m.file))) takenOut.add(m.file);
+        if (checked.state === "held") {
+          const seen = visionRequests - visionBefore;
+          await recordCosts(story.workspaceId, story.id, [{ provider: "gemini-vision", units: seen, unitType: "requests", usd: 0 }]);
+          throw new HeldError(`the AI looked at the finished ${language === "ne" ? "Nepali" : "English"} video and saw ${checked.note}.`);
+        }
+      }
       if (!(await normaliseLoudness(raw, videoFile))) await copyFile(raw, videoFile);
     } else {
       await renderVideo(
@@ -1134,7 +1175,7 @@ const render: Step = async (data) => {
     }
     if (subjectOn && !thumbPhoto) console.warn(`[render] ${language} thumbnail: no new photo of the subject; using a frame of the video.`);
     // (a frame of the place itself when the video has one: the first frame became all 8 Muktinath thumbnails)
-    const firstClip = (places.length ? media.find((m) => m?.tags && namesPlace(m.tags, places)) : null) ?? media.find((m) => m) ?? null;
+    const firstClip = (places.length ? media.find((m) => m?.tags && !takenOut.has(m.file) && namesPlace(m.tags, places)) : null) ?? media.find((m) => m && !takenOut.has(m.file)) ?? null;
     if (places.length && !thumbPhoto && !(firstClip?.tags && namesPlace(firstClip.tags, places))) console.warn(`[place] ${language} thumbnail: no picture names ${placeName}; look at it before you post.`);
     const clipFrame: Media | null = firstClip ? { ...toMedia(firstClip)!, atSec: (firstClip.atSec ?? 0) + 1.5 } : null;
     const thumbEp = seriesEpisodeOf(story.topic, language);
@@ -1309,7 +1350,7 @@ const render: Step = async (data) => {
   } finally {
     await job.remove();
   }
-  await markStoryReadyIfDone(data.storyId);
+  await settleStory(data.storyId); // when BOTH languages are done, the story is ready
 };
 
 /**
@@ -1321,14 +1362,6 @@ const render: Step = async (data) => {
 const publish: Step = async ({ storyId }) => {
   await planStory(storyId);
 };
-
-/** When BOTH languages are ready, the story is ready. */
-async function markStoryReadyIfDone(storyId: string) {
-  const notReady = await prisma.variant.count({ where: { storyId, status: { not: "READY" } } });
-  if (notReady > 0) return;
-  const story = await prisma.story.update({ where: { id: storyId }, data: { status: "READY" } });
-  await enqueue(JOB_NAMES.publish, { storyId, run: story.run });
-}
 
 export const steps: Record<JobName, Step> = { research, script, voice, thumbnail, render, publish };
 

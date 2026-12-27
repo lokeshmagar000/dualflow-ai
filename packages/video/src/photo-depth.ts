@@ -69,12 +69,12 @@ const fileOf = (job: Job, src: string) => path.join(job.dir, decodeURIComponent(
 const isPlainPhoto = (m: Media | null | undefined): m is Media => m?.kind === "image" && m.fit !== "contain";
 
 /** Give every photo of a short a clip where the camera moves through it. Changes nothing when it cannot. */
-export async function addPhotoDepth(props: V2Props, job: Job, size = { width: 1080, height: 1920 }): Promise<V2Props> {
+export async function addPhotoDepth(props: V2Props, job: Job, size = { width: 1080, height: 1920 }, prefix = ""): Promise<V2Props> {
   if (!photoDepthOn() || !props.cinema || props.wide) return props;
   const picks = props.shots.flatMap((shot, i) => (isPlainPhoto(shot.media) ? [{ shot, i }] : []));
   if (!picks.length) return props;
   const started = Date.now();
-  const name = (i: number) => `depth-${i}.mp4`;
+  const name = (i: number) => `${prefix}depth-${i}.mp4`;
   const results = await run(
     picks.map(({ shot, i }) => ({
       kind: "clip",

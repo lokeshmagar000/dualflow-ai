@@ -12,6 +12,7 @@
  */
 import type { Language } from "./index";
 import { brandFor, channelHashtags, followLine, FOLLOW_MARK } from "./brand";
+import { hookLabelProblem, hookRulesOn } from "./hook-rules";
 import { sourceName } from "./politics";
 
 /* ---------------------------------------------------------------- the switch */
@@ -203,6 +204,11 @@ export function scoreHook(text: string, opts: { subject?: string[] } = {}): Hook
   if (SLOW_OPENERS.test(clean)) {
     score -= 10;
     reasons.push("slow opener");
+  }
+  // HOOK RULES (HOOK_RULES=off = before): "1979 UNESCO Stupa" had the most points here and won against a real sentence.
+  if (hookRulesOn() && hookLabelProblem(clean)) {
+    score -= 6;
+    reasons.push("a label, not a sentence");
   }
   return { text: clean, score, reasons };
 }
@@ -690,7 +696,9 @@ export const TOO_SHORT = "too short";
 /** What the fix list still finds wrong in a short's narration (empty = fine). */
 export function retentionProblems(opts: { lines: string[]; language: Language }): string[] {
   const out: string[] = [];
+  const label = hookRulesOn() ? hookLabelProblem(opts.lines[0] ?? "") : "";
   if (!hookSaysSurpriseFirst(opts.lines[0] ?? "")) out.push("the hook does not say the surprise first");
+  else if (label) out.push(label);
   const words = spokenWordCount(opts.lines);
   if (words > RETENTION_MAX_WORDS[opts.language]) out.push(`too long (${words} words, max ${RETENTION_MAX_WORDS[opts.language]})`);
   if (words < RETENTION_MIN_WORDS[opts.language]) out.push(`${TOO_SHORT} (${words} words, at least ${RETENTION_MIN_WORDS[opts.language]})`);

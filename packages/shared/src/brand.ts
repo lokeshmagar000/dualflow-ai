@@ -32,13 +32,16 @@ const DEFAULTS: Record<Language, Brand> = {
 /**
  * The channel's own accounts (owner's list, 2026-11-27). The handles differ per platform, so the posted
  * text names each one. No URLs: Facebook's free plan refuses text with a link in it.
+ *
+ * INSTAGRAM IS LEFT OUT since 2026-12-27: @namastefacts.official was disabled by Instagram and @namastefacts.nepali
+ * could not be opened. When an account is back, add its line again after YouTube:
+ *   en: ["Instagram", "@namastefacts.official"],   ne: ["Instagram", "@namastefacts.nepali"],
  */
 const CHANNELS: Record<Language, { follow: string; handles: [platform: string, handle: string][]; hashtag: string }> = {
   en: {
     follow: "Follow us",
     handles: [
       ["YouTube", "@namastefacts.official"],
-      ["Instagram", "@namastefacts.official"],
       ["TikTok", "@namaste.facts"],
       ["Facebook", "@namastefactsofficial"],
     ],
@@ -48,7 +51,6 @@ const CHANNELS: Record<Language, { follow: string; handles: [platform: string, h
     follow: "हामीलाई फलो गर्नुहोस्",
     handles: [
       ["YouTube", "@namastefactsnepali"],
-      ["Instagram", "@namastefacts.nepali"],
       ["TikTok", "@namaste.facts.nep"],
       ["Facebook", "@namastefacts.nepali"],
     ],
@@ -59,7 +61,7 @@ const CHANNELS: Record<Language, { follow: string; handles: [platform: string, h
 /** Starts the handle line, so code can find it again in a saved description. */
 export const FOLLOW_MARK = "📲";
 
-/** "📲 Follow us: YouTube @a · Instagram @b · TikTok @c · Facebook @d": this language's accounts only. */
+/** "📲 Follow us: YouTube @a · TikTok @b · Facebook @c": this language's accounts only. */
 export function followLine(language: Language): string {
   const c = CHANNELS[language];
   return `${FOLLOW_MARK} ${c.follow}: ${c.handles.map(([platform, handle]) => `${platform} ${handle}`).join(" · ")}`;

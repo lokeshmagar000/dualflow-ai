@@ -158,6 +158,10 @@ jobs:
       SOCIAL_TAGS: ${{ vars.SOCIAL_TAGS }}
       # FIRST_SECONDS=off = pop text, follow pill and scene 2 as before 2026-12-22 (docs/first-seconds.md).
       FIRST_SECONDS: ${{ vars.FIRST_SECONDS }}
+      # HOOK_RULES=off = a hook may be a label like "1979 UNESCO Stupa", as before 2026-12-27.
+      # VIDEO_CHECK=warn = the AI only writes in the log what it sees in the finished short; off = it does not look (docs/video-check.md).
+      HOOK_RULES: ${{ vars.HOOK_RULES }}
+      VIDEO_CHECK: ${{ vars.VIDEO_CHECK }}
       # ON_SUBJECT=off = pictures and prompts as before; SCRIPT_SHAPES=off = always the same script shape (docs/on-subject.md).
       ON_SUBJECT: ${{ vars.ON_SUBJECT }}
       SCRIPT_SHAPES: ${{ vars.SCRIPT_SHAPES }}

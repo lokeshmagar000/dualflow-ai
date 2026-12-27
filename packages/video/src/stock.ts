@@ -613,6 +613,10 @@ const CHECK_BATCH = 8;
 
 /** How many Gemini picture-check requests this program made (for the cost page). */
 export let visionRequests = 0;
+/** For the check of the finished video (video-check.ts): its requests stand on the cost page too. */
+export function countVisionRequest(): void {
+  visionRequests++;
+}
 
 /** A picture checker run by another AI (the worker plugs in Claude here when Claude is chosen). */
 export type PictureChecker = (

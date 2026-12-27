@@ -12,6 +12,10 @@ import {
   personShortsOn,
   hasNumber,
   hookIsStrong,
+  hookRulesOn,
+  frameTextFromHook,
+  LABEL_HOOK,
+  YEAR_HOOK,
   judgementWordsIn,
   MAX_SHORT_CARDS,
   namesSubject,
@@ -413,7 +417,7 @@ Rules (the picture changes with every scene, so the words must fit the picture):
 - Each entry says ONLY that scene's "say" idea, and talks about what is "on screen" at that moment.
   Never talk about the next scene's thing early, and never go back to an earlier one.
 - Each entry: one or two short sentences, at most ${MAX_SCENE_WORDS[language]} words.
-${long ? `${LONG_SCRIPT_RULES}${chapterPlanOn() && !input.politics ? `\n${FULL_STORY_SCRIPT_RULES[language]}` : ""}` : fix ? `${clean ? subjectScriptRules(input.title) : RETENTION_SCRIPT_RULES}${firstSecondsOn() ? `\n${SECOND_LINE_RULES}` : ""}` : v3 ? V3_SCRIPT_RULES(input.title) : videoStyle() === "v2" ? V2_SCRIPT_RULES : CLASSIC_SCRIPT_RULES}
+${long ? `${LONG_SCRIPT_RULES}${chapterPlanOn() && !input.politics ? `\n${FULL_STORY_SCRIPT_RULES[language]}` : ""}` : fix ? `${clean ? subjectScriptRules(input.title) : RETENTION_SCRIPT_RULES}${hookRulesOn() ? `\n- ${HOOK_SENTENCE_NOTE}` : ""}${firstSecondsOn() ? `\n${SECOND_LINE_RULES}` : ""}` : v3 ? V3_SCRIPT_RULES(input.title) : videoStyle() === "v2" ? V2_SCRIPT_RULES : CLASSIC_SCRIPT_RULES}
 - Plain spoken words only: no emojis, hashtags, brackets, stage directions or "Scene 1:" labels.
 
 ${clean ? `${subjectPartsRules(subject)}
@@ -826,6 +830,14 @@ export function applyV3(script: Script, research: Pick<Research, "subject" | "fo
     }
   }
 
+  // HOOK RULES: "1979 / UNESCO" on frame 1 becomes the spoken hook sentence.
+  const frameText = hookRulesOn() && out.hookLines.length ? frameTextFromHook(out.hookLines, hookText) : null;
+  if (frameText) {
+    console.log(`Hook text: "${frameText.join(" / ")}" instead of "${out.hookLines.join(" / ")}".`);
+    out.hookLines = frameText;
+    out.hookHighlight = Math.max(0, frameText.findIndex((l) => hasNumber(l)));
+  }
+
   // 4. Clean title and description.
   out.title = bestTitle(out, research);
   out.description = stripLabels(out.description)
@@ -862,6 +874,11 @@ export function v3Problems(p: { script: Script; hookStrong: boolean }, fix?: { l
   return out;
 }
 
+/** HOOK RULES: what a hook has to be. Patterns in [brackets], no example facts: the AI copies them. */
+const HOOK_SENTENCE_NOTE = `The hook is a FULL SENTENCE with a verb that says what is surprising, like a person telling a friend: "[number] [things] [live/hide/survive] in one [place]."
+  Never a label like "[year] [award] [name]" or "[number] [name]": a sign on a wall is not a surprise. A year is a date, not a surprise: say what happened.
+  Scene 1, every hookOption and the hookLines follow this.`;
+
 /** The note added to the prompt when we ask again: one sentence per problem. */
 export function retryNote(problems: string[]): string {
   const say: string[] = [];
@@ -871,6 +888,7 @@ export function retryNote(problems: string[]): string {
     else if (p.startsWith("worn-out line")) say.push(`Your last answer used a worn-out line (${p.replace("worn-out line: ", "")}). Write the middle scene in fresh words that fit THIS subject.`);
     else if (p.includes("repeats the title")) say.push('Your last line repeated the title. End with ONE new vivid detail or a short question that flows back into the hook; never start it with "That\'s why".');
     else if (p.includes("surprise first")) say.push('Scene 1 must SAY THE SURPRISE in its first 4 words (a number, a record or a comparison). Never start with "Discover", "Learn", "Meet" or "Did you know".');
+    else if (p === LABEL_HOOK || p === YEAR_HOOK) say.push(HOOK_SENTENCE_NOTE);
     else if (p.startsWith("too long")) say.push(`Your script was ${p.replace("too long ", "")}: it must take only 25-30 seconds. Keep ONE fact and its payoff, cut every side fact, and use shorter sentences.`);
     else if (p.startsWith(TOO_SHORT)) say.push(`Your script was ${p.replace(`${TOO_SHORT} `, "")}: it must take 25-30 seconds. Give each middle scene a second short sentence with one more detail FROM THE FACTS. No new numbers, no empty words, and keep the hook short.`);
     else if (p.includes("short question")) say.push('The LAST scene must be ONE short question people can answer in about 3 words, ending with "?" (e.g. "Which one would you visit?").');
@@ -886,7 +904,8 @@ export async function writeScript(input: ScriptInput): Promise<{ script: Script;
     let polished = applyV3(result.script, input.research, hookOk);
     const problems = v3Problems(polished, fix, hookOk);
     // Only too short: a video that is a few seconds short is better than a night video lost to the free limit.
-    const onlyShort = problems.length > 0 && problems.every((p) => p.startsWith(TOO_SHORT));
+    // The same for a label hook (HOOK_RULES): the stricter rule must not use up the requests of the night's second story.
+    const onlyShort = problems.length > 0 && problems.every((p) => p.startsWith(TOO_SHORT) || p === LABEL_HOOK || p === YEAR_HOOK);
     if (onlyShort && !input.mayAskLonger) {
       console.warn(`Script (${input.language}): ${problems.join("; ")}. Kept: the free AI requests are needed for the other scripts.`);
     } else if (problems.length) {

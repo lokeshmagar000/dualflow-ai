@@ -350,6 +350,8 @@ export interface ReadyStory {
   series?: { id: string; label: string; color: string; ink: string } | null;
   /** FULL VIDEO V2: a warning when a person video has too few real photos of the person ("" = none). */
   personNote?: string;
+  /** VIDEO CHECK: why one language's video was held back (null = both are here). */
+  heldNote?: string | null;
   /** "My pictures": your own photos / clips for this story (they replace the robot's pictures). */
   myPictures?: MyPictureRow[];
   variants: ReadyVariant[];

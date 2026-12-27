@@ -20,7 +20,7 @@ import archiver from "archiver";
 import { prisma, type Prisma } from "@dualflow/db";
 import { contentTypeFor, downloadUrlFor, fileExists, fileSize, readFile, readStream, storageDriver, storageLabel, storageProblem } from "@dualflow/storage";
 import { captionText, contentRules, descriptionText, titleText, requiredCredits, sourceLines, sourceLinks, sourcesLine, sourceNames, videoTextFile, type FactSource, shortDescription, facebookCheck, GROWTH_CATEGORY, growthSeries, pinnedComment, postAtFor, seriesLabel, seriesPlaylist, slotOfDay, textDigits, postTextDigits, type Language } from "@dualflow/shared";
-import { personCheckNote, type PersonCheck, POLITICS_CATEGORY, politicsSeries, sourceName, THUMBNAIL_SIZE_NAMES, thumbnailKeyFor, type ThumbnailSizeName } from "@dualflow/shared";
+import { HELD_MARK, personCheckNote, type PersonCheck, POLITICS_CATEGORY, politicsSeries, sourceName, THUMBNAIL_SIZE_NAMES, thumbnailKeyFor, type ThumbnailSizeName } from "@dualflow/shared";
 import { getDefaultWorkspace } from "../workspace";
 import { countTopics, filterTopics, pageOfTopic, readFilter } from "../ready-filter";
 
@@ -220,6 +220,7 @@ export async function readyRoutes(app: FastifyInstance) {
       select: {
         id: true,
         status: true,
+        lastError: true,
         format: true,
         createdAt: true,
         topic: { select: { title: true, source: true, category: true, series: true, episode: true, sources: true } },
@@ -282,6 +283,8 @@ export async function readyRoutes(app: FastifyInstance) {
         series: seriesInfo(topic),
         // FULL VIDEO V2: a warning when a person video has only one real photo of the person.
         personNote: personWarning(research),
+        // VIDEO CHECK: one language was held back (its reason), the other one is here.
+        heldNote: s.lastError?.startsWith(HELD_MARK) ? s.lastError : null,
         variants: await Promise.all(
           s.variants.map(async ({ thumbnails, clips, style, ...v }) => readyTextDigits({
             ...v,

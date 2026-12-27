@@ -257,7 +257,7 @@ function Topic({ s, startOpen, canUpload, platformsByLang }: { s: ReadyStory; st
         <span key={v.id} className="flex items-center gap-1.5 text-[13px]">
           <LangBadge lang={v.language} />
           {v.manualUploadedAt ? <span className="font-semibold text-ok">Uploaded ✓</span>
-            : !v.outputKey ? <span className="text-fg3">file deleted</span>
+            : !v.outputKey ? <span className="text-fg3">{s.heldNote ? "held back" : "file deleted"}</span>
               : v.postAt && <span className="font-semibold text-gold">Post {postAtText(v.postAt, s.createdAt)}</span>}
         </span>
       ))}
@@ -277,6 +277,10 @@ function Topic({ s, startOpen, canUpload, platformsByLang }: { s: ReadyStory; st
       {/* FULL VIDEO V2: too few real photos of the person this video is about. */}
       {s.personNote && (
         <div className="border-t border-stroke bg-warn-tint px-4 py-3 text-sm font-semibold text-warn sm:px-5">{s.personNote}</div>
+      )}
+      {/* VIDEO CHECK: the AI held one language back; this says why. */}
+      {s.heldNote && (
+        <div className="border-t border-stroke bg-warn-tint px-4 py-3 text-sm font-semibold text-warn sm:px-5">{s.heldNote}</div>
       )}
       {/* Politics / news: check the sources before you post. The robot never uploads these. */}
       {s.politics && (
