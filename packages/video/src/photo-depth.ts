@@ -12,6 +12,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { FPS, type Media, type ThumbnailProps } from "./types";
+import { SCALE_WORD } from "./thumbstyle";
 import type { V2Props } from "./v2types";
 
 type Env = Record<string, string | undefined>;
@@ -108,7 +109,8 @@ export function behindNumber(headline: string): string | null {
   if (i < 0 || words.length < 2) return null;
   if (i === words.length - 1) return words[i]!;
   if (i === words.length - 2 && i > 0 && UNITS.test(words[i + 1]!)) return `${words[i]} ${words[i + 1]}`;
-  return i === 0 ? words[i]! : null;
+  if (i !== 0) return null;
+  return SCALE_WORD.test(words[1]!) && words.length > 2 ? `${words[0]} ${words[1]}` : words[0]!;
 }
 
 /** Where the words of a tall thumbnail begin and where the logo ends (px of 1920; see ThumbnailFull.tsx). */

@@ -24,6 +24,15 @@ export function geminiModel(): string {
   return process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
 }
 
+/**
+ * How the cost list names the requests that count against the small free daily limit (GEMINI_DAILY_REQUESTS): only the
+ * main model's. Google gives every model its own limit, and Flash-Lite, the backup, has a much bigger one. Counting both
+ * together stopped the second story of the night of 2026-12-27 ("16 of 20"), while most of it was written by Flash-Lite.
+ */
+export function geminiCounted(): string {
+  return `gemini:${geminiModel()}`;
+}
+
 /** One web page Gemini used when "Google Search grounding" is on. */
 export interface GeminiSource {
   url: string;

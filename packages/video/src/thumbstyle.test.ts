@@ -53,6 +53,7 @@ test("full photo: a wide photo in a tall frame is cropped around the subject, ne
 test("full photo: the big number stays at its place in the sentence (Lumbini, 2026-12-26)", () => {
   assert.deepEqual(aroundNumber("एउटै जन्मस्थल, १५ देश"), { before: ["एउटै", "जन्मस्थल,"], number: "१५", after: ["देश"] });
   assert.deepEqual(aroundNumber("3 hidden secrets"), { before: [], number: "3", after: ["hidden", "secrets"] });
+  assert.deepEqual(aroundNumber("६ सय मिटरबाट मनास्लुमा पाँच जलवायु"), { before: [], number: "६ सय", after: ["मिटरबाट", "मनास्लुमा", "पाँच", "जलवायु"] });
   assert.deepEqual(aroundNumber("Only 95%"), { before: ["Only"], number: "95%", after: [] });
   assert.deepEqual(aroundNumber("Who built here?"), { before: [], number: null, after: ["Who", "built", "here?"] });
 });

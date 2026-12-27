@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { topicNumberProblem } from "./topic-numbers";
+import { smallCounts, topicNumberProblem } from "./topic-numbers";
 
 const page = (ref: string, text: string, title = "Page") => ({ ref, url: ref, title, text });
 const elephants = { pages: [page("W1", "The Indian elephant lives in Asia. In Nepal, wild elephants are estimated at 230 individuals.")] };
@@ -35,4 +35,14 @@ test("an old count is a problem when the news has a newer one; another number of
 test("a number about something else on the page does not confirm the topic", () => {
   const pack = { pages: [page("W1", "Elephants live in Nepal. The hotel next door has 500 rooms.")] };
   assert.match(topicNumberProblem(idea("Nepal has 500 elephants"), pack), /500/);
+});
+
+test("a small count that the subject's own page contradicts (Manaslu, 2026-12-27)", () => {
+  const manaslu = { pages: [page("W1", "The Manaslu region has six climatic zones. The Manaslu trek takes fourteen days.", "Manaslu"), page("W2", "Sherpas keep four lakes.", "Other")] };
+  assert.match(topicNumberProblem(idea("Why Nepal's Manaslu circuit packs five climate zones in days"), manaslu), /5 zones, but a real page says 6/);
+  assert.equal(topicNumberProblem(idea("Why Nepal's Manaslu circuit packs six climate zones in days"), manaslu), "");
+  assert.equal(topicNumberProblem(idea("Manaslu in five days"), manaslu), ""); // a measure, not a count
+  assert.equal(topicNumberProblem(idea("Three amazing facts about Manaslu"), manaslu), ""); // no page counts facts
+  assert.equal(topicNumberProblem(idea("Manaslu has five lakes"), manaslu), ""); // another page's lakes prove nothing
+  assert.deepEqual(smallCounts("8 high lakes and five temples"), [{ thing: "lakes", n: 8 }, { thing: "temples", n: 5 }]);
 });

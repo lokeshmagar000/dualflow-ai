@@ -12,7 +12,7 @@
  */
 import { prisma } from "@dualflow/db";
 import { edgeVoice, mockVoice, type VoiceProvider } from "@dualflow/voice";
-import { AIQuotaError, aiProvider, currentQuotaDayStart, nextQuotaReset, type CostLine } from "@dualflow/ai";
+import { AIQuotaError, aiProvider, currentQuotaDayStart, geminiCounted, nextQuotaReset, type CostLine } from "@dualflow/ai";
 import { StopError } from "./errors";
 
 export const AZURE_FREE_CHARS = 500_000;
@@ -48,8 +48,8 @@ export async function assertGeminiQuota(workspaceId: string, needed: number) {
   if (aiProvider() !== "gemini") return;
   const used = await prisma.costEvent.aggregate({
     _sum: { units: true },
-    // Text requests are saved as "gemini:<model>" (voice requests are "gemini-tts", counted separately).
-    where: { workspaceId, provider: { startsWith: "gemini:" }, createdAt: { gte: currentQuotaDayStart() } },
+    // Only the main model: the backup has its own limit (voice requests are "gemini-tts", counted separately).
+    where: { workspaceId, provider: geminiCounted(), createdAt: { gte: currentQuotaDayStart() } },
   });
   if ((used._sum.units ?? 0) + needed > geminiDailyLimit()) {
     throw new AIQuotaError(

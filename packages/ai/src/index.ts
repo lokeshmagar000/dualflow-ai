@@ -6,7 +6,7 @@ export { ConfigError, isPermanentError, currentModel, checkClaudeKey, BUDGET_MOD
 export { isBusyError } from "./busy";
 export { isMockAI } from "./mock";
 export { aiProvider, AIQuotaError, nextQuotaReset, currentQuotaDayStart, claudeKeySet, geminiKeySet, geminiBackupOn, withGeminiBackup, type AIProviderName } from "./provider";
-export { geminiModel, DEFAULT_GEMINI_MODEL } from "./gemini";
+export { geminiModel, geminiCounted, DEFAULT_GEMINI_MODEL } from "./gemini";
 export { suggestTopic, topicNotes, TopicIdeaSchema, DEFAULT_NICHE, type TopicIdea, type TopicSeries } from "./topic";
 export { findHashtags, mergeHashtags, parseHashtags, cleanTag, MAX_HASHTAGS } from "./hashtags";
 export { suggestPoliticsTopic, PoliticsIdeaSchema, dayMonth, type TopicSource } from "./politics";

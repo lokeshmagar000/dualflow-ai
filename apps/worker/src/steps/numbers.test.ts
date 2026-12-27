@@ -204,3 +204,10 @@ test("a fix may not put the story's number in the place of another one (Lukla, 2
   const hook = applyNumberFixes([{ order: 1, text: "A 2,860 m runway.", parts: [] }], [{ order: 1, parts: ["A 527 metre runway."] }], story.allowed, story);
   assert.deepEqual(hook.fixed, [1]);
 });
+
+test("a number that was taken out does not leave its unit behind (Manaslu, 2026-12-27)", async () => {
+  const { withoutEmptyMeasure } = await import("./numbers");
+  assert.equal(withoutEmptyMeasure("पदयात्रीहरू धेरै मिटरको लार्के ला पास पुग्छन्।"), "पदयात्रीहरू लार्के ला पास पुग्छन्।");
+  assert.equal(withoutEmptyMeasure("मनास्लु आठ हजार मिटरको हिमाल हो।"), "मनास्लु आठ हजार मिटरको हिमाल हो।");
+  assert.equal(withoutEmptyMeasure("Trekkers walk many kilometres a day."), "Trekkers walk many kilometres a day.");
+});

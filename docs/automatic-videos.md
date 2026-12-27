@@ -119,7 +119,7 @@ GitHub → your repo → **Settings** → **Secrets and variables** → **Action
 | `READY_KEEP_DAYS` | Days a video stays if you never mark it | `30` |
 
 Free limits to keep in mind:
-- **Gemini free tier**: about 3 stories a day at most. The run waits for tomorrow when the free requests are used up.
+- **Gemini free tier**: about 3 stories a day at most. The run waits for tomorrow when the free requests are used up. Only requests to the main model (Flash) count: the backup, Flash-Lite, has its own bigger limit (fixed 2026-12-27).
 - **GitHub Actions** (private repo): 2,000 free minutes a month. One story takes about 15 minutes, so
   2 a day uses about 1,000 minutes. Do not go above 3 a day. (Only 2 runs a day now, instead of 8,
   also saves the minutes the empty runs used to take.)
