@@ -143,7 +143,7 @@ test("sources as NAMES only (2026-12-13): one comma line, all credits together, 
   assert.equal(
     text,
     "Nepal had 100 rhinos left. Now 752.\n\nSnow leopards in Nepal.\nWould you see one?\n\n" +
-      "📲 Follow us: YouTube @namastefacts.official · Instagram @namastefacts.official · TikTok @namaste.facts · Facebook @namastefactsofficial\n\n" +
+      "📲 Follow us: YouTube @namastefacts.official · TikTok @namaste.facts · Facebook @namastefactsofficial\n\n" +
       "#rhino #nepal #NamasteFacts #NamasteFactsOfficial #NepalFacts\n\n" +
       "Sources: Ram K (Unsplash), Sita M (Unsplash), Hari B (CC BY 4.0, Wikimedia Commons), Gita T (Wikimedia Commons), Kathmandu Post, wwfnepal, Om P (Pexels), The Kathmandu Post, Wikipedia\n\n" +
       "💬 Did you know this?\n",

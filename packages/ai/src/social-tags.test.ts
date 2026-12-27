@@ -31,8 +31,8 @@ test("never more than 5, no repeats, safe to run twice, old 3-tag videos are fil
 });
 
 test("each language names only its own accounts, and never a URL", () => {
-  assert.equal(followLine("en"), "📲 Follow us: YouTube @namastefacts.official · Instagram @namastefacts.official · TikTok @namaste.facts · Facebook @namastefactsofficial");
-  assert.equal(followLine("ne"), "📲 हामीलाई फलो गर्नुहोस्: YouTube @namastefactsnepali · Instagram @namastefacts.nepali · TikTok @namaste.facts.nep · Facebook @namastefacts.nepali");
+  assert.equal(followLine("en"), "📲 Follow us: YouTube @namastefacts.official · TikTok @namaste.facts · Facebook @namastefactsofficial");
+  assert.equal(followLine("ne"), "📲 हामीलाई फलो गर्नुहोस्: YouTube @namastefactsnepali · TikTok @namaste.facts.nep · Facebook @namastefacts.nepali");
   for (const l of ["en", "ne"] as const) assert.doesNotMatch(followLine(l), /https?:|www\.|\.com/);
 });
 
