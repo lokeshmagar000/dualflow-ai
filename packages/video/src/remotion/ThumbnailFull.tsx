@@ -14,7 +14,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AbsoluteFill, Img, OffthreadVideo, continueRender, delayRender, useVideoConfig } from "remotion";
 import type { Media, ThumbnailProps } from "../types";
-import { aimX, splitHeadline } from "../thumbstyle";
+import { aimX, aroundNumber } from "../thumbstyle";
 import { Brand } from "./common";
 import { BigText, CLEAN_NE, HEADLINE, THUMB, measurer, useFontsReady } from "./Thumbnail";
 
@@ -66,15 +66,25 @@ export function ThumbnailFull(props: ThumbnailProps & { media: Media }) {
   // The number (if any) is the hero; the other words are one quiet line. No number: the last word is yellow.
   // PHOTO DEPTH: the number stands behind the subject, so only the other words stay at the bottom.
   const behind = wide ? null : (props.behind ?? null);
-  const split = splitHeadline(props.headline, "number");
+  const split = aroundNumber(props.headline);
   const number = behind ? null : split.number;
-  const words = behind ? props.headline.trim().split(/\s+/).join(" ").replace(behind.number, " ").trim().split(/\s+/) : split.words;
+  // Words before the number stay above it, so the headline still reads as one sentence.
+  const before = behind ? [] : split.before;
+  const words = behind ? props.headline.trim().split(/\s+/).join(" ").replace(behind.number, " ").trim().split(/\s+/) : split.after;
   const font = ne ? CLEAN_NE.font : HEADLINE.en;
   const weight = ne ? CLEAN_NE.weight : 400;
   const lineHeight = ne ? 1.3 : 1.08;
   const boxWidth = (wide ? 560 : 940) * u;
   const text = useMemo(
-    () => fitLines(words, boxWidth, (wide ? 92 : number ? 124 : 144) * u, 2, measurer(font, weight, !ne)),
+    () => {
+      const fit = (list: string[], maxSize: number, maxLines: number) =>
+        list.length ? fitLines(list, boxWidth, maxSize, maxLines, measurer(font, weight, !ne)) : { size: Math.floor(maxSize), lines: [] };
+      const max = (wide ? 92 : number ? 124 : 144) * u;
+      const perPart = before.length && words.length ? 1 : 2; // words above AND under the number: one line each
+      const above = fit(before, max, perPart);
+      const under = fit(words, max, perPart);
+      return { size: Math.min(above.size, under.size), above: above.lines, lines: under.lines };
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [ready, props.headline, width, height],
   );
@@ -150,6 +160,11 @@ export function ThumbnailFull(props: ThumbnailProps & { media: Media }) {
             }}
           />
         )}
+        {text.above.map((line, i) => (
+          <div key={`above-${i}`} style={{ position: "relative", fontSize: text.size, lineHeight }}>
+            <BigText text={line} size={text.size} color={THUMB.white} outline={0.045} />
+          </div>
+        ))}
         {number && (
           <div style={{ position: "relative", fontSize: numberSize, lineHeight: ne ? 1.0 : 1.0, marginBottom: ne ? -numberSize * 0.06 : 0 }}>
             <BigText text={number} size={numberSize} color={THUMB.yellow} outline={0.035} />

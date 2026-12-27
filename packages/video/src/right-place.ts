@@ -6,9 +6,12 @@
  * Plain code on the photo site's own words, no AI call:
  *   - every shot: a picture whose words name ANOTHER known place is never used;
  *   - `strict` (frame 1 and the thumbnail): the words must name the place itself.
+ *   - every shot (since the Lumbini video of 2026-12-26): a picture of a whole building, town or landscape must say that it
+ *     is in Nepal, and no picture may name another country. See fromSomewhereElse.
  * Many photo sites do not say where a picture was taken. For those the picture check gets one more rule (placeRule).
  */
 import { placesIn, type NepalPlace } from "@dualflow/shared";
+import { isNepalTopic } from "./freephotos";
 
 export type RightPlace = {
   /** The place(s) the story is about. */
@@ -39,12 +42,40 @@ export function namesPlace(tags: string, places: NepalPlace[]): boolean {
   return placesNamed(tags).some((t) => places.some((p) => t === p || inside(t, p)));
 }
 
+/** Countries (and their famous sights) that stock sites name. Only for a story about a known place of Nepal. */
+const OTHER_COUNTRIES =
+  /\b(china|chinese|tibet|tibetan|india|indian|england|english|britain|british|uk|ireland|irish|greece|greek|meteora|spain|spanish|portugal|russia|russian|usa|america|american|europe|european|bhutan|myanmar|burma|cambodia|angkor|laos|taiwan|mongolia|malaysia|singapore|bangladesh|pakistan|egypt|morocco|mexico|brazil|australia)\b/gi;
+/** Words of a picture that shows a whole place: these look wrong at once when they are from somewhere else. */
+const WHOLE_PLACE =
+  /\b(temples?|monaster(y|ies)|gompas?|pagodas?|stupas?|shrines?|abbeys?|church(es)?|cathedrals?|mosques?|castles?|palaces?|ruins?|buildings?|architecture|villages?|towns?|city|cities|cityscape|skyline|landscapes?|countryside|valleys?)\b/i;
+/** Words of a close picture of a thing, a person or an animal: it may be from anywhere, the picture check looks at it. */
+const CLOSE_THING =
+  /\b(close ?up|macro|portrait|persons?|people|m[ae]n|wom[ae]n|child(ren)?|monks?|nuns?|pilgrims?|hands?|lamps?|candles?|incense|bells?|flowers?|lea(f|ves)|statues?|flags?|food|books?|maps?|animals?|wildlife|birds?|eagles?|yaks?|horses?|cows?|goats?|sheep|deer|elephants?|rhinos?|tigers?)\b/i;
+
+/**
+ * The photo site's words do not say Nepal, and the picture is from another country or shows a whole place somewhere.
+ * In the Lumbini video a temple gate in China, an old European abbey and a cliff monastery stood for Lumbini: their words
+ * named no KNOWN PLACE OF NEPAL, so the rule above let them through, and the light picture check passed them too.
+ * A country that the line itself talks about is fine, but "the Chinese monastery in Lumbini" is not a temple in China.
+ */
+function fromSomewhereElse(tags: string, line: string): boolean {
+  const saysNepal = (text: string) => isNepalTopic(text) || placesNamed(text).length > 0;
+  if (saysNepal(tags)) return false;
+  const said = line.toLowerCase();
+  const countries = [...tags.matchAll(OTHER_COUNTRIES)].map((m) => m[0].toLowerCase());
+  if (countries.some((c) => !said.includes(c))) return true;
+  // Left: no country at all, or only one that the line names.
+  if (countries.length && !saysNepal(line)) return false;
+  return WHOLE_PLACE.test(tags) && !CLOSE_THING.test(tags);
+}
+
 /** True when this picture may not be used. `line` = the search words and what the picture must show. */
 export function wrongPlace(tags: string, line: string, right: RightPlace | undefined): boolean {
   const said = placesNamed(line);
   const allowed = [...said, ...(right?.places ?? [])];
   if (!allowed.length) return false;
   if (right?.strict) return !namesPlace(tags, right.places);
+  if (right?.places.length && fromSomewhereElse(tags, line)) return true;
   const shown = placesNamed(tags);
   // Words that only name the area around the place ("Mustang" for Muktinath) are fine.
   return shown.length > 0 && !namesPlace(tags, allowed) && !shown.some((t) => allowed.some((p) => inside(p, t)));

@@ -15,6 +15,8 @@ check, so a frame of that first shot was used instead, and it became all 8 thumb
 | Every shot | A picture whose own words name another known place is not used, unless the line itself names that place. |
 | Frame 1 and thumbnails | The picture's own words must name the place. |
 | Pictures that do not say where they are | The picture check (AI) must fail a temple, town or valley it does not recognise as the place. |
+| Whole buildings, towns and landscapes | The picture's own words must say Nepal (or a place in Nepal). Added after the Lumbini video, see below. |
+| Any picture | Its words may not name another country, unless the line does. |
 | No thumbnail photo passes | One more search for the place itself, then a frame that names the place. |
 
 The place's own photos on Wikimedia Commons are read from its category, which also answers when the search is busy.
@@ -22,6 +24,18 @@ Rhinos of Chitwan are not a place: a good rhino photo often does not say where i
 
 If nothing names the place, the video is still made and the log says so: `[place] ... look at it before you post`.
 `ON_SUBJECT=off` turns this off together with the other subject rules (no new setting).
+
+### What the Lumbini video showed (made 26 December, with these rules)
+
+A temple gate in China, an old European-looking abbey and a cliff monastery still stood for Lumbini. The first rule knows
+only places **in Nepal**, so "temple, china" was not "another known place", and the light picture check passed it. The two
+rules marked above close that gap with plain code. Close pictures (a monk, lamps, flags) still pass without the word Nepal.
+
+Good to know: fewer pictures pass now, so a shot may stay longer on screen or show another view of the place.
+
+The same video had a thumbnail that read "१५ / एउटै जन्मस्थल, / देश". The big number was always drawn first. Now it stays at
+its place in the sentence (`aroundNumber` in `packages/video/src/thumbstyle.ts`). Headlines that start with the number look
+as before.
 
 ## 2. Scene times in videos over 90 seconds
 
