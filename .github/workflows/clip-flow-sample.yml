@@ -1,4 +1,4 @@
-# TEMPORARY (test 5): one short made by the real pipeline on an empty test database. Removed before the pull request is merged. Again.
+# TEMPORARY (test 5): one short made by the real pipeline on an empty test database. Removed before the pull request is merged. Versus ending.
 name: Clip flow sample
 on:
   push:
@@ -55,6 +55,7 @@ jobs:
           mkdir -p samples/clip-flow
           pnpm --filter @dualflow/worker exec tsx src/flow-sample-seed.ts 2>&1 | tee samples/clip-flow/log.txt
           pnpm --filter @dualflow/worker once 2>&1 | tee -a samples/clip-flow/log.txt
+          pnpm --filter @dualflow/worker exec tsx src/choice-sample.ts 2>&1 | tee samples/clip-flow/choices.txt
       - if: always()
         run: |
           PGPASSWORD=test psql -h localhost -U postgres test -At -c "select v.language, s.\"order\", s.\"startMs\", s.text from \"Scene\" s join \"Variant\" v on v.id=s.\"variantId\" order by 1,2" > samples/clip-flow/script.txt || true

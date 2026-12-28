@@ -29,6 +29,10 @@ const VARIANT = {
       { order: 4, word: "महेन्द्रले", name: "Mahendra of Nepal", kind: "person" },
       { order: 5, word: "सेनाका", name: "Nepal Army", kind: "thing" },
     ],
+    choices: [
+      { word: "बाघ", label: "बाघ", name: "Bengal tiger", kind: "animal" },
+      { word: "चित्तल", label: "चित्तल", name: "Spotted deer", kind: "animal" },
+    ],
   },
 };
 const workspace = await prisma.workspace.upsert({ where: { slug: "default" }, update: {}, create: { slug: "default", name: "DualFlow" } });
