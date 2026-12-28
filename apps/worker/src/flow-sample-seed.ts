@@ -31,7 +31,7 @@ const VARIANT = {
     ],
     choices: [
       { word: "बाघ", label: "बाघ", name: "Bengal tiger", kind: "animal" },
-      { word: "चित्तल", label: "चित्तल", name: "Spotted deer", kind: "animal" },
+      { word: "चित्तल", label: "चित्तल", name: "Chital", kind: "animal" },
     ],
   },
 };
