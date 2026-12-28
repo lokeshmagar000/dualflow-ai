@@ -14,7 +14,7 @@ export { fetchNepalPoliticsNews, parseNewsRss, dedupeNews, type NewsItem } from 
 export { scriptText, trustedNewsCards, trustedPeople, devanagariShare } from "./script";
 export { claudeCheckPictures, type PictureForCheck } from "./vision";
 export { fixSpelling, applySpelling, spellScript, spellingPrompt, type SpellingFix } from "./spellfix";
-export { ON_SCREEN_LINE, fixNumbers, numberFixPrompt, NumberFixSchema, type LineToFix } from "./numberfix";
+export { ON_SCREEN_LINE, fixNumbers, numberFixPrompt, NumberFixSchema, type LineToFix, type NumberFix } from "./numberfix";
 export { factNumbers, fullCardsFor, shortGraphicsFor } from "./script";
 export { fetchShortPack, namesTopic, newestCount, ON_SUBJECT_FIT, shortSearches, titleFit, usefulText, type ShortPack } from "./short-facts";
 export { fetchPersonPack, fetchTopicPack, topicSearchWords, personPackNotes, packHeadlines, newestAbout, cutText, type PersonPack } from "./person-facts";

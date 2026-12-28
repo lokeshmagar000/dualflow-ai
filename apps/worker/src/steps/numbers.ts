@@ -4,11 +4,11 @@
  *
  *   1. find the lines with such a number (the same check the QC report uses),
  *   2. ask the AI once to rewrite only those lines (`fixNumbers`),
- *   3. keep a rewritten line only when it passes the check; otherwise the old line stays (and the QC still reports it),
+ *   3. keep a rewritten line only when it passes the check and brings in no other number (`swappedNumbers`); otherwise the old line stays (and the QC still reports it),
  *   4. number cards whose big number is not in the facts are dropped (a card on screen must be true).
  */
 import { compareValue, nepaliDigits, pickTitle, surpriseNumbers, type Language } from "@dualflow/shared";
-import { fixNumbers, namesSource, namesTopic, newestCount, ON_SCREEN_LINE, ON_SUBJECT_FIT, titleFit, type CostLine, type LineToFix, type Research, type Script, type ShortPack } from "@dualflow/ai";
+import { fixNumbers, namesSource, namesTopic, newestCount, ON_SCREEN_LINE, ON_SUBJECT_FIT, titleFit, type CostLine, type LineToFix, type NumberFix, type Research, type Script, type ShortPack } from "@dualflow/ai";
 import { numbersIn, unsupportedNumbers } from "@dualflow/video";
 import { isWorldCount, numbersOf, outdatedNumbers, pageText, sentencesOf } from "../topic-numbers";
 import { numberPhrase, saysStoryNumber, type StoryNumber } from "./story-number";
@@ -36,30 +36,50 @@ export function withoutEmptyMeasure(text: string): string {
 /** "तिनको औसत वजन धेरै किलोग्राम हुन्छ" ("they weigh many kilograms", 2026-12-28) says nothing: such a rewrite is not used. */
 const EMPTY_MEASURE = /धेरै\s+(मिटर|किलोमिटर|फिट|किलो|किलोग्राम|टन|डिग्री)(?![\p{L}\p{M}])|\bmany (metres|meters|feet|kilograms|kilos|kg|pounds|tonnes|tons|degrees)\b/iu;
 
+/** "30 times" for a record of 32 is the same thing told a little wrong; 527 for 2,860 is another thing. */
+const SAME_THING = 0.1;
+const isYear = (n: string) => /^(1[5-9]|20)\d\d$/.test(n);
+
 /**
- * Put the rewritten lines in. A line is replaced only when its new text has no wrong number;
- * its pieces keep their pictures (visualQuery, mustShow), only the words change.
+ * ONE RULE FOR EVERY FIX (2026-12-28): the numbers a rewrite brought in, although nothing shows that they measure the same thing.
+ * "Is it in the facts?" is not enough. The AI took the runway's 527 m as the airport's height (Lukla, 26 Dec), and 2009, the year of
+ * a tiger count, as the year of a national park (28 Dec). The first fix only stopped the story's main number; 2009 was another one
+ * of the allowed numbers. So a fix may take a number out, or correct it a little (never a year). `may` = the number we asked for.
  */
-export function applyNumberFixes(scenes: Scene[], fixes: { order: number; parts: string[] }[], facts: string[], story?: StoryNumber | null): { scenes: Scene[]; fixed: number[]; kept: number[] } {
-  const byOrder = new Map(fixes.map((f) => [f.order, f.parts]));
+export function swappedNumbers(before: string, after: string, may = ""): string[] {
+  const old = unsupportedNumbers([before], []);
+  const value = (n: string) => Number(n.split(" ")[0]);
+  const unit = (n: string) => n.split(" ").slice(1).join(" ");
+  const corrects = (n: string) => !isYear(n) && old.some((o) => !isYear(o) && unit(o) === unit(n) && Math.abs(value(n) - value(o)) <= SAME_THING * value(o));
+  return unsupportedNumbers([after], [before]).filter((n) => n !== may && !corrects(n));
+}
+
+/**
+ * Put the rewritten lines in. A line is replaced only when its new text has no wrong and no swapped number; else its version
+ * without numbers is used. Its pieces keep their pictures (visualQuery, mustShow), only the words change.
+ */
+export function applyNumberFixes(scenes: Scene[], fixes: NumberFix[], facts: string[], story?: StoryNumber | null): { scenes: Scene[]; fixed: number[]; kept: number[] } {
+  const byOrder = new Map(fixes.map((f) => [f.order, f]));
   const fixed: number[] = [];
   const kept: number[] = [];
   const out = scenes.map((s) => {
-    const parts = byOrder.get(s.order)?.map(withoutEmptyMeasure);
-    if (!parts) return s;
-    const text = parts.join(" ").replace(/\s+/g, " ").trim();
-    // STORY NUMBER: the AI put the story's number in the place of another true one ("elevation 2,860 m" became "elevation
-    // 527 m", the length of Lukla's runway, 2026-12-26). A fix may take a number out, never bring the story's number in.
-    if (story && s.order !== 1 && story.lead && saysStoryNumber(text, story) && !saysStoryNumber(s.text, story)) {
-      kept.push(s.order);
-      return s;
+    const fix = byOrder.get(s.order);
+    if (!fix) return s;
+    const lead = s.order === 1 ? story?.lead : undefined;
+    for (const version of [fix.parts, fix.plain ?? []]) {
+      const parts = version.map(withoutEmptyMeasure);
+      const text = parts.join(" ").replace(/\s+/g, " ").trim();
+      if (!text || EMPTY_MEASURE.test(text) || unsupportedNumbers([text], facts).length || (story && s.order === 1 && !saysStoryNumber(text, story))) continue;
+      const swapped = swappedNumbers(s.text, text, lead);
+      if (swapped.length) {
+        console.log(`[numbers] scene ${s.order}: the fix put ${swapped.join(", ")} in the place of another number, not used ("${text}")`);
+        continue;
+      }
+      fixed.push(s.order);
+      return { ...s, text, parts: s.parts.length === parts.length ? s.parts.map((p, i) => ({ ...p, text: parts[i] ?? p.text })) : s.parts };
     }
-    if (!text || EMPTY_MEASURE.test(text) || unsupportedNumbers([text], facts).length || (story && s.order === 1 && !saysStoryNumber(text, story))) {
-      kept.push(s.order);
-      return s;
-    }
-    fixed.push(s.order);
-    return { ...s, text, parts: s.parts.length === parts.length ? s.parts.map((p, i) => ({ ...p, text: parts[i] ?? p.text })) : s.parts };
+    kept.push(s.order);
+    return s;
   });
   return { scenes: out, fixed, kept };
 }
@@ -227,11 +247,15 @@ export async function fixScriptNumbers(script: Pick<Script, "scenes" | "cards">,
   const stillNamed = opts.noSources ? script.scenes.filter((s) => namesSource(s.text)).map((s) => s.order) : [];
   if (stillNamed.length) console.warn(`[script] ${language}: scene ${stillNamed.join(", ")} still names a source`);
   for (const line of onScreen ? answer.lines.filter((l) => l.order >= ON_SCREEN_LINE) : []) {
-    if (unsupportedNumbers(line.parts, allowed).length) continue; // still wrong: the old text stays and is reported below
-    const [first = ""] = line.parts;
+    // The title, headline and hook lines are about the story's number; the description tells the other facts too.
+    const lead = line.order < ON_SCREEN_LINE + 3 ? story?.lead : undefined;
+    const before = wrong.find((w) => w.order === line.order)?.parts.join(" ") ?? "";
+    const good = [line.parts, line.plain ?? []].find((p) => p.length && !unsupportedNumbers(p, allowed).length && !swappedNumbers(before, p.join(" "), lead).length);
+    if (!good) continue; // still wrong: the old text stays and is reported below
+    const [first = ""] = good;
     if (line.order === ON_SCREEN_LINE) onScreen!.title = first;
     else if (line.order === ON_SCREEN_LINE + 1) onScreen!.thumbnailHeadline = first;
-    else if (line.order === ON_SCREEN_LINE + 2) onScreen!.hookLines = line.parts;
+    else if (line.order === ON_SCREEN_LINE + 2) onScreen!.hookLines = good;
     else if (line.order === ON_SCREEN_LINE + 3) onScreen!.description = first;
     else continue;
     result.fixed.push(line.order);
