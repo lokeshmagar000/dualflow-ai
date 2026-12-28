@@ -1,4 +1,4 @@
-# TEMPORARY (test 5): one short made by the real pipeline on an empty test database. Removed before the pull request is merged. Versus ending 5.
+# TEMPORARY (test 5): one short made by the real pipeline on an empty test database. Removed before the pull request is merged. Versus ending 6.
 name: Clip flow sample
 on:
   push:
@@ -26,6 +26,7 @@ jobs:
       GEMINI_DAILY_REQUESTS: "200"
       VOICE_PROVIDER: gemini
       VOICE_FALLBACK: none
+      GEMINI_TTS_MODEL: gemini-3.8-flash-tts
       PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
       UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
       STORAGE: local
