@@ -494,7 +494,7 @@ const voice: Step = async (data) => {
     vo = await makeVoiceover(provider, language, variant.scenes);
   } catch (err) {
     // Gemini's free voices are used up for today: use the backup voice so the video is not late.
-    const fallback = voiceFallback();
+    const fallback = voiceFallback(language);
     if (!(err instanceof VoiceQuotaError || err instanceof AIQuotaError) || provider.name !== "gemini") throw err;
     if (!fallback) throw err instanceof AIQuotaError ? err : new AIQuotaError(err.message, nextQuotaReset());
     console.log(`Gemini voice limit reached, using the backup voice (${fallback.name}) for this video.`);
@@ -784,7 +784,8 @@ const render: Step = async (data) => {
     const flow = v3Render && cine && keepSubject && clipFlowOn() ? await findFlow() : null;
     async function findFlow() {
       const scenes = [...variant.scenes].sort((a, b) => a.order - b.order);
-      const lines = scenes.map((s, i) => ({ order: s.order, purpose: s.purpose, startMs: i ? (s.startMs ?? 0) : 0, endMs: scenes[i + 1]?.startMs ?? durationMs }));
+      const withCard = new Set(((variant.style as Partial<V2Text> | null)?.cards ?? []).map((c) => c.order));
+      const lines = scenes.map((s, i) => ({ order: s.order, purpose: s.purpose, startMs: i ? (s.startMs ?? 0) : 0, endMs: scenes[i + 1]?.startMs ?? durationMs, card: withCard.has(s.order) }));
       const mentions = ((variant.style as Partial<V2Text> | null)?.mentions ?? []) as Mention[];
       // Your own picture, a real news photo and a named real thing are better than a general clip.
       const keep = new Set(
@@ -803,6 +804,8 @@ const render: Step = async (data) => {
         const name = `cut-${k + 1}`;
         // It is on screen for 2-4 seconds only: a small dark deer in a forest is not seen, and foreign soldiers do not guard a park in Nepal.
         const mustShow = `${m.name} itself (exactly this one, the real thing), large, bright and seen at once as the main thing in the picture (small, far away, dark or half hidden fails)${
+          m.kind === "animal" ? "; its head and face are clearly seen (only a body, or a head cut off by the edge, fails)" : ""
+        }${
           nepalStory && m.kind !== "animal" ? "; this is a story about Nepal: soldiers, police, people, buildings or vehicles that look like another country's (a foreign uniform, a desert) fail" : ""
         }`;
         if (m.kind !== "person") return search(namedQueries(m.name, [], "", nepalStory), mustShow, name, 5, { preferClip: true, aim: true, place });

@@ -83,3 +83,12 @@ test("the longest good part of a clip is used", () => {
   assert.deepEqual(longestGood([true, false, true, true, false]), [2, 3]);
   assert.equal(longestGood([false, false]), null);
 });
+
+test("a line with a big number gets a clip with room for it, not a face that fills the picture", () => {
+  const face: FlowClip = { ...clip("face.mp4", 20, [1, 2], [1]), canCloser: false };
+  const wide: FlowClip = { ...clip("wide.mp4", 20, [1, 2]), canCloser: true };
+  const first = (card: boolean, clips: FlowClip[]) => planClipFlow({ lines: [{ ...lines[0]!, card }], words, clips, cutIns: [] })[0]!.media!.src;
+  assert.equal(first(true, [face, wide]), "wide.mp4");
+  assert.equal(first(false, [face, wide]), "face.mp4");
+  assert.equal(first(true, [face]), "face.mp4"); // nothing better: as before
+});

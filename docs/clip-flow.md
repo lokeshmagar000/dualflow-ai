@@ -11,7 +11,8 @@ more small request for each base clip).
 2. **The script moves to another animal, place or thing: the picture changes to that one** on the spoken word, until the line ends
    (at most 4.5 seconds). Then the first clip goes on where it stopped.
 3. **The script names a person: their photo comes in a frame** over the running clip, for about 2 seconds.
-4. **Numbers** keep their own cards, which land on the spoken number; the clip runs on behind them.
+4. **Numbers** keep their own cards, which land on the spoken number; the clip runs on behind them. A clip whose subject fills the
+   picture is not used there when a wider one fits, so the number does not cover the face.
 5. **The pace follows the line:** a hook cuts every 1.9 s and plays a little faster, the reveal stays calm and plays slower.
 
 The script AI marks these words in `mentions` (same request as before). `trueMentions` drops a word the voice does not say.

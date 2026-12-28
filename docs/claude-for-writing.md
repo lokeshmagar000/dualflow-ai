@@ -12,7 +12,7 @@ When Claude is chosen you also pick the model:
 - **Claude Haiku 5.5 (cheapest)**: about $0.05-0.10 a night (2 stories = 4 videos), most of it web searches. $5 lasts about 2 months.
 - **Claude Sonnet 5.5 (better writing)**: about $0.40-0.70 a night. $5 lasts about 1 week.
 
-The **voices do not change**: they stay Gemini voices, with Edge as the backup.
+The **voices do not change**: they stay Gemini voices, with Edge as the backup (English only since 28 Dec 2026).
 Trending hashtags still use free Gemini + Google Search when a Gemini key exists.
 
 ## Where does the Claude key go?
