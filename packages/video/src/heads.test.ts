@@ -9,7 +9,7 @@ const inside = (h: Head, c: { x: number; y: number; width: number; height: numbe
 
 // A small, low tiger head in a wide photo and a deer portrait, as in the first sample.
 const tiger: Head = { width: 3000, height: 2000, x0: 1000, y0: 1100, x1: 1300, y1: 1450 };
-const deer: Head = { width: 2000, height: 3000, x0: 700, y0: 700, x1: 1300, y1: 1700 };
+const deer: Head = { width: 2000, height: 3000, x0: 750, y0: 700, x1: 1250, y1: 1500 };
 
 test("both heads get the same size and are whole", () => {
   const [a, b] = matchHeads([tiger, deer], frame)!;
@@ -26,7 +26,7 @@ test("a head that fills the photo, or is tiny in it, is not used", () => {
 });
 
 test("only a head that is (nearly) whole with a sensible box counts", () => {
-  assert.deepEqual(readHead({ cut: "little", box_2d: [100, 200, 300, 400] }, 1000, 2000), { width: 1000, height: 2000, x0: 200, y0: 200, x1: 400, y1: 600 });
+  assert.deepEqual(readHead({ cut: "little", box_2d: [100, 200, 300, 400] }, 1000, 2000), { width: 1000, height: 2000, x0: 200, y0: 200, x1: 400, y1: 600, front: false });
   assert.equal(readHead({ cut: "much", box_2d: [100, 200, 300, 400] }, 1000, 2000), null);
   assert.equal(readHead({ cut: "little", box_2d: [300, 200, 100, 400] }, 1000, 2000), null);
   assert.equal(readHead({ cut: "little", box_2d: [1, 2] }, 1000, 2000), null);

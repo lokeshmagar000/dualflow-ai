@@ -85,7 +85,9 @@ export async function goodClipParts(clips: FoundMedia[], dir: string, mustShow: 
     const size = middle(shown.map((c) => c.subjectSize));
     if (x !== undefined) clip.subjectX = x;
     if (size !== undefined) clip.subjectSize = size;
-    console.log(`[flow] clip ${clip.provider}:${clip.id}: ${clip.atSec.toFixed(0)}-${clip.durationSec.toFixed(0)} s shows the subject (${run[1] - run[0] + 1} of ${ids.length} stills, height ${size ?? "?"}%)`);
+    const top = middle(shown.map((c) => c.subjectTop));
+    if (top !== undefined) clip.subjectTop = top;
+    console.log(`[flow] clip ${clip.provider}:${clip.id}: ${clip.atSec.toFixed(0)}-${clip.durationSec.toFixed(0)} s shows the subject (${run[1] - run[0] + 1} of ${ids.length} stills, height ${size ?? "?"}%, free above ${top ?? "?"}%)`);
     return [clip];
   });
 }
