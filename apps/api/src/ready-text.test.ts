@@ -1,7 +1,7 @@
 /** CONTENT RULES V3: zip text files without "TITLE:" labels, and the language first in file names. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { descriptionText } from "@dualflow/shared";
+import { descriptionText, sourcesLine, withRequiredCredits } from "@dualflow/shared";
 import { downloadName, factSourcesOf, hookLinesOf, textFilesMode, uploadFiles, uploadText, zipTextFiles } from "./routes/ready";
 
 const video = {
@@ -126,7 +126,7 @@ test("ONE text file, NO headings (2026-12-12 owner ask): title, description, has
   assert.ok(tagsAt > 1, "hashtags come after the description");
   // 2026-12-13: credits leave the description; ONE names-only sources line at the bottom, no links.
   assert.doesNotMatch(parts.slice(1, tagsAt).join("\n\n"), /📷|Ninara31/);
-  assert.equal(parts[tagsAt + 1], "स्रोत: Ninara31 (CC BY 2.0, Wikimedia Commons), DNPWC");
+  assert.equal(parts[tagsAt + 1], "स्रोत: DNPWC · फोटो (सम्पादित): Ninara31 (CC BY 2.0), Wikimedia Commons");
   assert.doesNotMatch(text, /https?:|www\.|\.gov\.np/);
 });
 
@@ -145,7 +145,7 @@ test("sources as NAMES only (2026-12-13): one comma line, all credits together, 
     "Nepal had 100 rhinos left. Now 752.\n\nSnow leopards in Nepal.\nWould you see one?\n\n" +
       "📲 Follow us: YouTube @namastefacts.official · TikTok @namaste.facts · Facebook @namastefactsofficial\n\n" +
       "#rhino #nepal #NamasteFacts #NamasteFactsOfficial #NepalFacts\n\n" +
-      "Sources: Ram K (Unsplash), Sita M (Unsplash), Hari B (CC BY 4.0, Wikimedia Commons), Gita T (Wikimedia Commons), Kathmandu Post, wwfnepal, Om P (Pexels), The Kathmandu Post, Wikipedia\n\n" +
+      "Sources: Kathmandu Post, wwfnepal · Photos (edited): Hari B (CC BY 4.0), Wikimedia Commons\n\n" +
       "💬 Did you know this?\n",
   );
   assert.doesNotMatch(text, /https?:|www\.|\.org|\.com/);
@@ -229,4 +229,14 @@ test("TEXT_FILES=split brings back the PR #66 files; CONTENT_RULES=v2 the old -t
 test("the text file is named like its video", () => {
   const name = downloadName({ createdAt: new Date("2026-12-11T01:00:00Z"), language: "en", englishTitle: "Nepal rhinos", kind: "text" });
   assert.match(name, /-en-nepal-rhinos\.txt$/);
+});
+
+test("short credits (2026-12-28): only authors whose licence asks for it, one licence once; the upload posts the same", () => {
+  const saved =
+    "57 years ahead.\n\n📷 फोटो: Unsplash: Ram K, Rudra D · Wikimedia Commons: Karrattul (Public domain), neiljs (CC BY 2.0), Amitbalani (CC0), S Pakhrin from DC, USA (CC BY 2.0), Westindischer Maler um 1400 (Public domain)";
+  const short = "फोटो (सम्पादित): neiljs, S Pakhrin from DC, USA (CC BY 2.0), Wikimedia Commons";
+  assert.equal(sourcesLine(saved, [{ url: "https://en.wikipedia.org/wiki/Calendar" }], "ne"), `स्रोत: Wikipedia · ${short}`);
+  assert.equal(withRequiredCredits(saved, "ne"), `57 years ahead.\n\n${short}`);
+  assert.equal(withRequiredCredits("Facts.\n\n📷 Photos: Unsplash: Ram K", "en"), "Facts.");
+  assert.equal(withRequiredCredits("Facts.", "en"), "Facts.");
 });

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { commonsJson, commonsSubjectPhotos, CommonsBusyError, resetCommons, tagsNameSubject } from "./freephotos";
+import { aboutSomethingElse, commonsJson, commonsSubjectPhotos, CommonsBusyError, resetCommons, tagsNameSubject } from "./freephotos";
 import { countSubjectPictures, findCheckedMedia, setPictureChecker } from "./stock";
 import { qualityCheck, smallMeasures, unsupportedNumbers } from "./cinema";
 
@@ -57,6 +57,16 @@ test("tags must name the subject itself: Himalayan hikers are not a Himalayan ta
   assert.ok(tagsNameSubject("ammonite fossil on rock", "sea fossils of Mustang"));
   assert.ok(!tagsNameSubject("snail, sea, beach", "ammonite"));
   assert.ok(tagsNameSubject("yaks, snow", "yak"));
+  // 2026-12-28: a Christmas calendar counted as "the Bikram Sambat calendar of Nepal".
+  const calendar = "the Bikram Sambat calendar of Nepal";
+  assert.ok(!tagsNameSubject("advent calendar, christmas, gifts", calendar));
+  assert.ok(!tagsNameSubject("calendar, 2016, new year", "calendar"));
+  assert.ok(tagsNameSubject("old nepali calendar page", calendar));
+  assert.ok(tagsNameSubject("Bikram calendar 2080", calendar));
+  assert.ok(aboutSomethingElse("advent calendar, gifts, winter", "Nepal's calendar"));
+  assert.ok(aboutSomethingElse("clock, happy new year, 2016", "Nepal's calendar"));
+  assert.ok(!aboutSomethingElse("nepali new year, bhaktapur, nepal", "Nepal's calendar"));
+  assert.ok(!aboutSomethingElse("christmas lights", "Why Christmas is a holiday in Nepal"));
 });
 
 const pixabayVideos = (tags: string[]) =>

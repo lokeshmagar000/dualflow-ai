@@ -13,6 +13,7 @@ export { suggestPoliticsTopic, PoliticsIdeaSchema, dayMonth, type TopicSource } 
 export { fetchNepalPoliticsNews, parseNewsRss, dedupeNews, type NewsItem } from "./news";
 export { scriptText, trustedNewsCards, trustedPeople, devanagariShare } from "./script";
 export { claudeCheckPictures, type PictureForCheck } from "./vision";
+export { fixSpelling, applySpelling, spellScript, spellingPrompt, type SpellingFix } from "./spellfix";
 export { ON_SCREEN_LINE, fixNumbers, numberFixPrompt, NumberFixSchema, type LineToFix } from "./numberfix";
 export { factNumbers, fullCardsFor, shortGraphicsFor } from "./script";
 export { fetchShortPack, namesTopic, newestCount, ON_SUBJECT_FIT, shortSearches, titleFit, usefulText, type ShortPack } from "./short-facts";

@@ -40,7 +40,7 @@ import {
   type TikTokPostOptions,
 } from "@dualflow/publish";
 import { contentTypeFor, readFile } from "@dualflow/storage";
-import { POLITICS_CATEGORY, textDigits } from "@dualflow/shared";
+import { POLITICS_CATEGORY, textDigits, withRequiredCredits } from "@dualflow/shared";
 
 const MINUTE = 60_000;
 /** Shown on an upload while PUBLISH_DRY_RUN=true. */
@@ -254,7 +254,8 @@ export async function uploadDue(workspaceId: string, now = new Date()) {
           // Posted text uses English digits, also on the Nepali channel (owner, 2026-12-15; TEXT_DIGITS=nepali = old).
           // Done here too, so videos made before that rule get English digits when they are uploaded.
           title: textDigits(v.title || v.story.topic.title),
-          description: textDigits(v.description ?? ""),
+          // Only the photo credits a licence asks for (the saved text names every photographer).
+          description: textDigits(withRequiredCredits(v.description, v.language)),
           hashtags: v.hashtags.map((h) => textDigits(h)),
           durationSec: v.durationSec,
           requestKey: pub.id, // Upload-Post: a retry of this upload never posts twice

@@ -17,7 +17,7 @@ Would you visit Chitwan?
 
 #rhino #nepal #NamasteFacts #NamasteFactsOfficial #chitwan
 
-Sources: Ram K (Unsplash), Hari B (CC BY 4.0, Wikimedia Commons), DNPWC rhino count 2021, wwfnepal
+Sources: DNPWC rhino count 2021, wwfnepal · Photos (edited): Hari B (CC BY 4.0), Wikimedia Commons
 
 💬 Which animal next?
 ```
@@ -26,9 +26,12 @@ Sources: Ram K (Unsplash), Hari B (CC BY 4.0, Wikimedia Commons), DNPWC rhino co
 2. **Description**: paste in the Description box. Its last line names our own accounts, this language only (see [social-tags.md](social-tags.md)).
 3. **Hashtags** (the line starting with `#`): always 5 (since 2026-12-23).
 4. **Sources** (since 2026-12-13): ONE line, names only, separated by commas, with every credit in this
-   one place (`स्रोत: ...` in Nepali). **No links**, because Facebook's free plan refuses text with a URL.
+   one place (`स्रोत: ...` in Nepali). **Short since 2026-12-28:** at most 2 fact sources, and only the photographers whose
+   licence asks for a credit (Wikimedia CC BY). Unsplash, Pexels, Pixabay, CC0 and public domain photos are not named here;
+   the full list stays on the video's page in the dashboard. An upload from the dashboard posts the same short photo credit. **No links**, because Facebook's free plan refuses text with a URL.
    A web address becomes its name (`wwfnepal.org` -> `wwfnepal`). Wikimedia Commons CC BY photos keep
-   the author + licence the licence asks for: `Hari B (CC BY 4.0, Wikimedia Commons)`.
+   the author, the licence and "edited": `Photos (edited): Hari B, Gita T (CC BY 4.0), Wikimedia Commons`. (CC BY also asks for a
+   link to the licence where that is practical; we leave links out because of Facebook.)
 5. **Pinned comment**: only when the video has one, the last line.
 
 An empty part is simply left out. On the Ready page the **Description + hashtags** Copy box has the

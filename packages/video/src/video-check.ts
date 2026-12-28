@@ -113,7 +113,9 @@ You are the last check before viewers see it. Report ONLY a fault that any viewe
   be read. NOT a fault: text on a photo, texts above or below each other, a box, shade or outline, a big number behind a person,
   one coloured word, words that are just appearing.
 - "wrong_picture": the photo clearly shows a DIFFERENT animal, plant, building, place or kind of thing than ${about.subject} and than what
-  the narrator says at that frame. NOT a fault: another view, a landscape, people or a detail that fits, a map or a graphic, a picture
+  the narrator says at that frame. Also a fault in a video about Nepal: Christmas, Advent, Halloween or a printed "Happy New Year 2016";
+  a printed year or big printed number in the photo right behind or beside the video's own number; food while the line is about
+  the sky, the moon or time. NOT a fault: another view, a landscape, people or a detail that fits, a map or a graphic, a picture
   you are not sure about.
 - "wrong_number": a number in the picture's own text says something DIFFERENT from the facts and from the narrator about the same thing.
   NOT a fault: a number that is still counting up, a rounded number, the same number in Nepali digits or in words, a number you cannot find in the facts.

@@ -92,6 +92,8 @@ export async function askGemini(opts: {
   prompt: string;
   search?: boolean;
   jsonSchema?: Record<string, unknown>;
+  /** Only the light model: for small extra jobs that must not use up Flash's few free requests. */
+  lite?: boolean;
 }): Promise<GeminiResult> {
   const key = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
   if (!key) {
@@ -101,7 +103,7 @@ export async function askGemini(opts: {
   }
   const main = geminiModel();
   const fallback = process.env.GEMINI_FALLBACK_MODEL ?? DEFAULT_GEMINI_FALLBACK;
-  const models = fallback && fallback !== main ? [main, fallback] : [main];
+  const models = opts.lite ? [fallback || DEFAULT_GEMINI_FALLBACK] : fallback && fallback !== main ? [main, fallback] : [main];
   const tries: { model: string; search: boolean }[] = models.map((model) => ({ model, search: Boolean(opts.search) }));
   if (opts.search) tries.push(...models.map((model) => ({ model, search: false })));
 
@@ -180,7 +182,7 @@ export async function askGemini(opts: {
 /** Ask Gemini for JSON that matches a zod schema, and check the answer. */
 export async function askGeminiJson<T>(
   schema: z.ZodType<T>,
-  opts: { system: string; prompt: string },
+  opts: { system: string; prompt: string; lite?: boolean },
 ): Promise<{ value: T; cost: CostLine }> {
   const result = await askGemini({ ...opts, jsonSchema: toGeminiSchema(schema) });
   let raw: unknown;

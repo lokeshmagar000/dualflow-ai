@@ -92,7 +92,8 @@ ${PICTURE_CORE(subject)}
 export const SUBJECT_META_RULES = `Title, description, hashtags and thumbnail (they must match the video exactly):
 - title: the hook's surprise with the number and the subject, like a headline (under 70 characters).
   No clickbait the video does not answer, no hashtags in the title, never a label like "TITLE:".
-- description: EXACTLY 2 short lines and nothing else: line 1 = the key fact behind the hook (NOT the title again),
+- description: EXACTLY 2 short lines and nothing else: line 1 = the key fact behind the hook (NOT the title again; name the
+  subject by its own name, the one people type into a search, not only by its kind),
   line 2 = the same short question as the last scene. No labels like "DESCRIPTION:", no hashtags inside it.
 - hashtags: 3-5 tags that name THIS video's subject and place. Our code keeps 3: the subject, #nepal and #NamasteFacts.
   Never unrelated trending tags.

@@ -18,7 +18,7 @@ import {
   YEAR_HOOK,
   judgementWordsIn,
   MAX_SHORT_CARDS,
-  namesSubject,
+  namesSubject, repeatsTitle,
   NEUTRAL_RULES,
   numbersOf,
   pickBestHook,
@@ -772,6 +772,20 @@ export function bestTitle(script: Pick<Script, "title" | "titleOptions" | "topic
 }
 
 /**
+ * The description's first line must tell something new (2026-12-28: "Nepal's calendar is 57 years ahead" under a title that
+ * says the same). A line that repeats the title is swapped for the first line of the story that does not. No AI call.
+ */
+export function freshDescription(script: Pick<Script, "title" | "description" | "scenes">): string {
+  const lines = script.description.split("\n").map((l) => l.trim()).filter(Boolean);
+  const isQuestion = (l: string) => /[?？]\s*$/.test(l);
+  const facts = lines.filter((l) => !isQuestion(l));
+  if (facts.some((l) => !repeatsTitle(l, script.title))) return script.description;
+  const middle = [...script.scenes].sort((a, b) => a.order - b.order).slice(1, -1);
+  const fresh = middle.map((s) => s.text.trim()).find((t) => t.length >= 20 && t.length <= 200 && !isQuestion(t) && !repeatsTitle(t, script.title));
+  return fresh ? [fresh, ...lines.filter(isQuestion)].join("\n") : script.description;
+}
+
+/**
  * CONTENT RULES V3, after the AI answered (plain code, no AI call, so it is free):
  *   1. HOOK: scene 1 becomes the strongest of the AI's hook options (number first, short, names the subject).
  *   2. PICTURES: a line part whose picture does not name the subject ("football field" in a rhino video)
@@ -846,6 +860,7 @@ export function applyV3(script: Script, research: Pick<Research, "subject" | "fo
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+  out.description = freshDescription(out);
 
   // 5. The thumbnail repeats the title's number.
   const titleNumbers = numbersOf(out.title);

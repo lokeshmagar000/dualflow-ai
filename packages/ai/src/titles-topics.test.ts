@@ -140,7 +140,18 @@ test("a Nepal video says Nepal in the title (2026-12-24: \"15 minutes ahead of I
   assert.equal(title("15 minutes ahead of India"), "Nepal: 15 minutes ahead of India");
   assert.equal(title("भारतभन्दा 15 मिनेट अगाडि छ यो घडी"), "नेपाल: भारतभन्दा 15 मिनेट अगाडि छ यो घडी");
   assert.equal(title("15 minutes ahead of India", ["15 minutes put Nepal ahead of India"]), "15 minutes put Nepal ahead of India");
+  assert.equal(title("३००,००० जंगली ब्वाँसो संसारभर घुम्छन्"), "३००,००० जंगली ब्वाँसो संसारभर घुम्छन्");
   // The subject itself is named, or the video is not about Nepal: nothing is added.
   assert.equal(title("Gaurishankar sets this clock 15 minutes off"), "Gaurishankar sets this clock 15 minutes off");
   assert.equal(bestTitle({ title: "91 cm of bamboo in a single day", titleOptions: [], topicChip: "Bamboo" }, { subject: "bamboo", focus: "fast growth", summary: "", facts: [] }), "91 cm of bamboo in a single day");
+});
+
+test("a turned-around title loses to a natural one (57 years ahead, 2026-12-28)", () => {
+  const turned = "57 years ahead lives Nepal's calendar";
+  const natural = "Nepal's calendar is 57 years ahead";
+  assert.ok(titleProblems(turned).includes("turned-around sentence"));
+  assert.deepEqual(titleProblems(natural), []);
+  assert.equal(pickTitle([turned, natural], { subject: ["calendar"], nepal: true }), natural);
+  assert.deepEqual(titleProblems("Nepal's own calendar runs 57 years ahead"), []); // word 5
+  for (const fine of ["300+ snow leopards live in Nepal", "3 old temples stand in Lumbini"]) assert.deepEqual(titleProblems(fine), []);
 });
