@@ -812,21 +812,22 @@ const render: Step = async (data) => {
       for (const [k, c] of choices.entries()) {
         const half = async (dir: string, usedIds: Set<number>, name: string): Promise<Half | null> => {
           const mustShow = `${c.name} itself (exactly this one, the real thing), large, bright and seen at once${c.kind === "animal" ? ", ONE animal, its whole head seen from the front or the side and not bent down, with some room around it" : ""}`;
-          for (let tries = 0; tries < (c.kind === "person" ? 1 : 3); tries++) {
+          const noHead: FoundMedia[] = [];
+          for (let tries = 0; tries < (c.kind === "person" ? 1 : withHeads ? 3 : 2); tries++) {
             const photo =
               c.kind === "person"
                 ? await personPicture(c.name, dir, `${name}-${tries}`)
                 : await findCheckedMedia(namedQueries(c.name, [], "", nepalStory), mustShow, focus, format, dir, `${name}-${tries}`, usedIds, 4, { photosOnly: true, place: c.kind === "place" ? undefined : place });
-            if (!photo) return null;
-            if (withHeads) {
-              const head = await findHead(photo, dir, c.name);
-              if (head && headShares(head, HALF)) return { ...photo, head };
-              console.log(`[versus] ${c.name}: the head in ${photo.provider}:${photo.id || photo.file} is ${head ? "too big or too small" : "not whole"}, next photo`);
-              continue;
-            }
+            if (!photo) break;
+            const head = withHeads ? await findHead(photo, dir, c.name) : null;
+            if (head && headShares(head, HALF)) return { ...photo, head };
+            if (withHeads) console.log(`[versus] ${c.name}: the head in ${photo.provider}:${photo.id || photo.file} is ${head ? "too big or too small" : "not whole"}`);
+            noHead.push(photo);
+          }
+          // No head that can be matched (or a lake, a temple): the best tall cut. subjectX is only there when the AI really looked.
+          for (const photo of noHead.slice(0, 2)) {
             photo.subjectX = undefined;
-            // subjectX is only there when the AI really looked at the cuts.
-            if ((await aimPhoto(photo, dir, c.name, focus, HALF)) && photo.subjectX !== undefined) return cutHalf(photo, dir, `${name}-${tries}`);
+            if ((await aimPhoto(photo, dir, c.name, focus, HALF)) && photo.subjectX !== undefined) return photo;
           }
           return null;
         };
@@ -843,12 +844,15 @@ const render: Step = async (data) => {
         media.push(found);
         if (found.head) heads.push(found.head);
       }
-      if (withHeads) {
-        const crops = heads.length === 2 ? matchHeads([heads[0]!, heads[1]!], HALF) : null;
-        if (!crops) return null;
-        media = await Promise.all(media.map((m, k) => cropPhoto(m, job.dir, `versus-${k + 1}`, crops[k]!, HALF)));
-      }
-      console.log(`[versus] ${language}: ${names} side by side from ${(times[0] / 1000).toFixed(1)} s`);
+      const crops = heads.length === 2 ? matchHeads([heads[0]!, heads[1]!], HALF) : null;
+      media = await Promise.all(
+        media.map((m, k) => {
+          const h = heads.length === 2 ? undefined : (m as Half).head;
+          // Only one head was found: its photo is cut around it, the other one stays the best tall cut.
+          return crops ? cropPhoto(m, job.dir, `versus-${k + 1}`, crops[k]!, HALF) : cutHalf(h ? { ...m, subjectX: ((h.x0 + h.x1) / 2 / h.width) * 100 } : m, job.dir, `versus-${k + 1}`);
+        }),
+      );
+      console.log(`[versus] ${language}: ${names} side by side from ${(times[0] / 1000).toFixed(1)} s${crops ? ", heads of the same size" : ""}`);
       return { choices, times, media };
     }
     async function findFlow() {
@@ -892,7 +896,9 @@ const render: Step = async (data) => {
           // The clip shows the subject itself. A line about soldiers and tigers has no clip with both.
           const ofLine = [first ? hero?.query : "", p?.visualQuery, p?.altQuery].map((q) => q?.trim() ?? "").filter((q) => q && namesSubject(q, subjectList));
           const queries = [...ofLine.slice(0, 1), views[k % Math.max(1, views.length)] ?? subject, ...ofLine.slice(1)];
-          const found = await search(queries, flowMustShow, `flow-${k + 1}`, 12, { clipsOnly: true, subject, place: first ? samePlace : place });
+          // A number stands over this line: a face that fills the screen would be under it.
+          const room = line.card ? "; seen whole from some distance with free room above it (a face that fills the picture fails)" : "";
+          const found = await search(queries, flowMustShow + room, `flow-${k + 1}`, 12, { clipsOnly: true, subject, place: first ? samePlace : place });
           if (!found) return null;
           await skipBlack([{ media: found, needSec: found.durationSec ?? 0 }], job.dir);
           return (await goodClipParts([found], job.dir, flowMustShow, focus, place))[0] ?? null;
