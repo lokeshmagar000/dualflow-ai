@@ -72,7 +72,7 @@ import {
 } from "../budget";
 import { planStory } from "../publishing";
 import { planShots, type ScenePart } from "./shots";
-import { HALF, cropPhoto, findHead, headShares, matchHeads, type Head, aimPhoto, cutHalf, versusTimes, goodClipParts, skipBlack, cinemaOn, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, planCamera, qcSummary, qualityCheck, shotTypeOf } from "@dualflow/video";
+import { HALF, cropHead, cropPhoto, findHead, headShares, matchHeads, type Head, aimPhoto, cutHalf, versusTimes, goodClipParts, skipBlack, cinemaOn, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, planCamera, qcSummary, qualityCheck, shotTypeOf } from "@dualflow/video";
 import { devanagariShare, wikipediaText } from "@dualflow/ai";
 import { agreeNumbers, checkShortFacts, fixScriptNumbers, trueCards, trueOnScreen } from "./numbers";
 import { factsOnly, keepStoryNumber, saysStoryNumber, storyNumberFor, storyNumberRule, type StoryNumber } from "./story-number";
@@ -851,9 +851,9 @@ const render: Step = async (data) => {
       const crops = heads.length === 2 ? matchHeads([heads[0]!, heads[1]!], HALF) : null;
       media = await Promise.all(
         media.map((m, k) => {
-          const h = heads.length === 2 ? undefined : (m as Half).head;
-          // Only one head was found: its photo is cut around it, the other one stays the best tall cut.
-          return crops ? cropPhoto(m, job.dir, `versus-${k + 1}`, crops[k]!, HALF) : cutHalf(h ? { ...m, subjectX: ((h.x0 + h.x1) / 2 / h.width) * 100 } : m, job.dir, `versus-${k + 1}`);
+          const head = (m as Half).head;
+          const crop = crops ? crops[k]! : head ? cropHead(head, k === 0 ? 0 : 1, HALF) : null;
+          return crop ? cropPhoto(m, job.dir, `versus-${k + 1}`, crop, HALF) : cutHalf(m, job.dir, `versus-${k + 1}`);
         }),
       );
       console.log(`[versus] ${language}: ${names} side by side from ${(times[0] / 1000).toFixed(1)} s${crops ? ", heads of the same size" : ""}`);
@@ -913,6 +913,12 @@ const render: Step = async (data) => {
             // One more photo (the first one is in `used` now), then rather none.
             found = await pictureOf(m, k + 10);
             if (found?.kind === "image" && !(await aimPhoto(found, job.dir, m.name, focus, { width: 1080, height: 1920 }))) found = null;
+          }
+          // One more look at soldiers, a boat, a tool: the first check took a marching soldier for a patrol twice (28 Dec).
+          const says = plan[m.order - 1]?.idea;
+          if (found?.kind === "image" && m.kind === "thing" && says) {
+            const really = `${m.name}, really doing or being what the narrator says: "${says}" (marching, a parade ground, a ceremony or a posed portrait FAILS for people at work)`;
+            if (!(await aimPhoto(found, job.dir, really, focus, { width: 1080, height: 1920 }))) found = null;
           }
           if (found) cutInNames.set(found.file, m.name);
           return found;

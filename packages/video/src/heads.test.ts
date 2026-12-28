@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { headShares, matchHeads, readHead, type Head } from "./heads";
+import { cropHead, headShares, matchHeads, readHead, type Head } from "./heads";
 
 const frame = { width: 580, height: 1920 };
 const share = (h: Head, c: { height: number }) => (h.y1 - h.y0) / c.height;
@@ -31,4 +31,11 @@ test("only a head that is (nearly) whole with a sensible box counts", () => {
   assert.equal(readHead({ cut: "little", box_2d: [300, 200, 100, 400] }, 1000, 2000), null);
   assert.equal(readHead({ cut: "little", box_2d: [1, 2] }, 1000, 2000), null);
   assert.equal(readHead(null, 10, 10), null);
+});
+
+test("one head alone stands whole near the middle of its half", () => {
+  const c = cropHead(tiger, 0, frame)!;
+  assert.ok(inside(tiger, c));
+  const middle = ((tiger.y0 + tiger.y1) / 2 - c.y) / c.height;
+  assert.ok(middle > 0.35 && middle < 0.5, String(middle));
 });
