@@ -51,6 +51,8 @@ export type V2Text = {
   }[];
   /** News / politics videos: people named in the narration (their photo shows when the name is said). */
   people?: { order: number; person: string; name: string; role: string }[];
+  /** CLIP FLOW: other real things the narration names; their picture cuts in on `word`. */
+  mentions?: { order: number; word: string; name: string; kind: "person" | "animal" | "place" | "thing" }[];
   /** FULL VIDEO: one title per chapter (same order as the research chapters), in this language. */
   chapterTitles?: string[];
   /** FULL VIDEO V2: the on-screen hook of each short (same order as the research hook moments), in this language. */
@@ -136,6 +138,8 @@ export type V2Input = {
   /** Spoken lines in order, with their plan purpose (hook, open_loop, payoff, loop_back...). */
   lines: { order: number; purpose: string | null; startMs: number; endMs: number }[];
   shots: { startMs: number; endMs: number; media: Media | null; move?: CameraMove; transition?: TransitionKind; focusPull?: boolean }[];
+  /** CLIP FLOW: pictures that belong to a spoken word; the map may not cover them. */
+  cutIns?: { startMs: number; endMs: number }[];
   text: Partial<V2Text> | null;
   /** Used when the script gave no hook text (older scripts). */
   fallbackHook: string;
@@ -381,7 +385,7 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
   // MAP ZOOM: planned before the pop texts, so they keep away from it as from a card.
   const reveal = payoff ? [{ startMs: payoff.startMs - 300, endMs: payoff.startMs + 1500 }] : [];
   const pill = !isNews && loop?.purpose === "open_loop" ? [{ startMs: loop.startMs, endMs: loop.startMs + FOLLOW_MS }] : [];
-  const mapAt = cine && input.place && !input.wide && !isNews ? planMap({ place: input.place, words, durationMs: input.durationMs, busy: [...cards, ...timedNews, ...reveal, ...pill] }) : null;
+  const mapAt = cine && input.place && !input.wide && !isNews ? planMap({ place: input.place, words, durationMs: input.durationMs, busy: [...cards, ...timedNews, ...reveal, ...pill, ...(input.cutIns ?? [])] }) : null;
   const map: V2Props["map"] = mapAt ? { ...mapAt, place: { ...placeLabel(input.place!, language), lat: input.place!.lat, lon: input.place!.lon } } : null;
   const overMap = [...cards, ...timedNews, ...(map ? [map] : [])];
   if (map) {

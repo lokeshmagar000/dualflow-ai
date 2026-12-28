@@ -107,6 +107,22 @@ async function wikipediaPhoto(person: string): Promise<{ url: string; credit: st
   return pickWikipediaPhoto(Object.values(data2.query?.pages ?? {})[0]);
 }
 
+/**
+ * CLIP FLOW: the main photo of ONE Wikipedia article, for a person a short names in passing. Only this photo is surely
+ * them: a search by name also finds other people. Null = no free photo; the clip simply goes on.
+ */
+export async function findArticlePhoto(title: string, dir: string, name: string, opts: { shareAlike?: boolean } = {}): Promise<CommonsPhoto | null> {
+  try {
+    const pick = await wikipediaPhoto(title);
+    if (!pick || !personLicenceOk(pick.licence, opts.shareAlike ?? false)) return null;
+    const file = await download(pick.url, dir, `${name}${path.extname(new URL(pick.url).pathname) || ".jpg"}`);
+    return file ? { file, credit: pick.credit, pageUrl: pick.pageUrl } : null;
+  } catch (err) {
+    console.log(`[person] No article photo for "${title}" (${(err as Error).message}).`);
+    return null;
+  }
+}
+
 /** Find and download a free photo of a public person. Returns null when none is safe to use. */
 export async function findCommonsPhoto(person: string, dir: string, index = 0): Promise<CommonsPhoto | null> {
   if (!person.trim() || (process.env.NEWS_PHOTOS ?? "on").toLowerCase() === "off") return null;

@@ -72,17 +72,18 @@ import {
 } from "../budget";
 import { planStory } from "../publishing";
 import { planShots, type ScenePart } from "./shots";
-import { skipBlack, cinemaOn, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, planCamera, qcSummary, qualityCheck, shotTypeOf } from "@dualflow/video";
-import { devanagariShare } from "@dualflow/ai";
+import { goodClipParts, skipBlack, cinemaOn, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, planCamera, qcSummary, qualityCheck, shotTypeOf } from "@dualflow/video";
+import { devanagariShare, wikipediaText } from "@dualflow/ai";
 import { agreeNumbers, checkShortFacts, fixScriptNumbers, trueCards, trueOnScreen } from "./numbers";
 import { factsOnly, keepStoryNumber, saysStoryNumber, storyNumberFor, storyNumberRule, type StoryNumber } from "./story-number";
 import { fetchFlag, findCommonsPhoto, type CommonsPhoto, type NewsCardInput, type V2NewsCard, type V2Props } from "@dualflow/video";
 import { fullVideoExtras, makeShorts, personPhotosFor, sharedPictures, type SavedClip } from "./full";
 import { licenceOf, recentPictureIds, withPhotoCredits } from "./recent-pictures";
-import { findNewsPhoto, newsPhotoCheck, isNepalTopic, namesPlace, placesOfStory, tagsNameSubject, type RightPlace, findPersonPhotos, personNameMatches } from "@dualflow/video";
-import { capNamedRepeats, chapterPlanOn, heldTooLong, isComparisonSubject, onSubjectOn, pickScriptShape, subjectViews, fullCardsOn, headlinesFromSources, personCheckNote, personFirstOn, personGate, personRulesFor, personRulesOn, personShareAlikeOn, withoutPerson, type PersonCheck } from "@dualflow/shared";
+import { findNewsPhoto, newsPhotoCheck, isNepalTopic, namesPlace, placesOfStory, tagsNameSubject, type RightPlace, findPersonPhotos, findArticlePhoto, personNameMatches } from "@dualflow/video";
+import { clipFlowOn, capNamedRepeats, chapterPlanOn, heldTooLong, isComparisonSubject, onSubjectOn, pickScriptShape, subjectViews, fullCardsOn, headlinesFromSources, personCheckNote, personFirstOn, personGate, personRulesFor, personRulesOn, personShareAlikeOn, withoutPerson, type PersonCheck } from "@dualflow/shared";
 import { HeldError, StopError } from "../errors";
 import { settleStory } from "../held";
+import { findClipFlow, joinFlow, type FlowLook, type Mention } from "./clip-flow";
 import { easyClip, pictureSpots, type MyPicture } from "./mypictures";
 
 type Step = (data: PipelineJobData) => Promise<void>;
@@ -437,6 +438,7 @@ const script: Step = async (data) => {
           previousEpisode,
           newsCards: script.newsCards,
           people: script.people,
+          mentions: script.mentions,
           chapterTitles: script.chapterTitles,
           shortHooks: script.shortHooks,
           commentQuestion: script.commentQuestion,
@@ -775,9 +777,75 @@ const render: Step = async (data) => {
         );
       return shared ? shared.find(key, (dir) => search(dir, `m-${key}`), job.dir, name) : search(job.dir, name);
     };
+    // CLIP FLOW (2026-12-28; CLIP_FLOW=off = before): moving clips of the subject carry the lines they fit; the other lines
+    // get their pictures below, as before. A person, a comparison and the news keep their own way.
+    /** CLIP FLOW: what each cut-in picture shows (its file -> "spotted deer"), for the video check. */
+    const cutInNames = new Map<string, string>();
+    const flow = v3Render && cine && keepSubject && clipFlowOn() ? await findFlow() : null;
+    async function findFlow() {
+      const scenes = [...variant.scenes].sort((a, b) => a.order - b.order);
+      const lines = scenes.map((s, i) => ({ order: s.order, purpose: s.purpose, startMs: i ? (s.startMs ?? 0) : 0, endMs: scenes[i + 1]?.startMs ?? durationMs }));
+      const mentions = ((variant.style as Partial<V2Text> | null)?.mentions ?? []) as Mention[];
+      // Your own picture, a real news photo and a named real thing are better than a general clip.
+      const keep = new Set(
+        lines
+          .filter(({ order }) => {
+            const p = plan[order - 1] as { newsPhoto?: string; named?: string } | undefined;
+            const named = p?.named?.trim() ?? "";
+            return mySpots.has(order) || Boolean(p?.newsPhoto?.trim()) || (named && !namesSubject(named, subjectList) && !mentions.some((m) => m.order === order));
+          })
+          .map((l) => l.order),
+      );
+      const search = (queries: string[], mustShow: string, name: string, seconds: number, opts: Parameters<typeof findCheckedMedia>[8]) =>
+        findCheckedMedia([...new Set(queries.map((q) => q.trim()).filter(Boolean))].slice(0, 3), mustShow, focus, format, job.dir, name, used, seconds, opts);
+      const flowMustShow = `${subject}, clearly visible and easy to recognise as the main subject, in its real place (an animal in a zoo, a cage or in front of a man-made wall fails)`;
+      const pictureOf = async (m: Mention, k: number): Promise<FoundMedia | null> => {
+        const name = `cut-${k + 1}`;
+        // It is on screen for 2-4 seconds only: a small dark deer in a forest is not seen, and foreign soldiers do not guard a park in Nepal.
+        const mustShow = `${m.name} itself (exactly this one, the real thing), large, bright and seen at once as the main thing in the picture (small, far away, dark or half hidden fails)${
+          nepalStory && m.kind !== "animal" ? "; this is a story about Nepal: soldiers, police, people, buildings or vehicles that look like another country's (a foreign uniform, a desert) fail" : ""
+        }`;
+        if (m.kind !== "person") return search(namedQueries(m.name, [], "", nepalStory), mustShow, name, 5, { preferClip: true, aim: true, place });
+        // A wrong face is worse than none: only the main photo of the person's own article, and the article must fit this story.
+        const article = await wikipediaText(m.name, 1500).catch(() => null);
+        if (!article || (nepalStory && !/nepal/i.test(article.text))) return null;
+        const photo = await findArticlePhoto(article.title, job.dir, name, { shareAlike: personShareAlikeOn() });
+        return photo ? { file: photo.file, kind: "image", sourceUrl: photo.pageUrl, provider: "commons", id: 0, credit: photo.credit } : null;
+      };
+      const result = await findClipFlow({
+        lines,
+        words,
+        keep,
+        mentions,
+        anyClipFirst: !samePlace,
+        clip: async (line, k) => {
+          const p = plan[line.order - 1];
+          const first = line.order === lines[0]!.order;
+          // The clip shows the subject itself. A line about soldiers and tigers has no clip with both.
+          const ofLine = [first ? hero?.query : "", p?.visualQuery, p?.altQuery].map((q) => q?.trim() ?? "").filter((q) => q && namesSubject(q, subjectList));
+          const queries = [...ofLine.slice(0, 1), views[k % Math.max(1, views.length)] ?? subject, ...ofLine.slice(1)];
+          const found = await search(queries, flowMustShow, `flow-${k + 1}`, 12, { clipsOnly: true, subject, place: first ? samePlace : place });
+          if (!found) return null;
+          await skipBlack([{ media: found, needSec: found.durationSec ?? 0 }], job.dir);
+          return (await goodClipParts([found], job.dir, flowMustShow, focus, place))[0] ?? null;
+        },
+        picture: async (m, k) => {
+          const found = await pictureOf(m, k);
+          if (found) cutInNames.set(found.file, m.name);
+          return found;
+        },
+      });
+      const clips = result ? new Set(result.clipOf.values()).size : 0;
+      console.log(`[flow] ${language}: ${result ? `${clips} clip(s) carry ${result.orders.size} of ${lines.length} lines, ${result.shown.length - clips} other picture(s) cut in` : "no moving clip of the subject, pictures as before"}`);
+      return result;
+    }
     for (const [i, shot] of shots.entries()) {
       at = i;
       const p = plan[shot.order - 1];
+      if (flow?.orders.has(shot.order)) {
+        media.push(flow.clipOf.get(shot.order) ?? null);
+        continue;
+      }
       const seconds = (shot.endMs - shot.startMs) / 1000;
       // PERSON SHORTS: frame 1 (under the hook) = the person's REAL photo (your own picture for this line still wins).
       if (i === 0 && personShort && mySpots.get(shot.order) === undefined) {
@@ -894,11 +962,11 @@ const render: Step = async (data) => {
     // CINEMATIC: replace weak scenes instead of hiding them. A shot with no picture gets one more
     // try with an on-topic b-roll idea that is not used yet; if that also fails, the shot before
     // simply stays on screen longer (one continuous shot), never a copy of another shot's picture.
-    let finalShots: typeof shots = shots;
+    let finalShots: ((typeof shots)[number] & { flow?: FlowLook })[] = shots;
     let finalMedia: (FoundMedia | null)[] = media;
     if (cine) {
       for (let i = 0; i < media.length; i++) {
-        if (media[i] || !broll.length) continue;
+        if (media[i] || !broll.length || flow?.orders.has(shots[i]!.order)) continue;
         at = i;
         const seconds = (shots[i]!.endMs - shots[i]!.startMs) / 1000;
         for (let tries = 0; tries < Math.min(2, broll.length) && !media[i]; tries++) {
@@ -911,12 +979,16 @@ const render: Step = async (data) => {
       const seen = new Set<string>();
       for (let i = 0; i < media.length; i++) {
         const m = media[i];
-        if (!m) continue;
+        if (!m || flow?.orders.has(shots[i]!.order)) continue; // a flow clip comes back on purpose
         const id = m.id ? `${m.provider}:${m.id}` : m.sourceUrl || m.file;
         if (seen.has(id)) media[i] = null;
         else seen.add(id);
       }
       ({ shots: finalShots, media: finalMedia } = mergeEmptyShots(shots, media));
+    }
+    if (flow) {
+      ({ shots: finalShots, media: finalMedia } = joinFlow(finalShots, finalMedia, flow, (f) => ({ ...shots.find((s) => s.order === f.order)!, startMs: f.startMs, endMs: f.endMs })));
+      for (const m of flow.shown) if (!media.includes(m)) media.push(m); // saved for the credits and the 30-day no-repeat
     }
     if (places.length) console.log(`[place] ${language}: ${finalMedia.filter((m) => m?.tags && namesPlace(m.tags, places)).length} of ${finalMedia.length} shots name ${placeName}`);
     // SUBJECT PICTURES (2026-12-25): how many shots really show the subject, by the photo sites' own words.
@@ -939,7 +1011,7 @@ const render: Step = async (data) => {
 
     // A stock clip that fades in from black showed a black screen (Muktinath, 1:09): play its part without black.
     const trimmed = await skipBlack(
-      finalMedia.map((m, i) => (m?.kind === "video" ? { media: m, needSec: (finalShots[i]!.endMs - finalShots[i]!.startMs) / 1000 } : null)).filter((x) => x !== null),
+      finalMedia.map((m, i) => (m?.kind === "video" && !finalShots[i]!.flow ? { media: m, needSec: (finalShots[i]!.endMs - finalShots[i]!.startMs) / 1000 } : null)).filter((x) => x !== null),
       job.dir,
     );
     if (trimmed) console.log(`[clips] ${language}: ${trimmed} clip(s) had a black part; it is not shown`);
@@ -962,6 +1034,8 @@ const render: Step = async (data) => {
             ...(m.subjectX !== undefined ? { subjectX: m.subjectX } : {}),
           }
         : null;
+
+    const flowLook = ({ cutIn: _word, inset, ...look }: FlowLook) => ({ ...look, inset: inset ? toMedia(inset)! : undefined });
 
     const videoFile = path.join(job.dir, "video.mp4");
     const started = Date.now();
@@ -996,7 +1070,8 @@ const render: Step = async (data) => {
         durationMs,
         words,
         lines: variant.scenes.map((s) => ({ order: s.order, purpose: s.purpose, startMs: s.startMs ?? 0, endMs: s.endMs ?? durationMs })),
-        shots: finalShots.map((s, i) => ({ startMs: s.startMs, endMs: s.endMs, media: toMedia(finalMedia[i]), ...(camera?.[i] ?? {}) })),
+        shots: finalShots.map((s, i) => ({ startMs: s.startMs, endMs: s.endMs, media: toMedia(finalMedia[i]), ...(camera?.[i] ?? {}), ...(s.flow ? flowLook(s.flow) : {}) })),
+        cutIns: finalShots.filter((s) => s.flow?.cutIn).map((s) => ({ startMs: s.startMs, endMs: s.endMs })),
         text: variant.style as Partial<V2Text> | null,
         fallbackHook: variant.thumbnailHeadline || variant.title || story.topic.title,
         brand,
@@ -1028,7 +1103,8 @@ const render: Step = async (data) => {
           shots: finalShots.map((s, i) => {
             const m = finalMedia[i];
             return {
-              id: m ? (m.id ? `${m.provider}:${m.id}` : m.sourceUrl || m.file) : null,
+              // CLIP FLOW: another part of the same clip is not a repeated picture.
+              id: m ? `${m.id ? `${m.provider}:${m.id}` : m.sourceUrl || m.file}${s.flow ? `@${m.atSec ?? 0}` : ""}` : null,
               checked: Boolean(m && ((m as { checked?: boolean }).checked || m.provider === "mine" || m.provider === "commons")),
               lowRes: (m?.sharpness ?? 1) < 0.6,
               durationMs: s.endMs - s.startMs,
@@ -1073,6 +1149,12 @@ const render: Step = async (data) => {
       const checkMode = v3Render && visionCheckOn() && process.env.GEMINI_API_KEY ? videoCheckMode() : "off";
       if (checkMode !== "off") {
         const trusted = new Set(finalMedia.filter((m) => m && (m.provider === "mine" || (person && m.provider === "commons"))).map((m) => job.url(m!.file)));
+        // The clips of the subject run on under every line, on purpose, and their stills were checked. A framed photo is a person's own.
+        for (const m of flow?.clipOf.values() ?? []) trusted.add(job.url(m.file));
+        const cutIns = finalShots.flatMap((s, i) => {
+          const name = s.flow?.cutIn ? cutInNames.get(finalMedia[i]?.file ?? "") : undefined;
+          return name ? [{ startMs: s.startMs, endMs: s.endMs, name }] : [];
+        });
         const checked = await checkAndFix({
           props,
           mode: checkMode,
@@ -1085,6 +1167,7 @@ const render: Step = async (data) => {
                 subject: subject || story.topic.title,
                 facts: ((story.research as { facts?: { claim: string }[] } | null)?.facts ?? []).map((f) => f.claim),
                 lines: variant.scenes.map((s) => ({ startMs: s.startMs ?? 0, endMs: s.endMs ?? durationMs, text: s.text })),
+                cutIns,
               },
               path.join(job.dir, "look"),
             ),

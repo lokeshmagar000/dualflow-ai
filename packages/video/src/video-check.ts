@@ -95,11 +95,17 @@ export type LookAt = {
   facts: string[];
   /** The narration, with its times. */
   lines: (Timed & { text: string })[];
+  /** CLIP FLOW: what a picture that was cut in on a spoken word has to show ("spotted deer" in a tiger video). */
+  cutIns?: (Timed & { name: string })[];
 };
 
 export function lookInstructions(about: LookAt, times: number[]): string {
+  const cutIn = (t: number) => {
+    const c = about.cutIns?.find((x) => t >= x.startMs && t < x.endMs);
+    return c ? ` (the picture here has to show: ${c.name}, not ${about.subject})` : "";
+  };
   const said = times
-    .map((t, i) => `Frame ${i + 1} (${(t / 1000).toFixed(1)} s): "${about.lines.find((l) => t >= l.startMs && t < l.endMs)?.text ?? ""}"`)
+    .map((t, i) => `Frame ${i + 1} (${(t / 1000).toFixed(1)} s): "${about.lines.find((l) => t >= l.startMs && t < l.endMs)?.text ?? ""}"${cutIn(t)}`)
     .join("\n");
   return `These are ${times.length} frames of one finished short video, in order. It is about: ${about.subject}.
 What the narrator says at each frame:
@@ -205,6 +211,8 @@ export async function lookAtVideo(file: string, props: V2Props, about: LookAt, d
 
 /** Fewer pictures than this = a dull video: taking out one more is no fix. */
 const MIN_PICTURES = 4;
+/** CLIP FLOW: 2-4 clips carry the whole short, so fewer different pictures are normal there. */
+const MIN_FLOW_PICTURES = 2;
 
 /**
  * Take the faults out of the video, with no new search and no AI:
@@ -217,10 +225,16 @@ export function withoutFaults(props: V2Props, faults: VideoFault[]): V2Props | n
   let out = props;
   for (const f of faults) {
     if (f.kind === "wrong_picture") {
+      // CLIP FLOW: a framed photo over the clip is the newest thing on screen, so it is the one that goes.
+      const framed = out.shots.find((s) => s.inset && f.atMs >= s.startMs && f.atMs < s.endMs);
+      if (framed) {
+        out = { ...out, shots: out.shots.map((s) => (s === framed ? { ...s, inset: undefined } : s)) };
+        continue;
+      }
       const src = pictureAt(out, f.atMs);
       if (!src) continue;
       const shots = withoutPicture(out.shots, src);
-      if (new Set(shots.map((s) => s.media?.src).filter(Boolean)).size < MIN_PICTURES) continue;
+      if (new Set(shots.map((s) => s.media?.src).filter(Boolean)).size < (out.shots.some((s) => s.speed) ? MIN_FLOW_PICTURES : MIN_PICTURES)) continue;
       out = { ...out, shots };
       continue;
     }

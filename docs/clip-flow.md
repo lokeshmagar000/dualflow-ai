@@ -1,0 +1,45 @@
+# Clip flow: a moving clip is the base of a short
+
+Owner's idea, 28 Dec 2026. No cost: the same photo sites, the same picture check, no new AI request for the script (the light model gets one
+more small request for each base clip).
+
+## What changes in a normal short
+
+1. **The clip runs while the script stays on the subject.** Up to 4 long clips of the subject are searched. Each carries several
+   lines (about 8 seconds in a row, 11 seconds in one video), in closer and wider views, then another clip has its turn. Stills of every
+   clip are looked at once more, and only the part that really shows the subject is used.
+2. **The script moves to another animal, place or thing: the picture changes to that one** on the spoken word, until the line ends
+   (at most 4.5 seconds). Then the first clip goes on where it stopped.
+3. **The script names a person: their photo comes in a frame** over the running clip, for about 2 seconds.
+4. **Numbers** keep their own cards, which land on the spoken number; the clip runs on behind them.
+5. **The pace follows the line:** a hook cuts every 1.9 s and plays a little faster, the reveal stays calm and plays slower.
+
+The script AI marks these words in `mentions` (same request as before). `trueMentions` drops a word the voice does not say.
+
+## What stays as before
+
+- Every clip and picture still passes the picture check, the right-place rule and the 30-day no-repeat.
+- A person's photo is only the main photo of their own Wikipedia article, with a free licence. In a Nepal story that article must
+  speak of Nepal. Not sure = no photo, the clip goes on.
+- Your own pictures, real news photos and a named real place keep their own picture on their line.
+- Full videos, news, videos about one person and comparisons do not use it.
+- The check of the finished video still looks for wrong pictures. It knows what each cut-in has to show, and that the subject's own
+  clip runs on under other lines on purpose (without this it held a good video back in our test).
+- A line without a fitting clip gets its picture the way from before. After three searches without a clip the whole short does.
+
+## Switch (GitHub repository variable)
+
+`CLIP_FLOW=off` = every shot has its own picture, as before.
+
+## What to look for in the night log
+
+- `[flow] ne: 3 clip(s) carry 6 of 7 lines, 2 other picture(s) cut in`
+- `[flow] en: no moving clip of the subject, pictures as before` (Everest, Lumbini, Chitwan and the one-horned rhino have no free clip in our list)
+- `[flow] no sure picture of "...": the clip goes on.`
+
+## Where the rules come from
+
+Eight free documentary clips of Terra X (ZDF, on Wikimedia Commons) were measured on 28 Dec 2026. Real animal shots stayed 3 to 13
+seconds, always on the animal the voice talks about; hard cuts; a map only when the voice speaks of a place; a lion clip came back after
+a cutaway. Shorts need faster views than television, so ours are 1.9 to 4.5 seconds. YouTube Shorts themselves could not be played from
+the cloud machine, so their cutting was not measured.

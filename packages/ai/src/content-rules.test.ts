@@ -18,7 +18,7 @@ import {
   subjectWords,
   thumbnailMatchesTitle,
 } from "@dualflow/shared";
-import { applyV3, type Script, retryNote, v3Problems } from "./script";
+import { namedInLine, applyV3, type Script, retryNote, v3Problems } from "./script";
 import { topicProblem } from "./topic";
 import type { Research } from "./research";
 
@@ -148,6 +148,7 @@ function script(over: Partial<Script> = {}): Script {
   return {
     title: "TITLE: Nepal had 100 rhinos left. Now 752. #rhino",
     description: "DESCRIPTION:\n100 rhinos left, now 752. #trending\nHow did Nepal do it?",
+    mentions: [],
     hashtags: [],
     thumbnailHeadline: "ONLY IN NEPAL!",
     scenes: [
@@ -193,6 +194,15 @@ test("applyV3 keeps every picture on the subject (no football in a rhino video)"
   assert.equal(parts[0]!.visualQuery, "lone rhino grassland"); // already about rhinos
   assert.equal(parts[1]!.visualQuery, "rhino horn close up"); // the scene's other planned view of rhinos
   assert.equal(parts[1]!.mustShow, "one rhinoceros alone");
+});
+
+test("clip flow: another thing the line names is listed when the AI forgot it; a comparison or a person is not", () => {
+  assert.equal(namedInLine("spotted deer herd", "They live where spotted deer live too."), "spotted");
+  assert.equal(namedInLine("soldiers patrolling forest", "Soldiers patrol the forest."), "Soldiers");
+  assert.equal(namedInLine("football field", "Each one is bigger than a football field."), null);
+  assert.equal(namedInLine("king mahendra portrait", "King Mahendra opened the park."), null);
+  assert.equal(namedInLine("jungle protection forest", "Soldiers patrol the forest."), null);
+  assert.deepEqual(applyV3(script(), research).script.mentions, []);
 });
 
 test("applyV3 cleans the title and description and matches the thumbnail to the title", () => {

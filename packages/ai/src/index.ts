@@ -17,7 +17,7 @@ export { fixSpelling, applySpelling, spellScript, spellingPrompt, type SpellingF
 export { ON_SCREEN_LINE, fixNumbers, numberFixPrompt, NumberFixSchema, type LineToFix } from "./numberfix";
 export { factNumbers, fullCardsFor, shortGraphicsFor } from "./script";
 export { fetchShortPack, namesTopic, newestCount, ON_SUBJECT_FIT, shortSearches, titleFit, usefulText, type ShortPack } from "./short-facts";
-export { fetchPersonPack, fetchTopicPack, topicSearchWords, personPackNotes, packHeadlines, newestAbout, cutText, type PersonPack } from "./person-facts";
+export { wikipediaText, fetchPersonPack, fetchTopicPack, topicSearchWords, personPackNotes, packHeadlines, newestAbout, cutText, type PersonPack } from "./person-facts";
 export { topicFocusOn, worldTopicThisWeek } from "./topic-focus";
 export { firstUsable, isTestTopic, TEST_TOPICS, testTopicsForTurn } from "./topic-test";
 export { RECENT_TOPICS, repeatedTopic, topicKeywords, topicRepeatDays, topicRepeatOn, usedSubjectsNote, type RecentTopic } from "./topic-repeat";
