@@ -12,6 +12,8 @@
  *   2. otherwise the AI Content Director picks a new topic (packages/ai/src/topic.ts).
  *      With series on (Growth plan page) it is the next numbered episode of a series,
  *      e.g. "Nepal Fact #12" (growth-topic.ts); big days coming up are mentioned too.
+ *      TOPIC TEST: every second one comes from a list of 10 topics with a new angle, until the
+ *      list is used up (packages/ai/src/topic-test.ts).
  *
  * Auto mode switch (dashboard, Ideas page): when you turn it OFF, scheduled runs add nothing.
  * The "Generate now" button sets AUTO_FORCE=true: it adds one story even when Auto mode
@@ -39,7 +41,7 @@
 import { prisma, recordStoryMade, shortStoriesMadeSince } from "@dualflow/db";
 import { enqueue, isResting } from "@dualflow/queue";
 import { GEMINI_REQUESTS_PER_STORY, GROWTH_CATEGORY, JOB_NAMES, LANGUAGES } from "@dualflow/shared";
-import { aiProvider, currentQuotaDayStart, geminiCounted, nextQuotaReset, RECENT_TOPICS, suggestTopic, topicNotes } from "@dualflow/ai";
+import { aiProvider, currentQuotaDayStart, firstUsable, geminiCounted, nextQuotaReset, RECENT_TOPICS, suggestTopic, testTopicsForTurn, topicNotes } from "@dualflow/ai";
 import { calendarNote, growthSettings, nextSeriesEpisode, WORLD_SERIES } from "./growth-topic";
 import { geminiDailyLimit } from "./budget";
 import { createPoliticsTopic, isPoliticsTurn, politicsSettings } from "./politics-topic";
@@ -228,11 +230,22 @@ async function main() {
         where: { workspaceId: workspace.id, source: { not: "UPLOAD" } },
         orderBy: { createdAt: "desc" },
         take: RECENT_TOPICS,
-        select: { title: true, createdAt: true },
+        select: { title: true, createdAt: true, source: true, category: true, stories: { select: { format: true } } },
       });
+      const numberProblem = topicNumberCheck();
+      const pictureProblem = subjectPictureCheck();
+      // TOPIC TEST: only the shorts the system picked by itself take turns (no own ideas, politics or full videos).
+      const autoTitles = recent
+        .filter((t) => t.source === "DIRECTOR" && t.category !== "politics" && !t.stories.some((s) => s.format === "LONG"))
+        .map((t) => t.title);
+      const testTopic = await firstUsable(testTopicsForTurn(autoTitles, recent), [numberProblem, pictureProblem]);
+      const growth = await growthSettings(workspace.id);
+      // A test topic is a "Nepal Fact" episode, so its title looks like the other videos' titles.
+      const settings = testTopic ? { ...growth, series: growth.series.filter((id) => id === "nepal-fact") } : growth;
       const brand = await prisma.brandProfile.findUnique({ where: { workspaceId: workspace.id } });
-      const pick = await nextSeriesEpisode(workspace.id, await growthSettings(workspace.id));
-      const { idea, costs } = await suggestTopic({
+      const pick = await nextSeriesEpisode(workspace.id, settings);
+      if (testTopic) console.log(`[topic test] New angle: "${testTopic.title}".`);
+      const { idea, costs } = testTopic ? { idea: testTopic, costs: [] } : await suggestTopic({
         recentTitles: recent.slice(0, 60).map((t) => t.title),
         recent,
         niche: process.env.AUTO_TOPIC_NICHE || brand?.niche || undefined,
@@ -241,8 +254,8 @@ async function main() {
         worldAllowed: pick?.series.id === WORLD_SERIES || Boolean(pick?.series.calendar),
         extra: [calendarNote(), pick?.note].filter(Boolean).join("\n"),
         hasPersonPhotos: personFirstCheck(),
-        numberProblem: topicNumberCheck(),
-        pictureProblem: subjectPictureCheck(),
+        numberProblem,
+        pictureProblem,
       });
       topic = await prisma.topic.create({
         data: {
