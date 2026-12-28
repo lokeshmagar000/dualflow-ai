@@ -453,10 +453,11 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
     audioFile: input.audioFile,
     durationMs: input.durationMs,
     shots: input.shots,
-    words,
-    emphasis,
-    hook,
-    topic: t.topicChip || hook.lines.join(" "),
+    words: words.map((w) => ({ ...w, text: shownDigits(w.text) })),
+    emphasis: emphasis.map(shownDigits),
+    // The cards already showed ०-९ while the hook showed 0-9 (28 Dec).
+    hook: { ...hook, lines: hook.lines.map(shownDigits) },
+    topic: shownDigits(t.topicChip || hook.lines.join(" ")),
     cards: clear(cards),
     // SUBJECT RULES (C): cards drawn in the caption style (no dark box).
     cardStyle: subjectOn ? "caption" : "box",
@@ -482,8 +483,8 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
     wide: Boolean(input.wide),
     chapters,
     cinema,
-    beat,
-    payoffPop,
+    beat: beat && { ...beat, text: shownDigits(beat.text) },
+    payoffPop: payoffPop && { ...payoffPop, text: shownDigits(payoffPop.text) },
     versus,
     hookFirstFrame: Boolean(input.hookFirstFrame),
   };

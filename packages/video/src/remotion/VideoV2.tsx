@@ -144,7 +144,8 @@ export function VideoV2(props: V2Props) {
 
       {/* Cinematic: a small logo, so the documentary pictures dominate the screen. */}
       <Brand name={props.brand} tag={props.brandTag} scale={cine ? layout.brandScale * 0.7 : layout.brandScale} opacity={cine ? 0.8 : 0.88} />
-      {design ? <LookHook look={design} props={props} /> : cine ? <CineHook props={props} /> : <Hook props={props} />}
+      {/* A split screen shows its two names there instead of the topic chip. */}
+      {props.versus && frame >= ms(props.versus.startMs) ? null : design ? <LookHook look={design} props={props} /> : cine ? <CineHook props={props} /> : <Hook props={props} />}
       <SourceRow props={props} />
       {props.cards.map((card, i) => (
         <Sequence key={i} from={ms(card.startMs)} durationInFrames={Math.max(1, ms(card.endMs - card.startMs))}>
@@ -395,7 +396,8 @@ function CineCaptions({ props, emphasis, keyStyle }: { props: V2Props; emphasis:
   if (!page || nowMs < HOOK_HOLD * 1000 - 200) return null;
   const shot = [...props.shots].reverse().find((s) => s.startMs <= page.startMs);
   // Checked for the whole page, so the words never jump while they are being read.
-  const topBusy = bigTexts.some((b) => b.startMs < page.endMs + 400 && b.endMs > page.startMs - 60);
+  // The first words come while the hook text leaves: up there they read as one more line of it.
+  const topBusy = page.startMs < HOOK_HOLD * 1000 + 300 || bigTexts.some((b) => b.startMs < page.endMs + 400 && b.endMs > page.startMs - 60);
   // The two names of a split screen stand at the top and the faces in the middle, so the words go low.
   const top = props.versus && page.endMs > props.versus.startMs ? "70%" : captionTop(shot?.media?.subjectZone, layout.wide, topBusy);
   const en = props.language === "en";

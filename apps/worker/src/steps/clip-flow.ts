@@ -25,6 +25,8 @@ const MAX_CLIPS = 4;
 const MAX_TRIES = 6;
 /** A subject that fills more of the picture than this gets no closer view: only fur would be left. */
 const BIG_SUBJECT = 60;
+/** And one that fills less than this may be shown much closer. */
+const SMALL_SUBJECT = 40;
 /** A shorter clip cannot carry a line. */
 const MIN_CLIP_SEC = 4;
 
@@ -92,6 +94,7 @@ export async function findClipFlow(s: FlowSearch): Promise<FlowResult | null> {
       orders: all.filter((o) => o !== first || order === first || s.anyClipFirst),
       best: [order],
       canCloser: (found.subjectSize ?? 50) <= BIG_SUBJECT,
+      small: (found.subjectSize ?? 50) <= SMALL_SUBJECT,
     })),
     cutIns,
   });
