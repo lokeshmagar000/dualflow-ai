@@ -350,20 +350,37 @@ export function shortDescription(description: string | null | undefined): string
  * Reads the "📷 Photos: Unsplash: ... · Wikimedia Commons: Hari B (CC BY 4.0), ..." line the pipeline saves.
  */
 export function requiredCredits(description: string | null | undefined): string {
+  const names = requiredPhotoNames(description);
+  if (!names) return "";
+  return `${/^📷 फोटो/mu.test(description ?? "") ? "📷 फोटो/भिडियो:" : "📷 Credit:"} ${names}, Wikimedia Commons`;
+}
+
+/** The authors a licence asks for, those with the same licence together: "Hari B, Gita T (CC BY 4.0), Sita M (CC BY 2.0)". */
+function requiredPhotoNames(description: string | null | undefined): string {
   const line = (description ?? "").split("\n").find((l) => l.trim().startsWith("📷"));
-  if (!line) return "";
-  const nepali = /फोटो/.test(line);
   const MARK = "Wikimedia Commons:";
-  const group = line.split(" · ").find((g) => g.includes(MARK));
+  const group = line?.split(" · ").find((g) => g.includes(MARK));
   if (!group) return "";
   const commons = group.slice(group.indexOf(MARK) + MARK.length);
-  const names: string[] = [];
+  const byLicence = new Map<string, Set<string>>();
   for (const m of commons.matchAll(/\s*([^,()][^()]*?) \(([^()]+)\)(?:,|$)/g)) {
-    const [, author, licence] = m;
-    if (/^cc[ -]?by\b/i.test(licence!.trim())) names.push(`${author!.trim()} (${licence!.trim()})`);
+    const author = m[1]!.trim();
+    const licence = m[2]!.trim();
+    if (/^cc[ -]?by\b/i.test(licence)) byLicence.set(licence, (byLicence.get(licence) ?? new Set()).add(author));
   }
-  if (!names.length) return "";
-  return `${nepali ? "📷 फोटो/भिडियो:" : "📷 Credit:"} ${[...new Set(names)].join(", ")}, Wikimedia Commons`;
+  return [...byLicence].map(([licence, authors]) => `${[...authors].join(", ")} (${licence})`).join(", ");
+}
+
+/** The photo part of the sources line. "edited" = the licence asks to say it: every photo is cropped and moves. */
+function photoCredit(description: string | null | undefined, nepali: boolean): string {
+  const names = requiredPhotoNames(description);
+  return names ? `${nepali ? "फोटो (सम्पादित)" : "Photos (edited)"}: ${names}, Wikimedia Commons` : "";
+}
+
+/** The saved description as it is POSTED by the upload: the long "📷" line of every photographer becomes the short one. */
+export function withRequiredCredits(description: string | null | undefined, language: Language): string {
+  const text = (description ?? "").split("\n").filter((l) => !l.trim().startsWith("📷")).join("\n").trimEnd();
+  return [text, photoCredit(description, language === "ne")].filter(Boolean).join("\n\n");
 }
 
 /**
@@ -1028,9 +1045,18 @@ export function sourceNames(description: string | null | undefined, factSources:
   return names;
 }
 
-/** The ONE sources line: "Sources: A, B, C" ("स्रोत: ..." in Nepali), or "" when there is nothing. */
+/** Most fact sources named in the posted text. All of them stay on the dashboard. */
+export const MAX_POSTED_SOURCES = 2;
+
+/**
+ * The ONE sources line of the posted text: "Sources: Wikipedia, DNPWC · Photos (edited): Hari B (CC BY 4.0), Wikimedia Commons",
+ * or "" when there is nothing. Owner, 2026-12-28: the credits were too long. Since 2026-12-13 this line had named every
+ * photographer again, also those whose licence asks for no credit (Unsplash, Pexels, CC0, public domain).
+ */
 export function sourcesLine(description: string | null | undefined, factSources: FactSource[] = [], language?: Language): string {
-  const names = sourceNames(description, factSources);
-  if (!names.length) return "";
-  return `${language === "ne" ? "स्रोत" : "Sources"}: ${names.join(", ")}`;
+  const nepali = language === "ne";
+  // Photo and music lines are left out here: only "Source: ..." lines and the research pages are fact sources.
+  const said = stripLabels(description ?? "").split("\n").filter((l) => /^\s*(sources?|स्रोत)\s*:/iu.test(l)).join("\n");
+  const facts = sourceNames(said, factSources).slice(0, MAX_POSTED_SOURCES);
+  return [facts.length ? `${nepali ? "स्रोत" : "Sources"}: ${facts.join(", ")}` : "", photoCredit(description, nepali)].filter(Boolean).join(" · ");
 }

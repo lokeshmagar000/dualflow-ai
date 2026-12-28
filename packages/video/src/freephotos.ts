@@ -57,6 +57,8 @@ export function fromAnotherPlace(tags: string, topic: string): boolean {
 const OTHER_MESSAGES = /\b(vegan\w*|veganism|animal rights|protest\w*|slogans?|charity|fundrais\w*|sponsor\w*|advert\w*|greenpeace|peta)\b/gi;
 /** Land and water that Nepal does not have (Mustang is dry, but its photos say Mustang or Nepal). */
 const NOT_NEPAL_LAND = /\b(sahara|deserts?|sand dunes?|dunes?|beach(es)?|oceans?|seaside|coastline|palm trees?|savannah?)\b/gi;
+/** Holidays that say "not Nepal" at once: an Advent calendar stood for Nepal's calendar (2026-12-28). Nepal's own New Year is tagged Nepal. */
+const WESTERN_HOLIDAYS = /\b(christmas|xmas|advent|santa|halloween|easter|thanksgiving|new year'?s?( eve| day)?)\b/gi;
 
 /**
  * True when the photo site's own words show that the picture is about something else: a climber with a "VEGAN" flag and
@@ -66,7 +68,7 @@ const NOT_NEPAL_LAND = /\b(sahara|deserts?|sand dunes?|dunes?|beach(es)?|oceans?
 export function aboutSomethingElse(tags: string, topic: string): boolean {
   const said = topic.toLowerCase();
   const strange = (words: RegExp) => [...tags.matchAll(words)].some((m) => !said.includes(m[0].toLowerCase().replace(/(es|s)$/, "")));
-  return strange(OTHER_MESSAGES) || (isNepalTopic(topic) && !isNepalTopic(tags) && strange(NOT_NEPAL_LAND));
+  return strange(OTHER_MESSAGES) || (isNepalTopic(topic) && !isNepalTopic(tags) && (strange(NOT_NEPAL_LAND) || strange(WESTERN_HOLIDAYS)));
 }
 
 /** The search words for the free sites: add "Nepal" for Nepal videos (unless the words already say it). */
@@ -407,6 +409,10 @@ function subjectNameWords(subject: string): string[] {
 }
 const singular = (w: string) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w);
 
+/** Things that look different in every country. Only the last word of a subject is compared with this. */
+const EVERY_COUNTRY_HAS = /^(calendar|clock|map|book|script|alphabet|language|festival|food|dish|dress|clothe|costume|hat|cap|flag|currency|coin|money|passport|wedding)$/;
+const NEPAL_TAG = /\bnepal(i|ese)?\b/i;
+
 /**
  * Do the photo site's own words name the subject? Its last word ("tahr", "airport") or at least half of its words.
  * "Himalayan" alone is not enough: hikers in the Himalaya passed the AI check as a Himalayan tahr (2026-12-25).
@@ -415,6 +421,8 @@ export function tagsNameSubject(tags: string, subject: string): boolean {
   const want = subjectNameWords(subject).map(singular);
   if (!want.length) return false;
   const have = new Set((tags.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).map(singular));
+  // "Advent calendar" is no picture of Nepal's calendar: a thing every country has needs one more word of the subject, or Nepal.
+  if (EVERY_COUNTRY_HAS.test(want.at(-1)!)) return have.has(want.at(-1)!) && (NEPAL_TAG.test(tags) || want.slice(0, -1).some((w) => have.has(w)));
   return have.has(want.at(-1)!) || want.filter((w) => have.has(w)).length / want.length >= 0.5;
 }
 

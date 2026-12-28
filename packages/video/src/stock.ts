@@ -697,6 +697,8 @@ ${placeRule(opts.place)}`
   DIFFERENT country than the topic, even if the asked thing is in it (for example the moon over a
   Japanese castle in a video about Nepal). Sky, moon, sun, nature and maps with no foreign landmarks are fine.
 - Text, logos or sports balls that only print the thing fail.
+- In a video about Nepal, FAIL Christmas, Advent, Halloween and western New Year pictures, and a calendar, clock face or page with a
+  printed year or western holidays, unless the line itself is about them.
 - A product is not the real thing: FAIL jewellery, souvenirs, shop items and close-ups of a person's body or clothes when the
   line is about a fossil, an animal, nature or a place (an ammonite pendant on a necklace is NOT a fossil in the mountains).
 - FAIL a nice but GENERIC scene that does not show the asked thing (a random city, crowd, office or

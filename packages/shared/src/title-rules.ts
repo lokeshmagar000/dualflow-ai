@@ -66,10 +66,12 @@ export type TitleContext = {
 };
 
 const SAYS_NEPAL = /nepal|नेपाल/i;
+/** "300,000 wolves roam the world" became "नेपाल: ३००,००० ब्वाँसो संसारभर घुम्छन्", as if they were Nepal's (2026-12-28). */
+const SAYS_WORLD = /\b(world ?wide|global(ly)?|(around|across|in) the world)\b|संसारभर|विश्वभर/i;
 
 /** A Nepal video whose title names neither Nepal nor the subject gets "Nepal: " in front, when it fits. */
 export function titleWithNepal(title: string, ctx: TitleContext): string {
-  if (!title || !ctx.nepal || SAYS_NEPAL.test(title) || (ctx.subject?.length && namesSubject(title, ctx.subject))) return title;
+  if (!title || !ctx.nepal || SAYS_NEPAL.test(title) || SAYS_WORLD.test(title) || (ctx.subject?.length && namesSubject(title, ctx.subject))) return title;
   const named = `${/[\u0900-\u097F]/.test(title) ? "नेपाल" : "Nepal"}: ${title}`;
   return titleLength(named) <= TITLE_MAX ? named : title;
 }

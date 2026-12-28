@@ -140,6 +140,7 @@ test("a Nepal video says Nepal in the title (2026-12-24: \"15 minutes ahead of I
   assert.equal(title("15 minutes ahead of India"), "Nepal: 15 minutes ahead of India");
   assert.equal(title("भारतभन्दा 15 मिनेट अगाडि छ यो घडी"), "नेपाल: भारतभन्दा 15 मिनेट अगाडि छ यो घडी");
   assert.equal(title("15 minutes ahead of India", ["15 minutes put Nepal ahead of India"]), "15 minutes put Nepal ahead of India");
+  assert.equal(title("३००,००० जंगली ब्वाँसो संसारभर घुम्छन्"), "३००,००० जंगली ब्वाँसो संसारभर घुम्छन्");
   // The subject itself is named, or the video is not about Nepal: nothing is added.
   assert.equal(title("Gaurishankar sets this clock 15 minutes off"), "Gaurishankar sets this clock 15 minutes off");
   assert.equal(bestTitle({ title: "91 cm of bamboo in a single day", titleOptions: [], topicChip: "Bamboo" }, { subject: "bamboo", focus: "fast growth", summary: "", facts: [] }), "91 cm of bamboo in a single day");
