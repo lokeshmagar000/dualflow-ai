@@ -149,6 +149,7 @@ function script(over: Partial<Script> = {}): Script {
     title: "TITLE: Nepal had 100 rhinos left. Now 752. #rhino",
     description: "DESCRIPTION:\n100 rhinos left, now 752. #trending\nHow did Nepal do it?",
     mentions: [],
+    choices: [],
     hashtags: [],
     thumbnailHeadline: "ONLY IN NEPAL!",
     scenes: [

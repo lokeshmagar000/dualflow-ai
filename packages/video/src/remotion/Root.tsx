@@ -80,6 +80,7 @@ const sampleV2: V2Props = {
   beat: null,
   map: null,
   payoffPop: null,
+  versus: null,
   hookFirstFrame: false,
 };
 

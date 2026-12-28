@@ -885,6 +885,8 @@ export async function findCheckedMedia(
     subject?: string;
     /** CLIP FLOW: only moving clips, long ones first; `subjectX` says where the subject stands. */
     clipsOnly?: boolean;
+    /** VERSUS ENDING: only photos (half a screen is too narrow for a wide clip). */
+    photosOnly?: boolean;
     /** Also ask where the subject stands from left to right, so a tall crop keeps it. */
     aim?: boolean;
     /** RIGHT PLACE: the story is about this place, so a picture of another place is not used. */
@@ -902,7 +904,8 @@ export async function findCheckedMedia(
   for (const query of queries) {
     for (const site of stockProviders()) {
       // Pexels: videos only (its best part, and it keeps us under its 200 searches an hour).
-      for (const photos of site === "pexels" || opts.clipsOnly ? [false] : [false, true]) {
+      if (opts.photosOnly && site === "pexels") continue;
+      for (const photos of site === "pexels" || opts.clipsOnly ? [false] : opts.photosOnly ? [true] : [false, true]) {
         if (site === "pexels" && pexelsResting) continue;
         try {
           const found = (await search(site, query, format, photos))
@@ -935,7 +938,7 @@ export async function findCheckedMedia(
     }
   }
   // Our own list of real Nepal clips (CLIP_LIBRARY=off = search only).
-  const library = await libraryCandidates(queries, `${topic} ${mustShow}`, used, format === "SHORT");
+  const library = opts.photosOnly ? [] : await libraryCandidates(queries, `${topic} ${mustShow}`, used, format === "SHORT");
   for (const query of queries) {
     for (const c of rankCandidates(query, library, minSeconds)) {
       const prev = pool.get(c.id);
