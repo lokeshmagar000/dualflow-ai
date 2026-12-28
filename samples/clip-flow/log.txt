@@ -1,49 +1,52 @@
-Sample story added (cmy6xvcef00062ves4mre63go)
+Sample story added (cmy6y4y3g00062vgzku09cxd1)
 
 > @dualflow/worker@0.1.0 once /home/runner/work/dualflow-ai/dualflow-ai/apps/worker
 > WORKER_MODE=once tsx src/index.ts
 
 AI for writing: Gemini (free). Voice: unchanged.
 Worker started (mode: once, 2 at a time)
-[voice] story=cmy6xvcef00062ves4mre63go variant=cmy6xvcef00072vesnywtalxd attempt=1
+[voice] story=cmy6y4y3g00062vgzku09cxd1 variant=cmy6y4y3g00072vgzx9yuys0p attempt=1
 [mood] ne: pride
 [words] real word times in 6 of 6 scenes
-[voice] pace x1.12: 33.4 s -> 29.7 s
-[thumbnail] story=cmy6xvcef00062ves4mre63go variant=cmy6xvcef00072vesnywtalxd attempt=1
-[render] story=cmy6xvcef00062ves4mre63go variant=cmy6xvcef00072vesnywtalxd attempt=1
-[flow] clip pixabay:387987: 0-7 s shows the subject (4 of 4 stills, height 75%)
-[flow] clip pixabay:143892: 0-16 s shows the subject (8 of 8 stills, height 55%)
+[thumbnail] story=cmy6y4y3g00062vgzku09cxd1 variant=cmy6y4y3g00072vgzx9yuys0p attempt=1
+[render] story=cmy6y4y3g00062vgzku09cxd1 variant=cmy6y4y3g00072vgzx9yuys0p attempt=1
+[flow] clip pixabay:173295: 0-16 s shows the subject (8 of 8 stills, height 17%)
+[flow] clip pixabay:145320: 0-16 s shows the subject (8 of 8 stills, height 68%)
 Picture check: gemini-flash-lite-latest said 503, trying the next model.
-[flow] clip pixabay:173295: 0-16 s shows the subject (8 of 8 stills, height 35%)
+Picture check: gemini-flash-lite-latest said 503, trying the next model.
+Picture check: gemini-flash-latest said 503, trying the next model.
+[flow] clip pixabay:244418: 0-5 s shows the subject (3 of 3 stills, height 80%)
 commons: video search "Chital Nepal" failed (busy: cirrussearch-too-busy-error).
-[flow] photo commons:30017693582: cut 2 of 5 is best
-commons: video search "Nepal Army" failed (busy: cirrussearch-too-busy-error).
+[flow] photo pixabay:6525207: cut 2 of 3 is best
 [flow] ne: 3 clip(s) carry 6 of 6 lines, 3 other picture(s) cut in
-[pictures] ne: 11 of 13 shots show the subject "Bengal tiger"
+[flow] photo commons:30165649988: cut 4 of 5 is best
+[flow] photo pixabay:899124: cut 3 of 5 is best
+[versus] ne: Bengal tiger or Spotted deer side by side from 25.7 s
+[pictures] ne: 10 of 12 shots show the subject "Bengal tiger"
 [map] ne: Chitwan National Park, no free time for the map
-[render] ne QC 17/18 · heroFirst: no hero shot found, scene 1's picture used
-[render] ne moving clips: 85% of shots
-[first 8 s] ne: 4 views from 4 pictures
-[depth] ne: 2 of 2 photos move with depth (13 s)
+[render] ne QC 16/18 · weak: 3 low resolution · heroFirst: no hero shot found, scene 1's picture used
+[render] ne moving clips: 83% of shots
+[first 8 s] ne: 5 views from 5 pictures
+[depth] ne: 2 of 2 photos move with depth (18 s)
 Downloading Chrome Headless Shell https://www.remotion.dev/chrome-headless-shell
 Customize this behavior by adding a onBrowserDownload function to selectComposition().
 Downloading from: https://remotion.media/chromium-headless-shell-linux-x64-158.0.8127.2.zip?clear
-Downloading Chrome Headless Shell - 9.5 Mb/102.5 Mb
+Downloading Chrome Headless Shell - 9.6 Mb/102.5 Mb
 Downloading Chrome Headless Shell - 19.1 Mb/102.5 Mb
 Downloading Chrome Headless Shell - 28.6 Mb/102.5 Mb
 Downloading Chrome Headless Shell - 38.2 Mb/102.5 Mb
 Downloading Chrome Headless Shell - 47.7 Mb/102.5 Mb
-Downloading Chrome Headless Shell - 57.2 Mb/102.5 Mb
+Downloading Chrome Headless Shell - 57.3 Mb/102.5 Mb
 Downloading Chrome Headless Shell - 66.8 Mb/102.5 Mb
-Downloading Chrome Headless Shell - 76.3 Mb/102.5 Mb
+Downloading Chrome Headless Shell - 76.4 Mb/102.5 Mb
 Downloading Chrome Headless Shell - 85.9 Mb/102.5 Mb
-Downloading Chrome Headless Shell - 95.4 Mb/102.5 Mb
+Downloading Chrome Headless Shell - 95.5 Mb/102.5 Mb
 Downloading Chrome Headless Shell - 102.5 Mb/102.5 Mb
 [video check] ne: ok
-[render] ne video made in 238 s
-commons: photos of "Bengal tiger": one list failed (busy: cirrussearch-too-busy-error).
-commons: 26 free photo(s) of "Bengal tiger" (not every list answered).
+[render] ne video made in 253 s
+commons: 30 free photo(s) of "Bengal tiger".
+Picture check: gemini-flash-lite-latest said 503, trying the next model.
 [render] ne thumbnail: shorts size, style number
 [depth] ne thumbnail: no good place behind the subject, design as before
-[publish] story=cmy6xvcef00062ves4mre63go variant=- attempt=1
+[publish] story=cmy6y4y3g00062vgzku09cxd1 variant=- attempt=1
 Worker finished. Waiting jobs: 0

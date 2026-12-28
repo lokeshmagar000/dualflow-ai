@@ -1,0 +1,46 @@
+Hook: using "Nepal's flag is the only non-rectangular national flag." (score 7: short, comparison, names the subject) instead of "Nepal's flag is the only national flag that is not a rectangle.".
+[title] "Nepal has the only non-rectangular flag"
+Script (en): the hook does not say the surprise first; too short (34 words, at least 53). Asking once more.
+Hook: using "At 4,800 m high red pandas survive in Nepal." (score 7: number first, names the subject) instead of "Red pandas live between 2,200 and 4,800 m in Nepal.".
+Pictures: "snow leopard walking in snow" is off the subject, using "red panda".
+Pictures: "snow leopard face" is off the subject, using "red panda".
+[title] "Up to 4,800 m high red pandas live in Nepal" instead of "Red pandas live up to 4,800 m in Nepal"
+Script (en): too short (35 words, at least 53). Kept: the free AI requests are needed for the other scripts.
+Script (en): written by gemini:gemini-flash-lite-latest (1 request(s)).
+[choices] en "Red panda or snow leopard, which one do you like more?" -> [{"word":"panda","label":"Red panda","name":"Red panda","kind":"animal"},{"word":"leopard","label":"Snow leopard","name":"Snow leopard","kind":"animal"}]
+Pictures: "snow leopard in mountain" is off the subject, using "red panda".
+[title] "रातो हाब्रे नेपालको अग्लो जङ्गलमा बस्छन्" instead of "नेपालमा २,२ सय मिटर उचाइमा रातो हाब्रे बस्छन्"
+Script (ne): too short (42 words, at least 49). Kept: the free AI requests are needed for the other scripts.
+Script (ne): written by gemini:gemini-flash-lite-latest (1 request(s)).
+[choices] ne "तपाईं रातो हाब्रे वा हिउँ चितुवा मध्ये कसलाई रुचाउनुहुन्छ?" -> [{"word":"हाब्रे","label":"रातो हाब्रे","name":"Red panda","kind":"animal"},{"word":"चितुवा","label":"हिउँ चितुवा","name":"Snow leopard","kind":"animal"}]
+Hook: using "तिलिचो ताल चार हजार नौ सय उन्नाइस मिटरमा छ।" (score 7: number first, names the subject) instead of "तिलिचो ताल मनाङमा चार हजार नौ सय उन्नाइस मिटर उचाइमा छ।".
+[title] "नेपाल: तिलिचो ताल ४,९१९ मिटर उचाइमा छ" instead of "तिलिचो ताल ४,९१९ मिटर उचाइमा छ"
+Script (ne): written by gemini:gemini-flash-lite-latest (1 request(s)).
+[choices] ne "तपाईं तिलिचो वा रारा कुन ताल भ्रमण गर्नुहुन्छ?" -> [{"word":"तिलिचो","label":"तिलिचो","name":"Tilicho Lake","kind":"place"},{"word":"रारा","label":"रारा","name":"Rara Lake","kind":"place"}]
+[title] "नेपालको झण्डा मात्र किन आयताकार छैन?"
+Script (ne): the hook has no big number or comparison; too short (23 words, at least 49). Asking once more.
+Pictures: "cliff beehive" is off the subject, using "himalayan giant honey bee".
+Pictures: "dangerous cliff climbing" is off the subject, using "himalayan giant honey bee".
+[title] "विशाल मौरी ३ सेन्टिमिटर"
+Script (ne): too short (36 words, at least 49). Kept: the free AI requests are needed for the other scripts.
+Script (ne): written by gemini:gemini-flash-lite-latest (1 request(s)).
+[choices] ne "तपाईं यो चट्टान चढ्न सक्नुहुन्छ?" -> []
+Hook: using "The 3 cm long Himalayan giant honey bee builds nests on cliffs." (score 3: too long, number first, names the subject) instead of "The Himalayan giant honey bee is up to 3 cm long.".
+[title] "3 cm long is the Himalayan giant honey bee" instead of "Himalayan giant honey bee grows 3 cm long"
+Script (en): too short (38 words, at least 53). Kept: the free AI requests are needed for the other scripts.
+Script (en): written by gemini:gemini-flash-lite-latest (1 request(s)).
+[choices] en "Would you climb it?" -> []
+Hook: using "At 4,919 m Tilicho Lake rests in Manang." (score 9: short, number first, names the subject) instead of "Tilicho Lake lies at 4,919 m in Manang.".
+Pictures: "snowy mountain winter" is off the subject, using "tilicho lake".
+Pictures: "Annapurna mountain range" is off the subject, using "tilicho lake".
+[title] "Tilicho Lake lies at 4,919 m in Nepal"
+Script (en): too short (38 words, at least 53). Kept: the free AI requests are needed for the other scripts.
+Script (en): written by gemini:gemini-flash-lite-latest (1 request(s)).
+[choices] en "Tilicho or Rara, which lake would you visit?" -> [{"word":"Tilicho","label":"Tilicho","name":"Tilicho Lake","kind":"place"},{"word":"Rara","label":"Rara","name":"Rara Lake","kind":"place"}]
+[title] "नेपालको झन्डा आयताकार छैन"
+Script (ne): still too short (25 words, at least 49) (kept the better answer).
+Script (ne): written by gemini:gemini-flash-lite-latest (2 request(s)).
+[choices] ne "तपाईं यो झन्डा बनाउनुहुन्थ्यो?" -> []
+[title] "Nepal's flag is the only one not a rectangle"
+Script (en): written by gemini:gemini-flash-lite-latest (2 request(s)).
+[choices] en "Would you draw this flag?" -> []
