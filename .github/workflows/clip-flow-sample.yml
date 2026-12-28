@@ -1,0 +1,63 @@
+# TEMPORARY (test 5): one short made by the real pipeline on an empty test database. Removed before the pull request is merged.
+name: Clip flow sample
+on:
+  push:
+    branches: [claude/number-swap-fix]
+    paths: [".github/workflows/clip-flow-sample.yml"]
+permissions:
+  contents: write
+jobs:
+  sample:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: test, POSTGRES_DB: test }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:test@localhost:5432/test
+      DIRECT_URL: postgresql://postgres:test@localhost:5432/test
+      AI_PROVIDER: gemini
+      # The light model only: the free requests of the main model stay for the night videos.
+      GEMINI_MODEL: gemini-flash-lite-latest
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_DAILY_REQUESTS: "200"
+      VOICE_PROVIDER: gemini
+      VOICE_FALLBACK: none
+      PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+      UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
+      STORAGE: local
+      PUBLISH_ENABLED: "false"
+      HASHTAG_SEARCH: "off"
+      RENDER_CONCURRENCY: 2
+      WORKER_CONCURRENCY: 2
+      WORKER_MAX_MINUTES: 40
+      VIDEO_COPY_DIR: ${{ github.workspace }}/samples/clip-flow
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: FedericoCarboni/setup-ffmpeg@v3
+        continue-on-error: true
+      - run: |
+          command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg)
+          pnpm install --frozen-lockfile
+          pip install -q -r packages/voice/python/requirements.txt -r packages/video/python/requirements.txt
+          FILE="$HOME/.cache/depth/vits.onnx"; mkdir -p "$(dirname "$FILE")"
+          curl -fsSL --retry 3 -o "$FILE" https://github.com/fabio-sim/Depth-Anything-ONNX/releases/download/v2.0.0/depth_anything_v2_vits.onnx && echo "DEPTH_MODEL=$FILE" >> "$GITHUB_ENV"
+          pnpm db:generate && pnpm --filter @dualflow/db run deploy
+      - run: |
+          mkdir -p samples/clip-flow
+          pnpm --filter @dualflow/worker exec tsx src/flow-sample-seed.ts 2>&1 | tee samples/clip-flow/log.txt
+          pnpm --filter @dualflow/worker once 2>&1 | tee -a samples/clip-flow/log.txt
+      - if: always()
+        run: |
+          PGPASSWORD=test psql -h localhost -U postgres test -At -c "select v.language, s.\"order\", s.\"startMs\", s.text from \"Scene\" s join \"Variant\" v on v.id=s.\"variantId\" order by 1,2" > samples/clip-flow/script.txt || true
+          PGPASSWORD=test psql -h localhost -U postgres test -At -c "select language, status, \"lastError\", style->'mentions', style->'cards' from \"Variant\"" >> samples/clip-flow/script.txt || true
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add samples/clip-flow && git commit -qm "Clip flow sample output" && git pull -q --rebase && git push -q
