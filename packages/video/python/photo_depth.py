@@ -75,9 +75,11 @@ def aim_x(subject, photo_aspect, frame_aspect):
 def make_clip(model, job):
     width, height, fps = job["width"], job["height"], job["fps"]
     photo = read(job["photo"])
+    # A wide photo in a tall video is cut around its subject when we know where that stands.
+    x = aim_x(job.get("subjectX"), photo.shape[1] / photo.shape[0], width / height)
     # Half size is enough for the depth: it is smooth.
-    depth = cover(depth_of(model, photo), width // 2, height // 2)
-    image = cover(photo, width, height)
+    depth = cover(depth_of(model, photo), width // 2, height // 2, x)
+    image = cover(photo, width, height, x)
     # Near areas grow a little, so the edge of the subject moves WITH it and only the background is stretched.
     depth = cv2.GaussianBlur(cv2.dilate(depth, np.ones((7, 7), np.uint8)), (0, 0), 2.2)
     h, w = depth.shape

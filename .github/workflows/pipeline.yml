@@ -184,6 +184,8 @@ jobs:
       PHOTO_DEPTH: ${{ vars.PHOTO_DEPTH }}
       THUMB_DEPTH: ${{ vars.THUMB_DEPTH }}
       CLIP_LIBRARY: ${{ vars.CLIP_LIBRARY }}
+      # CLIP_FLOW=off = every shot has its own picture, as before 2026-12-28 (docs/clip-flow.md).
+      CLIP_FLOW: ${{ vars.CLIP_FLOW }}
       # VIDEO_LOOKS = the designs to choose from: documentary, magazine, cinema, pop. Empty = documentary.
       VIDEO_LOOKS: ${{ vars.VIDEO_LOOKS }}
       # GEMINI_VISION_MODEL=gemini-flash-latest = Flash checks the pictures first, as before 2026-12-22.

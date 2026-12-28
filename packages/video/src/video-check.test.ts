@@ -129,3 +129,9 @@ test("a real video file: real frames, one request; busy or a broken answer = nul
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("clip flow: a cut-in is judged by what it has to show, only in its own moment", () => {
+  const text = lookInstructions({ subject: "Bengal tiger", facts: [], lines: [{ startMs: 0, endMs: 9000, text: "Deer." }], cutIns: [{ startMs: 1000, endMs: 3000, name: "spotted deer" }] }, [400, 2000]);
+  assert.match(text, /Frame 2 .*has to show: spotted deer, not Bengal tiger/);
+  assert.doesNotMatch(text, /Frame 1 .*has to show/);
+});

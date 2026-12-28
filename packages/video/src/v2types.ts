@@ -42,6 +42,10 @@ export type V2Shot = {
   focusPull?: boolean;
   /** SHORT UPGRADES: how much closer this photo is shown (1.35 = 35%), so a photo that stays changes its view. */
   crop?: number;
+  /** CLIP FLOW: how fast this clip plays (1 = as filmed). */
+  speed?: number;
+  /** CLIP FLOW: a framed photo over the clip, which runs on softly behind it. */
+  inset?: Media;
 };
 
 /**

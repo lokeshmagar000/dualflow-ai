@@ -16,6 +16,11 @@ export function onSubjectOn(env: Env = envOf()): boolean {
   return retentionRulesOn(env) && !off(env.ON_SUBJECT);
 }
 
+/** CLIP FLOW (2026-12-28): a moving clip is the base of a short, a picture cuts in on its word. Needs ON_SUBJECT. CLIP_FLOW=off = before. */
+export function clipFlowOn(env: Env = envOf()): boolean {
+  return onSubjectOn(env) && !off(env.CLIP_FLOW);
+}
+
 /* ------------------------------------------------------------- pictures */
 
 /** Longest time one picture may stay when the next line has no picture of the subject. */

@@ -11,9 +11,10 @@ import {
   continueRender,
   delayRender,
   interpolate,
-  useCurrentFrame,
+  useCurrentFrame, useVideoConfig,
 } from "remotion";
 import type { Media } from "../types";
+import { aimX } from "../thumbstyle";
 import type { CameraMove } from "../v2types";
 import { LOGO, Logo } from "./Logo";
 
@@ -123,6 +124,7 @@ export function Background({
   move,
   focusPull,
   crop = 1,
+  speed,
 }: {
   media?: Media | null;
   index: number;
@@ -133,8 +135,11 @@ export function Background({
   focusPull?: boolean;
   /** Show the picture this much closer, around its subject (1 = as it is). */
   crop?: number;
+  /** CLIP FLOW: how fast a clip plays (1 = as filmed). */
+  speed?: number;
 }) {
   const frame = useCurrentFrame();
+  const { width, height } = useVideoConfig();
   // Slow, smooth camera move ("Ken Burns" effect) on photos AND clips, so nothing feels frozen.
   // Even scenes zoom in, odd scenes zoom out, and each drifts a little sideways.
   const t = Easing.inOut(Easing.sin)(Math.min(1, frame / Math.max(1, frames)));
@@ -158,9 +163,11 @@ export function Background({
 
   if (media?.kind === "video") {
     const start = Math.round((media.atSec ?? 0) * 30);
-    const clip = <OffthreadVideo src={media.src} muted style={fill} startFrom={start} />;
+    // CLIP FLOW: a wide clip in a tall video is cropped around its subject (stock clips are 16:9), not around the middle.
+    const aim = speed !== undefined && media.subjectX !== undefined ? { objectPosition: `${aimX(media.subjectX, 16 / 9, width / height)}% 50%` } : {};
+    const clip = <OffthreadVideo src={media.src} muted style={{ ...fill, ...aim }} startFrom={start} playbackRate={speed ?? 1} />;
     // A clip shorter than its scene loops (instead of stopping on its last frame).
-    const usable = media.durationSec ? Math.floor(media.durationSec * 30) - start - 2 : 0;
+    const usable = media.durationSec ? Math.floor((media.durationSec * 30 - start - 2) / (speed ?? 1)) : 0;
     return <AbsoluteFill>{usable > 15 && usable < frames ? <Loop durationInFrames={usable}>{clip}</Loop> : clip}</AbsoluteFill>;
   }
   if (media?.kind === "image" && media.fit === "contain") {
@@ -195,7 +202,7 @@ export function Background({
 }
 
 /** The photo's credit (its licence asks for it): small, bottom right, readable on any picture. */
-function Credit({ text }: { text: string }) {
+export function Credit({ text }: { text: string }) {
   return (
     <div
       style={{

@@ -84,6 +84,7 @@ export async function addPhotoDepth(props: V2Props, job: Job, size = { width: 10
       fps: FPS,
       ms: shot.endMs - shot.startMs + EXTRA_MS,
       move: shot.move ?? "push",
+      subjectX: shot.media!.subjectX ?? null,
     })),
   );
   if (!results) return props;

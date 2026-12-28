@@ -27,7 +27,7 @@ import {
   firstSecondsOn,
   shortUpgradesOn,
   SHORT_MAX_GRAPHICS,
-  onSubjectOn,
+  onSubjectOn, clipFlowOn,
   retentionRulesOn,
   RETENTION_LINE_WORDS,
   RETENTION_TARGET_WORDS,
@@ -169,6 +169,17 @@ export const ScriptSchema = z.object({
     )
     .default([])
     .describe("NEWS / POLITICS videos only: EVERY scene where a real public person (leader, official, celebrity, player) is named. Their real photo shows when the name is said."),
+  mentions: z
+    .array(
+      z.object({
+        order: z.number().int().describe("Scene number where the narration says it"),
+        word: z.string().describe("ONE word of that scene's narration, copied letter for letter: the word that names it"),
+        name: z.string().describe("Its English name. A person: the exact title of their English Wikipedia article. Else 1-3 plain words, the kind that lives or stands there"),
+        kind: z.enum(["person", "animal", "place", "thing"]).describe("person = ONE named human only; soldiers, farmers or an army = thing"),
+      }),
+    )
+    .default([])
+    .describe("Only when the rules ask for it: other real people, animals, places or things than the video's subject that the narration names"),
   chapterTitles: z
     .array(z.string())
     .default([])
@@ -457,6 +468,7 @@ ${titleRulesOn() && !input.politics ? (v3 ? "" : `${TITLE_PROMPT}\n`) : subjectR
 ${fix ? (firstSecondsOn() ? "- popText: 1-3 words copied EXACTLY, letter for letter, from the first sentence of scene 2 (its strongest words). They pop big while the voice says them.\n" : "- popText: 1-3 words that pop big on screen at second 4 (the key word of the 'why' scene, target language).\n") : ""}
 ${input.politics ? NEWS_CARD_RULES(input) : fullCardsFor(input) ? FULL_CARD_RULES(input) : shortGraphicsFor(input) ? SHORT_GRAPHIC_RULES : "- newsCards and people: leave empty."}
 
+${clean && clipFlowOn() ? MENTION_RULES(subject) : ""}
 Summary:
 ${research.summary}
 
@@ -529,6 +541,38 @@ const SHORT_GRAPHIC_RULES = `- newsCards: 0-${SHORT_MAX_GRAPHICS} graphic, only 
   title = 2-4 words. Never the two ends of a range ("3,000-4,500 m"), never a number that is not in the facts.
   Do NOT use any other kind. Titles, labels and units in the target language.
 - people: leave empty.`;
+
+/** CLIP FLOW: the picture of another real thing cuts in on its word, then the subject's clip goes on. */
+const MENTION_RULES = (subject: string) => `- mentions: 0-${MAX_MENTIONS} entries. Whenever the narration NAMES something real that is NOT ${subject} and that a camera can film (a person, another animal,
+  a place, soldiers on patrol, a forest, a tool), list it: its picture is shown when the word is spoken, then ${subject} is back on screen.
+  "name" is the exact one the story means: in a story about Nepal soldiers are "Nepal Army", never "soldiers".
+  Never add a sentence only to have one. NOT for: ${subject} itself, a figure of speech ("as heavy as a [thing]"), a number,
+  a country, or a word nobody can film (success, population, the world).
+`;
+export const MAX_MENTIONS = 4;
+
+/** Keep only mentions the voice really says. Of a name of two words ("King Mahendra") the first one is waited for. */
+export function trueMentions(list: Script["mentions"], scenes: { order: number; text: string }[]): NonNullable<Script["mentions"]> {
+  return (list ?? [])
+    .map((m) => ({ ...m, word: m.word.normalize("NFC").trim().split(/\s+/)[0]!, name: m.name.replace(/\s+/g, " ").trim() }))
+    .filter((m) => m.name && m.word.length > 1 && scenes.some((s) => s.order === m.order && s.text.includes(m.word)))
+    .slice(0, MAX_MENTIONS);
+}
+
+/**
+ * CLIP FLOW: the AI often plans "spotted deer herd" for a tiger line but forgets to list the deer in `mentions`. When that
+ * picture begins with a word the line really says, the word is returned and the deer is shown there. Not for a comparison
+ * ("bigger than a football field") and never for people: a person needs their own name and their own article.
+ */
+export function namedInLine(query: string, line: string): string | null {
+  const q = query.trim();
+  if (q !== q.toLowerCase() || /\b(king|queen|president|minister|prince|princess|man|men|woman|women|portrait)\b/.test(q)) return null;
+  if (/\b(than|like|as|size|equal|times)\b/i.test(line)) return null;
+  const first = q.split(/\s+/)[0] ?? "";
+  if (first.length < 4) return null;
+  const stem = first.replace(/e?s$/, "");
+  return line.split(/[^\p{L}\p{M}]+/u).find((w) => w.toLowerCase().startsWith(stem) && w.length <= first.length + 2) ?? null;
+}
 
 /** PERSON SHORTS: at most 3 cards in a 25-30 s short (a card every few seconds would hide the pictures). */
 export const PERSON_SHORT_MAX_CARDS = 3;
@@ -826,6 +870,8 @@ export function applyV3(script: Script, research: Pick<Research, "subject" | "fo
       const views = [plan.visualQuery, plan.altQuery, plan.backupQuery].filter((q): q is string => Boolean(q?.trim()));
       sc.parts = sc.parts.map((part, k) => {
         if (namesSubject(part.visualQuery, subject) || namesSubject(part.mustShow, subject)) return part;
+        const named = namedInLine(part.visualQuery, sc.text);
+        if (named && !out.mentions.some((m) => m.order === sc.order)) out.mentions = [...out.mentions, { order: sc.order, word: named, name: part.visualQuery.trim(), kind: "thing" }];
         const view = views[k % Math.max(1, views.length)] ?? plan.visualQuery;
         console.log(`Pictures: "${part.visualQuery}" is off the subject, using "${view}".`);
         return { ...part, visualQuery: view, mustShow: plan.mustShow || part.mustShow };
@@ -980,6 +1026,7 @@ export async function writeScript(input: ScriptInput): Promise<{ script: Script;
     if (/[?？]$/.test(question)) result.script.commentQuestion = question;
   }
   if (!input.politics) result.script.people = [];
+  result.script.mentions = clipFlowOn() ? trueMentions(result.script.mentions, result.script.scenes) : [];
   return result;
 }
 

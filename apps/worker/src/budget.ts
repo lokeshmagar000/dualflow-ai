@@ -13,6 +13,7 @@
 import { prisma } from "@dualflow/db";
 import { edgeVoice, mockVoice, type VoiceProvider } from "@dualflow/voice";
 import { AIQuotaError, aiProvider, currentQuotaDayStart, geminiCounted, nextQuotaReset, type CostLine } from "@dualflow/ai";
+import type { Language } from "@dualflow/shared";
 import { StopError } from "./errors";
 
 export const AZURE_FREE_CHARS = 500_000;
@@ -111,9 +112,13 @@ export async function assertGeminiVoiceQuota(workspaceId: string, scenes: { text
   }
 }
 
-/** The backup voice when Gemini's free voices run out (VOICE_FALLBACK, default "edge"; "none" = wait). */
-export function voiceFallback(): VoiceProvider | null {
+/**
+ * The backup voice when Gemini's free voices run out (VOICE_FALLBACK, default "edge"; "none" = wait). Never for Nepali: the
+ * owner rejected that voice ("it sounds pitiful", 28 Dec 2026), so a Nepali video waits for the next free voices (1:45 PM Nepal).
+ */
+export function voiceFallback(language: Language): VoiceProvider | null {
   const choice = (process.env.VOICE_FALLBACK ?? "edge").toLowerCase();
+  if (choice === "edge" && language === "ne") return null;
   if (choice === "edge") return edgeVoice();
   if (choice === "mock") return mockVoice;
   return null;

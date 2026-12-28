@@ -44,8 +44,10 @@ export type FoundMedia = {
   sharpness?: number;
   /** Where the main subject is in the picture (from the picture check), so captions avoid it. */
   subjectZone?: "top" | "middle" | "bottom";
-  /** Thumbnail photos: where the subject is from left (0) to right (100). */
+  /** Thumbnail photos and flow clips: where the subject is from left (0) to right (100). */
   subjectX?: number;
+  /** CLIP FLOW: share of the picture's height the subject fills (0-100). */
+  subjectSize?: number;
   /** The photo site's own words, to see whether the picture is named as the subject. */
   tags?: string;
 };
@@ -182,6 +184,8 @@ export type Candidate = {
   zone?: "top" | "middle" | "bottom";
   /** 0-100 from the left (only asked for thumbnail photos). */
   subjectX?: number;
+  /** Share of the picture's height the subject fills (0-100), when the check was asked for it. */
+  subjectSize?: number;
 };
 
 /**
@@ -622,7 +626,7 @@ export function countVisionRequest(): void {
 export type PictureChecker = (
   pictures: { mimeType: string; base64: string }[],
   instructions: string,
-) => Promise<{ pass: number[]; zones?: { n: number; zone: string; x?: number }[]; cost: { provider: string; units: number; unitType: string; usd: number } }>;
+) => Promise<{ pass: number[]; zones?: { n: number; zone: string; x?: number; size?: number }[]; cost: { provider: string; units: number; unitType: string; usd: number } }>;
 let otherChecker: { check: PictureChecker; first: boolean } | null = null;
 /** Money spent by the other checker (Claude), for the cost page. */
 export const visionCosts: { provider: string; units: number; unitType: string; usd: number }[] = [];
@@ -656,7 +660,7 @@ async function previewPart(url: string): Promise<{ inline_data: { mime_type: str
  * Ask Gemini which pictures clearly show `mustShow`. Returns the candidates that pass, best first.
  * `topic` = what the whole video is about (e.g. "Nepal's national flag"), so Gemini can be strict.
  */
-export async function checkPictures(candidates: Candidate[], mustShow: string, topic: string, opts: { askX?: boolean; place?: RightPlace } = {}): Promise<Candidate[]> {
+export async function checkPictures(candidates: Candidate[], mustShow: string, topic: string, opts: { askX?: boolean; askSize?: boolean; stills?: boolean; cuts?: boolean; place?: RightPlace } = {}): Promise<Candidate[]> {
   const withPictures: { c: Candidate; part: NonNullable<Awaited<ReturnType<typeof previewPart>>> }[] = [];
   for (const c of candidates) {
     if (!c.preview) continue;
@@ -670,7 +674,22 @@ export async function checkPictures(candidates: Candidate[], mustShow: string, t
   const withWords = onSubjectOn();
   const words = (c: Candidate) => (withWords ? c.tags.replace(/\s+/g, " ").trim().slice(0, 200) : "");
   withPictures.forEach(({ c, part }, i) => parts.push({ text: words(c) ? `Picture ${i + 1} (the photo site's words: "${words(c)}"):` : `Picture ${i + 1}:` }, part));
-  const instructions = `This is for a short educational video about: ${topic}.
+  // The clip has already passed the full check below; its stills only have to show the same thing.
+  const instructions = opts.cuts
+    ? `These pictures are tall cuts of ONE photo, for a phone video. Only one of them is used. The video must show: ${mustShow}.
+A cut passes when a viewer sees at once what it is AND the head and face of the main animal or person are inside the picture.
+It FAILS when the head is outside or cut off by an edge, when only a body, legs or a back is seen, or when the subject is not in it.
+Answer with the numbers of the cuts that pass, BEST FIRST (the one with the whole head and the most of the body first).
+Most photos have a cut that fails, and sometimes none passes: then return an empty list. For every one that passes, say in "zones"
+where its main subject is: "top", "middle" or "bottom".`
+    : opts.stills
+    ? `These pictures are stills of one film clip, in order. The clip must show: ${mustShow}.
+A still passes when a viewer still recognises that subject at once (a face, a clear part of the body, the whole of it).
+It FAILS when the subject has left the picture or is hidden, when only fur, a leg or a blurred part is left, or in a black or fading picture.
+Answer with the numbers of the stills that pass. For every one that passes, say in "zones" where the middle of its main subject is:
+"zone" = "top", "middle" or "bottom"; "x" = from 0 (left edge) to 100 (right edge), for an animal or a person the FACE when it is seen;
+"size" = how much of the picture's HEIGHT the subject fills, from 0 to 100.`
+    : `This is for a short educational video about: ${topic}.
 The narrator is saying a line, and the picture on screen must clearly show: ${mustShow}.
 Be STRICT. Say a picture passes ONLY if a viewer would instantly see that exact thing, in a real, good-looking scene.
 - A flag must be exactly the right country's flag (any other country's flag fails).
@@ -734,7 +753,7 @@ as a whole number from 0 (left edge) to 100 (right edge).`
           pass: { type: "array", items: { type: "integer" } },
           zones: {
             type: "array",
-            items: { type: "object", properties: { n: { type: "integer" }, zone: { type: "string", enum: ["top", "middle", "bottom"] }, ...(opts.askX ? { x: { type: "integer" } } : {}) }, required: ["n", "zone"] },
+            items: { type: "object", properties: { n: { type: "integer" }, zone: { type: "string", enum: ["top", "middle", "bottom"] }, ...(opts.askX ? { x: { type: "integer" } } : {}), ...(opts.askSize ? { size: { type: "integer" } } : {}) }, required: ["n", "zone"] },
           },
           note: { type: "string" },
         },
@@ -742,14 +761,15 @@ as a whole number from 0 (left edge) to 100 (right edge).`
       },
     },
   };
-  const pick = (pass: number[], zones: { n: number; zone: string; x?: number }[] = []) =>
+  const pick = (pass: number[], zones: { n: number; zone: string; x?: number; size?: number }[] = []) =>
     pass
       .map((n) => {
         const c = withPictures[n - 1]?.c;
         const place = zones.find((z) => z.n === n);
         const zone = place?.zone;
         const x = opts.askX && typeof place?.x === "number" && place.x >= 0 && place.x <= 100 ? { subjectX: place.x } : {};
-        return c && (zone === "top" || zone === "middle" || zone === "bottom") ? { ...c, zone: zone as Candidate["zone"], ...x } : c;
+        const size = opts.askSize && typeof place?.size === "number" ? { subjectSize: place.size } : {};
+        return c && (zone === "top" || zone === "middle" || zone === "bottom") ? { ...c, zone: zone as Candidate["zone"], ...x, ...size } : c;
       })
       .filter((c): c is Candidate => Boolean(c));
   const askOther = async () => {
@@ -786,7 +806,7 @@ as a whole number from 0 (left edge) to 100 (right edge).`
         }
         const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
         const text = (data.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? "").join("");
-        const { pass, zones } = JSON.parse(text) as { pass: number[]; zones?: { n: number; zone: string; x?: number }[] };
+        const { pass, zones } = JSON.parse(text) as { pass: number[]; zones?: { n: number; zone: string; x?: number; size?: number }[] };
         visionRequests++;
         return pick(pass, zones ?? []);
       } catch (err) {
@@ -863,6 +883,10 @@ export async function findCheckedMedia(
     preferClip?: boolean;
     /** ON SUBJECT: the picture must show this subject, so its own Commons photos join and pictures named after it go first. */
     subject?: string;
+    /** CLIP FLOW: only moving clips, long ones first; `subjectX` says where the subject stands. */
+    clipsOnly?: boolean;
+    /** Also ask where the subject stands from left to right, so a tall crop keeps it. */
+    aim?: boolean;
     /** RIGHT PLACE: the story is about this place, so a picture of another place is not used. */
     place?: RightPlace;
   } = {},
@@ -878,7 +902,7 @@ export async function findCheckedMedia(
   for (const query of queries) {
     for (const site of stockProviders()) {
       // Pexels: videos only (its best part, and it keeps us under its 200 searches an hour).
-      for (const photos of site === "pexels" ? [false] : [false, true]) {
+      for (const photos of site === "pexels" || opts.clipsOnly ? [false] : [false, true]) {
         if (site === "pexels" && pexelsResting) continue;
         try {
           const found = (await search(site, query, format, photos))
@@ -904,7 +928,7 @@ export async function findCheckedMedia(
   // NEW FREE PHOTO SITES (PICTURE_SOURCES=classic turns them off): Unsplash + Wikimedia Commons.
   const free = freePhotoSources();
   const freeOn = free.unsplash || free.commons;
-  for (const { query, found } of await freePhotoSearches(queries, topic, format === "SHORT", subjectOn)) {
+  for (const { query, found } of opts.clipsOnly ? [] : await freePhotoSearches(queries, topic, format === "SHORT", subjectOn)) {
     for (const c of rankCandidates(query, found.filter((c) => !used.has(c.id)), minSeconds).slice(0, 6)) {
       const prev = pool.get(c.id);
       if (!prev || prev.score < c.score) pool.set(c.id, c);
@@ -919,7 +943,7 @@ export async function findCheckedMedia(
     }
   }
   const named = (c: Candidate) => Boolean(opts.subject) && tagsNameSubject(c.tags, opts.subject!);
-  if (opts.subject && free.commons) {
+  if (opts.subject && free.commons && !opts.clipsOnly) {
     const tall = format === "SHORT";
     const own = (await commonsSubjectPhotos(opts.subject, tall)).photos.filter((c) => !used.has(c.id)).map((c) => withSharpness(c, tall));
     for (const c of rankCandidates(opts.subject, own.filter(named), minSeconds).slice(0, 6)) if (!pool.has(c.id)) pool.set(c.id, c);
@@ -928,7 +952,7 @@ export async function findCheckedMedia(
   const line = `${queries.join(" ")} ${mustShow}`;
   const lineNames = placesNamed(line);
   const ofPlace = (opts.place?.places ?? []).filter((p) => opts.place!.strict || lineNames.includes(p));
-  for (const p of free.commons ? ofPlace : []) {
+  for (const p of free.commons && !opts.clipsOnly ? ofPlace : []) {
     const tall = format === "SHORT";
     const own = (await commonsSubjectPhotos(p.en[0]!, tall)).photos.filter((c) => !used.has(c.id) && namesPlace(c.tags, [p])).map((c) => withSharpness(c, tall));
     for (const c of rankCandidates(p.en[0]!, own, minSeconds).slice(0, 6)) if (!pool.has(c.id)) pool.set(c.id, c);
@@ -940,6 +964,8 @@ export async function findCheckedMedia(
   if (nepal) for (const c of pool.values()) if (nepalTagged(c)) c.score += 1.5;
   // A clip is wanted now: clips go to the front, so the first (paid-for) check looks at them.
   if (opts.preferClip) for (const c of pool.values()) if (c.kind === "video") c.score += 1;
+  // A long clip can carry several lines.
+  if (opts.clipsOnly) for (const c of pool.values()) c.score += Math.min(c.duration, 30) / 15;
   // A picture its own site places in another country is never shown in a Nepal video (free, saves picture checks too).
   const ordered = [...pool.values()].filter((c) => !(onSubjectOn() && (offTopic(c.tags, `${queries.join(" ")} ${topic} ${mustShow}`) || wrongPlace(c.tags, line, opts.place)))).sort((a, b) => b.score - a.score);
   const take = async (pick: Candidate, checked: boolean) => {
@@ -959,6 +985,7 @@ export async function findCheckedMedia(
       checked,
       sharpness: pick.sharpness,
       subjectZone: pick.zone,
+      ...(pick.subjectX !== undefined ? { subjectX: pick.subjectX } : {}),
       tags: pick.tags,
       ...(pick.credit ? { creditLine: pick.credit } : {}),
     };
@@ -988,7 +1015,7 @@ export async function findCheckedMedia(
     const batch = ordered.slice(i, i + CHECK_BATCH);
     let passed: Candidate[];
     try {
-      passed = await checkPictures(batch, mustShow, topic, { place: opts.place });
+      passed = await checkPictures(batch, mustShow, topic, { place: opts.place, askX: opts.aim });
       // The light AI model sometimes passes a wrong picture: one that its own site names as the subject wins.
       if (passed.some(named)) passed = passed.filter(named);
     } catch {

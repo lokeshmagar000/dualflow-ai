@@ -6,7 +6,7 @@ The owner listened to samples and chose the new voice and the mood music. Cost: 
 | What | Before | Now |
 | --- | --- | --- |
 | Mood | One for all videos | The research request names one: mystery, pride, wonder, calm, tension or sad. No answer = guessed from the topic words. |
-| Voice | Gemini 3.1, one style | Gemini 3.8 Lite with a style for the mood, then 3.8, then 3.1 and 2.5 as before, then Edge |
+| Voice | Gemini 3.1, one style | Gemini 3.8 Lite with a style for the mood, then 3.8, then 3.1 and 2.5 as before, then Edge (English only; a Nepali video waits for the next free voices) |
 | Voice sound | As it comes | A little less rumble, clearer consonants, more even loudness. Same length and loudness. |
 | Music | One 9.6 s loop, nearly mono | Made by code for the mood, stereo, another tune for each story |
 | Subtitle times | Guessed from letters | Edge (free) reads the same text and gives real word times; they are moved to the Gemini voice by comparing the sound |

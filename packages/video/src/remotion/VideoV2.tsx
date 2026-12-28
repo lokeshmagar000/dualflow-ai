@@ -16,11 +16,11 @@
  *      the end flows straight back into the start, so the video loops.
  */
 import { useMemo } from "react";
-import { AbsoluteFill, Audio, Easing, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
-import { FPS } from "../types";
+import { AbsoluteFill, Audio, Easing, Img, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { FPS, type Media } from "../types";
 import { BEAT_TEXT_MS, bigTextTimes, PAYOFF_POP_MS, plain, type TransitionKind, type V2Card, type V2Props } from "../v2types";
 import { GRADE_LOOK, captionTop } from "../cinema";
-import { Background, Brand, CINEMA, CINEMA_FONT, HEADLINE_FONT, useFonts } from "./common";
+import { Background, Brand, Credit, CINEMA, CINEMA_FONT, HEADLINE_FONT, useFonts } from "./common";
 import { LOGO } from "./Logo";
 import { WORD_POP_FONT, buildPages } from "./WordPop";
 import { CaptionCard } from "./CaptionCard";
@@ -94,7 +94,8 @@ export function VideoV2(props: V2Props) {
           const length = Math.max(1, to - from);
           const picture = (
             <AbsoluteFill style={{ filter: look ? look.filter : "saturate(1.18) contrast(1.06)" }}>
-              <Background media={shot.media} index={i} frames={length} move={cine ? shot.move ?? "still" : undefined} focusPull={cine ? shot.focusPull : undefined} crop={shot.crop} />
+              <Background media={shot.media} index={i} frames={length} move={cine ? shot.move ?? "still" : undefined} focusPull={cine ? shot.focusPull : undefined} crop={shot.crop} speed={shot.speed} />
+              {shot.inset ? <Inset media={shot.inset} frames={length} /> : null}
             </AbsoluteFill>
           );
           return (
@@ -186,6 +187,36 @@ export function VideoV2(props: V2Props) {
           <Audio src={s.src} volume={s.volume} />
         </Sequence>
       ))}
+    </AbsoluteFill>
+  );
+}
+
+/** CLIP FLOW: a framed photo for one spoken word. The clip behind it runs on, soft and darker, so the eye goes to the photo. */
+function Inset({ media, frames }: { media: Media; frames: number }) {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const { wide } = useLayout();
+  const inn = spring({ frame, fps, config: { damping: 15, mass: 0.6, stiffness: 150 } });
+  const out = interpolate(frame, [frames - 6, frames], [1, 0], clamp);
+  const size = wide ? { width: 620, height: 700, top: 150 } : { width: 700, height: 840, top: 270 };
+  return (
+    <AbsoluteFill style={{ alignItems: "center" }}>
+      <AbsoluteFill style={{ backdropFilter: `blur(${14 * Math.min(inn, out)}px)`, background: `rgba(8,14,30,${0.45 * Math.min(inn, out)})` }} />
+      <div
+        style={{
+          position: "absolute",
+          ...size,
+          overflow: "hidden",
+          border: "10px solid white",
+          borderRadius: 14,
+          boxShadow: "0 30px 80px rgba(0,0,0,0.55)",
+          opacity: Math.min(1, inn * 1.6) * out,
+          transform: `translateY(${(1 - inn) * 160}px) rotate(${-2.2 + 1.2 * inn}deg) scale(${0.92 + 0.08 * inn})`,
+        }}
+      >
+        <Img src={media.src} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: `${media.subjectX ?? 50}% 25%`, transform: `scale(${1.02 + 0.08 * (frame / Math.max(1, frames))})` }} />
+        {media.credit ? <Credit text={media.credit} /> : null}
+      </div>
     </AbsoluteFill>
   );
 }
