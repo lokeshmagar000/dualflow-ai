@@ -16,7 +16,7 @@ import { plain, type CameraMove, type TransitionKind, type V2Shot } from "./v2ty
 
 export type FlowLine = { order: number; purpose: string | null; startMs: number; endMs: number; /** A big number stands on this line. */ card?: boolean };
 /** A checked moving clip, the lines (scene orders) it may stand under, and the lines it was searched for. */
-export type FlowClip = { media: Media & { durationSec: number }; orders: number[]; best?: number[]; /** The subject is far enough away for a closer view. */ canCloser?: boolean; /** The subject is small in the picture: its closer view may go much closer. */ small?: boolean };
+export type FlowClip = { media: Media & { durationSec: number }; orders: number[]; best?: number[]; /** The subject is far enough away for a closer view. */ canCloser?: boolean; /** The subject is small in the picture: its closer view may go much closer. */ small?: boolean; /** Free space above the subject for a big number. Left out = the same as canCloser. */ room?: boolean };
 /**
  * A checked picture for one spoken word: "full" fills the screen, "card" is a framed photo over the running clip.
  * `hold` "line" = the script moved on to this thing, so it stays until the line ends (a "word" picture leaves sooner).
@@ -115,7 +115,7 @@ export function planClipFlow(input: { lines: FlowLine[]; words: VideoWord[]; cli
     const needSec = (baseMs / 1000) * pace.speed;
     const fitting: FlowClip[] = input.clips.filter((c) => c.orders.includes(line.order) && left(c.media) >= needSec && (usedMs.get(c) ?? 0) + baseMs <= MAX_TOTAL_MS);
     // A big number over a face hides both (owner's sample, 28 Dec): there a clip with the subject farther away goes first.
-    const roomy = line.card ? fitting.filter((c) => c.canCloser !== false) : [];
+    const roomy = line.card ? fitting.filter((c) => c.room ?? c.canCloser !== false) : [];
     const fits = roomy.length ? roomy : fitting;
     // The clip searched for this line, else the one that runs, else (after MAX_RUN_MS) the one with the most left.
     const own: FlowClip | undefined = fits.find((c) => c.best?.includes(line.order));

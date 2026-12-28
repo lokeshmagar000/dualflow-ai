@@ -811,8 +811,9 @@ const render: Step = async (data) => {
       const heads: Head[] = [];
       for (const [k, c] of choices.entries()) {
         const half = async (dir: string, usedIds: Set<number>, name: string): Promise<Half | null> => {
-          const mustShow = `${c.name} itself (exactly this one, the real thing), large, bright and seen at once${c.kind === "animal" ? ", ONE animal, its whole head seen from the front or the side and not bent down, with some room around it" : ""}`;
+          const mustShow = `${c.name} itself (exactly this one, the real thing), large, bright and seen at once${c.kind === "animal" ? ", ONE animal, its face looking at the camera, the whole head, with some room around it" : ""}`;
           const noHead: FoundMedia[] = [];
+          let fromSide: Half | null = null;
           for (let tries = 0; tries < (c.kind === "person" ? 1 : withHeads ? 3 : 2); tries++) {
             const photo =
               c.kind === "person"
@@ -820,10 +821,13 @@ const render: Step = async (data) => {
                 : await findCheckedMedia(namedQueries(c.name, [], "", nepalStory), mustShow, focus, format, dir, `${name}-${tries}`, usedIds, 4, { photosOnly: true, place: c.kind === "place" ? undefined : place });
             if (!photo) break;
             const head = withHeads ? await findHead(photo, dir, c.name) : null;
-            if (head && headShares(head, HALF)) return { ...photo, head };
-            if (withHeads) console.log(`[versus] ${c.name}: the head in ${photo.provider}:${photo.id || photo.file} is ${head ? "too big or too small" : "not whole"}`);
+            const fits = Boolean(head && headShares(head, HALF));
+            if (fits && head!.front) return { ...photo, head: head! };
+            if (fits) fromSide ??= { ...photo, head: head! };
+            if (withHeads) console.log(`[versus] ${c.name}: the head in ${photo.provider}:${photo.id || photo.file} is ${fits ? "seen from the side" : head ? "too big or too small" : "not whole"}`);
             noHead.push(photo);
           }
+          if (fromSide) return fromSide;
           // No head that can be matched (or a lake, a temple): the best tall cut. subjectX is only there when the AI really looked.
           for (const photo of noHead.slice(0, 2)) {
             photo.subjectX = undefined;
