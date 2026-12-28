@@ -72,7 +72,7 @@ import {
 } from "../budget";
 import { planStory } from "../publishing";
 import { planShots, type ScenePart } from "./shots";
-import { goodClipParts, skipBlack, cinemaOn, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, planCamera, qcSummary, qualityCheck, shotTypeOf } from "@dualflow/video";
+import { aimPhoto, goodClipParts, skipBlack, cinemaOn, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, planCamera, qcSummary, qualityCheck, shotTypeOf } from "@dualflow/video";
 import { devanagariShare, wikipediaText } from "@dualflow/ai";
 import { agreeNumbers, checkShortFacts, fixScriptNumbers, trueCards, trueOnScreen } from "./numbers";
 import { factsOnly, keepStoryNumber, saysStoryNumber, storyNumberFor, storyNumberRule, type StoryNumber } from "./story-number";
@@ -833,7 +833,12 @@ const render: Step = async (data) => {
           return (await goodClipParts([found], job.dir, flowMustShow, focus, place))[0] ?? null;
         },
         picture: async (m, k) => {
-          const found = await pictureOf(m, k);
+          let found = await pictureOf(m, k);
+          if (found?.kind === "image" && m.kind === "animal" && !(await aimPhoto(found, job.dir, m.name, focus, { width: 1080, height: 1920 }))) {
+            // One more photo (the first one is in `used` now), then rather none.
+            found = await pictureOf(m, k + 10);
+            if (found?.kind === "image" && !(await aimPhoto(found, job.dir, m.name, focus, { width: 1080, height: 1920 }))) found = null;
+          }
           if (found) cutInNames.set(found.file, m.name);
           return found;
         },

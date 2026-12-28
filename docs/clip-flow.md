@@ -10,6 +10,7 @@ more small request for each base clip).
    clip are looked at once more, and only the part that really shows the subject is used.
 2. **The script moves to another animal, place or thing: the picture changes to that one** on the spoken word, until the line ends
    (at most 4.5 seconds). Then the first clip goes on where it stopped.
+   An animal's photo is checked as the tall cut the viewer will see, so its head is not cut off (one small request).
 3. **The script names a person: their photo comes in a frame** over the running clip, for about 2 seconds.
 4. **Numbers** keep their own cards, which land on the spoken number; the clip runs on behind them. A clip whose subject fills the
    picture is not used there when a wider one fits, so the number does not cover the face.

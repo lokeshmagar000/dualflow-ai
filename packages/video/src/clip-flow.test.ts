@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cutInWindow, paceOf, planClipFlow, type CutIn, type FlowClip, type FlowLine } from "./clip-flow";
-import { longestGood } from "./clip-parts";
+import { cutPlaces, longestGood } from "./clip-parts";
+import { aimX } from "./thumbstyle";
 import type { Media } from "./types";
 
 const clip = (src: string, durationSec: number, orders: number[], best?: number[]): FlowClip => ({ media: { src, kind: "video", durationSec }, orders, best });
@@ -91,4 +92,11 @@ test("a line with a big number gets a clip with room for it, not a face that fil
   assert.equal(first(true, [face, wide]), "wide.mp4");
   assert.equal(first(false, [face, wide]), "face.mp4");
   assert.equal(first(true, [face]), "face.mp4"); // nothing better: as before
+});
+
+test("the cuts of a wide photo go from its left edge to its right edge, and aimX shows exactly that cut", () => {
+  const places = cutPlaces(3 / 2, 9 / 16);
+  assert.equal(places.length, 5);
+  assert.deepEqual(places.map((x) => aimX(x, 3 / 2, 9 / 16)), [0, 25, 50, 75, 100]);
+  assert.deepEqual(cutPlaces(9 / 16, 9 / 16), [50]);
 });

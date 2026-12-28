@@ -6,7 +6,7 @@ export { addPhotoDepth, addThumbnailDepth } from "./photo-depth";
 export { renderVideo, renderVideoV2, renderThumbnail, makeJobFolder, closeRenderer } from "./render";
 export { sharpnessOf, pickFile, findMedia, findPhoto, findCheckedMedia, countSubjectPictures, checkPictures, newsPhotoCheck, stockProviders, visionCheckOn, visionRequests, visionCosts, setPictureChecker, type PictureChecker, stockProvider, type FoundMedia } from "./stock";
 export { skipBlack } from "./clip-black";
-export { goodClipParts, longestGood } from "./clip-parts";
+export { aimPhoto, cutPlaces, goodClipParts, longestGood } from "./clip-parts";
 export { prepareIntro, introSettings, introSoundWav } from "./intro";
 export * from "./types";
 export * from "./v2types";
