@@ -154,6 +154,8 @@ jobs:
       # TITLE_RULES=v1 = titles as before; TOPIC_FOCUS=off = no weekly limit for world topics (docs/titles-and-topics.md).
       TITLE_RULES: ${{ vars.TITLE_RULES }}
       TOPIC_FOCUS: ${{ vars.TOPIC_FOCUS }}
+      # TOPIC_TEST=off = no turns between the 10 test topics and the AI's own topics (docs/topic-test.md).
+      TOPIC_TEST: ${{ vars.TOPIC_TEST }}
       # SOCIAL_TAGS=off = 3 hashtags on a short and no line with our own handles (before 2026-12-23). docs/social-tags.md
       SOCIAL_TAGS: ${{ vars.SOCIAL_TAGS }}
       # FIRST_SECONDS=off = pop text, follow pill and scene 2 as before 2026-12-22 (docs/first-seconds.md).
