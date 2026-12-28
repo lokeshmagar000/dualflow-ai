@@ -1,37 +1,42 @@
-Sample story added (cmy70d44q0006ox8yv5orhul4)
+Sample story added (cmy70u9sf00062vnyizt47qb1)
 
 > @dualflow/worker@0.1.0 once /home/runner/work/dualflow-ai/dualflow-ai/apps/worker
 > WORKER_MODE=once tsx src/index.ts
 
 AI for writing: Gemini (free). Voice: unchanged.
 Worker started (mode: once, 2 at a time)
-[voice] story=cmy70d44q0006ox8yv5orhul4 variant=cmy70d44q0007ox8ydct3d8ct attempt=1
+[voice] story=cmy70u9sf00062vnyizt47qb1 variant=cmy70u9sg00072vnyj3mo6fr7 attempt=1
 [mood] ne: pride
 [words] real word times in 6 of 6 scenes
-[voice] pace x1.03: 30.5 s -> 29.7 s
-[thumbnail] story=cmy70d44q0006ox8yv5orhul4 variant=cmy70d44q0007ox8ydct3d8ct attempt=1
-[render] story=cmy70d44q0006ox8yv5orhul4 variant=cmy70d44q0007ox8ydct3d8ct attempt=1
+[thumbnail] story=cmy70u9sf00062vnyizt47qb1 variant=cmy70u9sg00072vnyj3mo6fr7 attempt=1
+[render] story=cmy70u9sf00062vnyizt47qb1 variant=cmy70u9sg00072vnyj3mo6fr7 attempt=1
+[flow] clip pixabay:173295: 0-16 s shows the subject (8 of 8 stills, height 25%, free above 45%)
 [flow] clip pixabay:387987: 0-7 s shows the subject (4 of 4 stills, height 75%, free above 19%)
-[flow] clip pixabay:70854: 0-8 s shows the subject (4 of 4 stills, height 75%, free above 23%)
-[flow] clip pixabay:173295: 0-16 s shows the subject (8 of 8 stills, height 30%, free above 45%)
-[flow] clip pixabay:354038: 0-9 s shows the subject (5 of 5 stills, height 62%, free above 44%)
+[flow] clip pixabay:244418: 0-5 s shows the subject (3 of 3 stills, height 67%, free above 0%)
+[flow] clip pixabay:70854: 0-8 s shows the subject (4 of 4 stills, height 80%, free above 27%)
+commons: search "Chital Nepal" failed (busy: cirrussearch-too-busy-error).
 commons: video search "Chital Nepal" failed (busy: cirrussearch-too-busy-error).
 [flow] photo commons:30017693582: cut 2 of 5 is best
-[flow] ne: 3 clip(s) carry 6 of 6 lines, 3 other picture(s) cut in
-[versus] Bengal tiger: the head in commons:30165649988 is seen from the side
-[versus] Bengal tiger: the head in commons:30202605138 is too big or too small
+commons: search "Nepal Army patrol" failed (busy: cirrussearch-too-busy-error).
+Picture check: nothing showed "Nepal Army patrol itself (exactly this one, the real thing), large, bright and seen at once as the main thing in the picture (small, far away, dark or half hidden fails); this is a story about Nepal: soldiers, police, people, buildings or vehicles that look like another country's (a foreign uniform, a desert) fail; the narrator says "Soldiers patrol the forest day and night, so the tigers came back", so a picture that shows something else than that fails (soldiers on patrol: a parade, a ceremony or a portrait fails)" (16 looked at).
+[flow] no sure picture of "Nepal Army patrol": the clip goes on.
+[flow] ne: 3 clip(s) carry 5 of 6 lines, 2 other picture(s) cut in
+commons: search "bengal tiger walking close up Nepal" failed (busy: cirrussearch-too-busy-error).
+commons: search "bengal tiger walking Nepal" failed (busy: cirrussearch-too-busy-error).
+commons: 30 free photo(s) of "Bengal tiger".
+commons: search "bengal tiger Nepal" failed (busy: cirrussearch-too-busy-error).
+commons: video search "Chital Nepal" failed (busy: cirrussearch-too-busy-error).
+[versus] Chital: the head in pixabay:6525207 is too big or too small
 [versus] Chital: the head in pixabay:5580407 is too big or too small
-[versus] Chital: the head in pixabay:6525207 is not whole
-Picture check: gemini-flash-lite-latest said 429, trying the next model.
 [versus] Chital: the head in pixabay:2863089 is too big or too small
-[flow] photo pixabay:5580407: cut 4 of 5 is best
-[versus] ne: Bengal tiger or Chital side by side from 26.6 s
-[pictures] ne: 10 of 12 shots show the subject "Bengal tiger"
+[flow] photo pixabay:6525207: cut 3 of 5 is best
+[versus] ne: Bengal tiger or Chital side by side from 24.5 s
+[pictures] ne: 11 of 12 shots show the subject "Bengal tiger"
 [map] ne: Chitwan National Park, no free time for the map
 [render] ne QC 17/18 · heroFirst: no hero shot found, scene 1's picture used
-[render] ne moving clips: 83% of shots
-[first 8 s] ne: 3 views from 3 pictures
-[depth] ne: 2 of 2 photos move with depth (11 s)
+[render] ne moving clips: 67% of shots
+[first 8 s] ne: 5 views from 5 pictures
+[depth] ne: 4 of 4 photos move with depth (27 s)
 Downloading Chrome Headless Shell https://www.remotion.dev/chrome-headless-shell
 Customize this behavior by adding a onBrowserDownload function to selectComposition().
 Downloading from: https://remotion.media/chromium-headless-shell-linux-x64-158.0.8127.2.zip?clear
@@ -42,14 +47,14 @@ Downloading Chrome Headless Shell - 38.2 Mb/102.5 Mb
 Downloading Chrome Headless Shell - 47.7 Mb/102.5 Mb
 Downloading Chrome Headless Shell - 57.3 Mb/102.5 Mb
 Downloading Chrome Headless Shell - 66.8 Mb/102.5 Mb
-Downloading Chrome Headless Shell - 76.3 Mb/102.5 Mb
+Downloading Chrome Headless Shell - 76.4 Mb/102.5 Mb
 Downloading Chrome Headless Shell - 85.9 Mb/102.5 Mb
 Downloading Chrome Headless Shell - 95.4 Mb/102.5 Mb
 Downloading Chrome Headless Shell - 102.5 Mb/102.5 Mb
 [video check] ne: ok
-[render] ne video made in 205 s
-commons: 30 free photo(s) of "Bengal tiger".
+[render] ne video made in 268 s
+commons: search "bengal tiger face Nepal" failed (busy: cirrussearch-too-busy-error).
 [render] ne thumbnail: shorts size, style number
 [depth] ne thumbnail: no good place behind the subject, design as before
-[publish] story=cmy70d44q0006ox8yv5orhul4 variant=- attempt=1
+[publish] story=cmy70u9sf00062vnyizt47qb1 variant=- attempt=1
 Worker finished. Waiting jobs: 0
