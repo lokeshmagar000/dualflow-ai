@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Research } from "@dualflow/ai";
 import { storyNumberFor } from "./story-number";
-import { agreeNumbers, applyNumberFixes, checkShortFacts, fixScriptNumbers, linesWithWrongNumbers, trueCards, trueOnScreen } from "./numbers";
+import { agreeNumbers, applyNumberFixes, checkShortFacts, fixScriptNumbers, linesWithWrongNumbers, swappedNumbers, trueCards, trueOnScreen } from "./numbers";
 
 const facts = ["In May 2026 Kami Rita Sherpa reached the summit of Everest for the 32nd time.", "Everest is 8,849 metres high."];
 const scenes = [
@@ -85,7 +85,7 @@ test("short facts: title, headline and hook are fixed in the same single request
       hookLines: ["27,000", "rivers of ice"],
       description: "Ice in Nepal.",
     };
-    await fixScriptNumbers(script, "en", ["Nepal has 3,808 glaciers"], script);
+    await fixScriptNumbers(script, "en", ["Nepal has 3,808 glaciers"], script, storyNumberFor(["Nepal has 3,808 glaciers"], script.title));
     assert.equal(calls, 1);
     assert.equal(script.scenes[0]!.text, "Nepal has 3,808 glaciers.");
     assert.equal(script.title, "Nepal's 3,808 Glaciers");
@@ -233,4 +233,30 @@ test("a rewrite that only says 'many kilograms' is not used (2026-12-28)", () =>
   const r = applyNumberFixes(scenes, [{ order: 3, parts: ["तिनको औसत वजन धेरै किलोग्राम हुन्छ।"] }], ["The mean body mass is 40 kg"]);
   assert.deepEqual(r.kept, [3]);
   assert.equal(applyNumberFixes(scenes, [{ order: 3, parts: ["तिनीहरू धेरै बलिया हुन्छन्।"] }], []).fixed.length, 1);
+});
+
+test("a fix may not put any other number of the facts in the place of a wrong one (Chitwan, 28 Dec 2026)", () => {
+  const story = storyNumberFor(
+    ["Nepal's 2026 census counted 429 wild tigers. In 2009 there were only 121.", "King Mahendra approved the plan for Chitwan National Park in 1970."],
+    "Nepal now has 429 wild tigers",
+  )!;
+  assert.ok(story.allowed.includes("2009")); // so the check "is it allowed?" could not see the swap
+  const en = [{ order: 4, text: "King Mahendra approved a national park in Chitwan in 1970, and hunting ended.", parts: [] }];
+  const swapped = "King Mahendra approved a national park in Chitwan in 2009, and hunting ended.";
+  const plain = "King Mahendra approved a national park in Chitwan, and hunting ended.";
+  assert.deepEqual(applyNumberFixes(en, [{ order: 4, parts: [swapped] }], story.allowed, story).kept, [4]);
+  const used = applyNumberFixes(en, [{ order: 4, parts: [swapped], plain: [plain] }], story.allowed, story);
+  assert.deepEqual([used.fixed, used.scenes[0]!.text], [[4], plain]);
+  // The same in Nepali words, and without a story number (full videos, shorts about a person).
+  const ne = [{ order: 4, text: "राजा महेन्द्रले सन् उन्नाइस सय सत्तरीमा चितवन निकुञ्ज स्वीकृत गरे।", parts: [] }];
+  assert.deepEqual(applyNumberFixes(ne, [{ order: 4, parts: ["राजा महेन्द्रले सन् दुई हजार नौमा चितवन निकुञ्ज स्वीकृत गरे।"] }], ["In 2009 there were 121 tigers."]).kept, [4]);
+});
+
+test("a number told a little wrong is still corrected; years, other sizes and other units are not", () => {
+  assert.deepEqual(swappedNumbers("He climbed Everest 30 times.", "He climbed Everest 32 times."), []);
+  assert.deepEqual(swappedNumbers("Everest is 8,848 metres high.", "Everest is 8,849 metres high."), []);
+  assert.deepEqual(swappedNumbers("It opened in 1970.", "It opened in 1973."), ["1973"]);
+  assert.deepEqual(swappedNumbers("It lies at 2,860 metres.", "It lies at 527 metres."), ["527"]);
+  assert.deepEqual(swappedNumbers("The lake is 8 kilometers long.", "The lake is 8 meters long."), ["8 meters"]);
+  assert.deepEqual(swappedNumbers("In 2009 only 121 were left, now 500.", "In 2009 only 121 were left."), []);
 });
