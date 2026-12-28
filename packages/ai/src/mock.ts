@@ -115,6 +115,7 @@ export function mockScript(input: { language: Language; title: string; research:
       ? "यो अभ्यास (practice) स्क्रिप्ट हो। AI कुञ्जी (key) थपेपछि वास्तविक स्क्रिप्ट बन्छ।"
       : "This is a PRACTICE script. A real script is written once the AI key is added.",
     mentions: [],
+    choices: [],
     hashtags: isNe ? ["नेपाल", "अभ्यास", "DualFlow"] : ["Nepal", "Practice", "DualFlow"],
     thumbnailHeadline: isNe ? "अभ्यास भिडियो" : "Practice video",
     // One line per visual plan scene, in the same order.

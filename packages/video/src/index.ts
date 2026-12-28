@@ -18,4 +18,5 @@ export * from "./cinema";
 export { isNepalTopic, nepalQuery, tagsNameSubject } from "./freephotos";
 export { namesPlace, placesOfStory, type RightPlace } from "./right-place";
 export { checkAndFix, checkTimes, faultText, lookAtVideo, videoCheckMode, withoutFaults, type VideoFault, type VideoCheckResult } from "./video-check";
+export { HALF, cutHalf, versusTimes, type Choice } from "./versus";
 export { planClipFlow, cutInWindow, paceOf, type CutIn, type FlowShot, type FlowClip, type FlowLine } from "./clip-flow";

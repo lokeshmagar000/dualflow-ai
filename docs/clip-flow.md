@@ -29,9 +29,20 @@ The script AI marks these words in `mentions` (same request as before). `trueMen
   clip runs on under other lines on purpose (without this it held a good video back in our test).
 - A line without a fitting clip gets its picture the way from before. After three searches without a clip the whole short does.
 
+## The last question: two sides on one screen
+
+When the last line lets the viewer choose between two things a camera can film ("बाघ कि चित्तल?"), the screen splits down the middle.
+Each side comes in as the voice says its name, then "VS" lands between them, and both stay to the end.
+
+- The script AI writes the two in `choices`; `trueChoices` keeps them only when the last line is a question that says both.
+- Each photo must pass the picture check, and then its tall half is checked again (the whole head has to be inside).
+- Both sides or none. A yes/no question, a number, or one side without a sure photo = the ending from before.
+- The check of the finished video looks at it too. A fault there takes only the split screen out.
+- Log: `[versus] ne: Bengal tiger or Spotted deer side by side from 21.4 s`, or the reason why there is none.
+
 ## Switch (GitHub repository variable)
 
-`CLIP_FLOW=off` = every shot has its own picture, as before.
+`CLIP_FLOW=off` = every shot has its own picture and no split screen at the end, as before.
 
 ## What to look for in the night log
 

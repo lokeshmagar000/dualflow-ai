@@ -26,6 +26,8 @@ import { WORD_POP_FONT, buildPages } from "./WordPop";
 import { CaptionCard } from "./CaptionCard";
 import { NewsCardView } from "./NewsV2";
 import { MapZoom } from "./MapZoom";
+import { Versus } from "./Versus";
+import { VS_AFTER_MS } from "../v2types";
 import { KEY_WORD, LookCard, LookFrame, LookHook } from "./looks";
 
 const ms = (t: number) => Math.round((t / 1000) * FPS);
@@ -129,6 +131,12 @@ export function VideoV2(props: V2Props) {
           <MapIn>
             <MapZoom place={props.map.place} language={props.language} frames={Math.max(1, ms(props.map.endMs - props.map.startMs))} />
           </MapIn>
+        </Sequence>
+      ) : null}
+
+      {props.versus ? (
+        <Sequence from={ms(props.versus.startMs)}>
+          <Versus versus={props.versus} language={props.language} filter={look?.filter} vsAfterMs={VS_AFTER_MS} />
         </Sequence>
       ) : null}
 
@@ -388,7 +396,8 @@ function CineCaptions({ props, emphasis, keyStyle }: { props: V2Props; emphasis:
   const shot = [...props.shots].reverse().find((s) => s.startMs <= page.startMs);
   // Checked for the whole page, so the words never jump while they are being read.
   const topBusy = bigTexts.some((b) => b.startMs < page.endMs + 400 && b.endMs > page.startMs - 60);
-  const top = captionTop(shot?.media?.subjectZone, layout.wide, topBusy);
+  // The two names of a split screen stand in the middle, so the words go under them.
+  const top = props.versus && page.endMs > props.versus.startMs ? "61%" : captionTop(shot?.media?.subjectZone, layout.wide, topBusy);
   const en = props.language === "en";
   const size = (en ? 86 : 92) * layout.capScale;
   return (
