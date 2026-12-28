@@ -71,6 +71,29 @@ export function smallCountProblem(text: string, pack: ShortPack, title: string):
   return "";
 }
 
+const NUMBER_WORD = "(?:\\d[\\d,.]*|(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|lakh|crore|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|[a-z]+teen)[ -]?)+)";
+/** "over sixty wild wolf packs in the ...": the number and the words after it, up to the plural thing it counts. */
+const COUNTED = new RegExp(`\\b${NUMBER_WORD}\\s*((?:(?!(?:in|of|on|at|to|from|and|with|above|below|under|across|every|per|as)\\b)[a-z'-]+\\s*){1,4})`, "gi");
+
+/** The things a title counts, as word stems ("sixty wild wolf packs" -> "pack"). Measures ("4,000 meters") are not counts. */
+export function countedThings(text: string): string[] {
+  return [...text.toLowerCase().matchAll(COUNTED)].flatMap((m) => {
+    const words = m[1]!.trim().split(/\s+/);
+    if (NOT_COUNTED.test(words[0]!) || /^(m|km|cm|kg|ft|feet|tons|tonnes|kilograms|kilos|pounds)$/.test(words[0]!)) return [];
+    const thing = words.filter((w) => /[a-z]{3,}s$/.test(w) && !NOT_COUNTED.test(w)).at(-1);
+    return thing ? [thing.replace(/(ie)?s$/, "")] : [];
+  });
+}
+
+/**
+ * A count of the whole world in a story about Nepal: "300,000 grey wolves" became "300,000 wild wolves roam Nepal"
+ * (2026-12-28). A sentence that names Nepal, or a topic that compares Nepal with the world, is fine.
+ */
+export function isWorldCount(claim: string, topicTitle: string): boolean {
+  if (!/nepal/i.test(topicTitle) || /\b(world|global|earth|planet|vs|versus|than)\b/i.test(topicTitle) || /nepal/i.test(claim)) return false;
+  return /\b(global(ly)?|world-?wide|in the world|world population|world's (\w+ ){0,3}population)\b/i.test(claim) && COUNT_SENTENCE.test(claim) && numbersOf(claim).length > 0;
+}
+
 /** Why the idea's number cannot be used, in words the topic AI can act on. "" = confirmed, or the idea has no number. */
 export function topicNumberProblem(idea: Pick<TopicIdea, "title" | "hook">, pack: ShortPack | null): string {
   const text = `${idea.title}\n${idea.hook ?? ""}`;
@@ -84,7 +107,10 @@ export function topicNumberProblem(idea: Pick<TopicIdea, "title" | "hook">, pack
   const old = outdatedNumbers(numbers, pack, idea.title);
   if (old.length) return `says ${old.join(", ")}, an old count. The newest is ${newest!.number} (${newest!.date}: "${newest!.headline}")`;
   const sentences = numberSentences(pack, idea.title);
-  const real = sentences.flatMap(numbersOf).map(Number);
+  // A count needs a sentence that counts the same thing: "wolves weigh up to 65 kg" does not confirm "over sixty wolf packs".
+  const things = countedThings(plain);
+  const same = things.length ? sentences.filter((s) => things.some((t) => s.toLowerCase().includes(t)) || (/nepal/i.test(s) && COUNT_SENTENCE.test(s))) : sentences;
+  const real = same.flatMap(numbersOf).map(Number);
   const missing = numbers.filter((n) => !real.some((r) => confirms(Number(n), r, plain)));
   if (!missing.length) return "";
   const said = sentences.slice(0, 3).map((s) => `"${s.slice(0, 200)}"`).join(" ");

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { smallCounts, topicNumberProblem } from "./topic-numbers";
+import { countedThings, isWorldCount, smallCounts, topicNumberProblem } from "./topic-numbers";
 
 const page = (ref: string, text: string, title = "Page") => ({ ref, url: ref, title, text });
 const elephants = { pages: [page("W1", "The Indian elephant lives in Asia. In Nepal, wild elephants are estimated at 230 individuals.")] };
@@ -45,4 +45,23 @@ test("a small count that the subject's own page contradicts (Manaslu, 2026-12-27
   assert.equal(topicNumberProblem(idea("Three amazing facts about Manaslu"), manaslu), ""); // no page counts facts
   assert.equal(topicNumberProblem(idea("Manaslu has five lakes"), manaslu), ""); // another page's lakes prove nothing
   assert.deepEqual(smallCounts("8 high lakes and five temples"), [{ thing: "lakes", n: 8 }, { thing: "temples", n: 5 }]);
+});
+
+test("a count is only confirmed by a sentence that counts the same thing (wolf packs, 2026-12-28)", () => {
+  const wolf = { pages: [page("W1", "A large wolf can weigh 65 kg. Wolves live in packs.", "Wolf")] };
+  assert.match(topicNumberProblem(idea("Why Nepal packs over sixty wild wolf packs in the high Himalayas"), wolf), /60, which no real page confirms/);
+  const counted = { pages: [page("W1", "Nepal has 62 wolf packs.", "Wolf")] };
+  assert.equal(topicNumberProblem(idea("Why Nepal packs over sixty wild wolf packs in the high Himalayas"), counted), "");
+  assert.deepEqual(countedThings("over sixty wild wolf packs in the high Himalayas"), ["pack"]);
+  assert.deepEqual(countedThings("Why sea fossils lie 4,000 meters high in Nepal"), []);
+  assert.deepEqual(countedThings("Why Nepal's calendar lives 57 years in the future"), []);
+});
+
+test("a count of the whole world is not a number for a Nepal story", () => {
+  const claim = "The global wild grey wolf population is estimated to be 300,000 and has been assessed as Least Concern.";
+  assert.ok(isWorldCount(claim, "Why Nepal's wolves live so high"));
+  assert.ok(!isWorldCount(claim, "Nepal vs the world: wolves"));
+  assert.ok(!isWorldCount(claim, "Why wolves howl"));
+  assert.ok(!isWorldCount("Nepal has 355 of the global population of about 5,500 tigers", "Tigers of Nepal"));
+  assert.ok(!isWorldCount("Everest is the highest mountain in the world at 8,849 m", "Why Nepal's Everest grows"));
 });

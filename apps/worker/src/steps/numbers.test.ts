@@ -211,3 +211,26 @@ test("a number that was taken out does not leave its unit behind (Manaslu, 2026-
   assert.equal(withoutEmptyMeasure("मनास्लु आठ हजार मिटरको हिमाल हो।"), "मनास्लु आठ हजार मिटरको हिमाल हो।");
   assert.equal(withoutEmptyMeasure("Trekkers walk many kilometres a day."), "Trekkers walk many kilometres a day.");
 });
+
+test("the world's 300,000 wolves are not a fact for a Nepal story (2026-12-28)", () => {
+  const world = "The global wild grey wolf population is estimated to be 300,000.";
+  const wolf = { pages: [{ ref: "W1", url: "u", title: "Wolf - Wikipedia", text: `${world} The wolf lives in packs in cold mountains. A wolf can weigh 65 kg.` }] };
+  const r = checkShortFacts(planFor([world, "The wolf lives in packs in cold mountains"]), wolf, "Why Nepal's wolves live so high");
+  assert.ok(r.research.facts.every((f) => !/300,000/.test(f.claim)));
+  assert.ok(r.avoid.includes("300000"));
+  const compare = checkShortFacts(planFor([world]), wolf, "Nepal's wolves vs the world");
+  assert.ok(compare.research.facts.some((f) => /300,000/.test(f.claim)));
+});
+
+test("the Roman calendar is not a fact about Nepal's calendar (2026-12-28)", () => {
+  const pack = { pages: [{ ref: "W1", url: "u", title: "Calendar - Wikipedia", text: "The Roman calendar contained remnants of a 10-month solar year. The calendar of Nepal starts in April." }] };
+  const r = checkShortFacts(planFor(["The calendar of Nepal starts in April"]), pack, "Why Nepal's calendar lives in the future");
+  assert.ok(r.research.facts.every((f) => !/Roman/.test(f.claim)));
+});
+
+test("a rewrite that only says 'many kilograms' is not used (2026-12-28)", () => {
+  const scenes = [{ order: 3, text: "तिनको औसत वजन ४५ किलोग्राम हुन्छ।", parts: [] }] as unknown as Parameters<typeof applyNumberFixes>[0];
+  const r = applyNumberFixes(scenes, [{ order: 3, parts: ["तिनको औसत वजन धेरै किलोग्राम हुन्छ।"] }], ["The mean body mass is 40 kg"]);
+  assert.deepEqual(r.kept, [3]);
+  assert.equal(applyNumberFixes(scenes, [{ order: 3, parts: ["तिनीहरू धेरै बलिया हुन्छन्।"] }], []).fixed.length, 1);
+});
