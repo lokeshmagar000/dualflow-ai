@@ -72,7 +72,7 @@ import {
 } from "../budget";
 import { planStory } from "../publishing";
 import { planShots, type ScenePart } from "./shots";
-import { HALF, aimPhoto, cutHalf, versusTimes, goodClipParts, skipBlack, cinemaOn, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, planCamera, qcSummary, qualityCheck, shotTypeOf } from "@dualflow/video";
+import { HALF, cropPhoto, findHead, headShares, matchHeads, type Head, aimPhoto, cutHalf, versusTimes, goodClipParts, skipBlack, cinemaOn, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, planCamera, qcSummary, qualityCheck, shotTypeOf } from "@dualflow/video";
 import { devanagariShare, wikipediaText } from "@dualflow/ai";
 import { agreeNumbers, checkShortFacts, fixScriptNumbers, trueCards, trueOnScreen } from "./numbers";
 import { factsOnly, keepStoryNumber, saysStoryNumber, storyNumberFor, storyNumberRule, type StoryNumber } from "./story-number";
@@ -804,16 +804,26 @@ const render: Step = async (data) => {
         console.log(`[versus] ${language}: "${names}" is not said clearly in the last line, the ending stays as it is`);
         return null;
       }
-      const media: FoundMedia[] = [];
+      // An animal or a person: both heads the same size (heads.ts). A lake or a temple: the best tall cut.
+      type Half = FoundMedia & { head?: Head };
+      const withHeads = choices.every((c) => c.kind === "animal" || c.kind === "person");
+      let media: FoundMedia[] = [];
+      const heads: Head[] = [];
       for (const [k, c] of choices.entries()) {
-        const half = async (dir: string, usedIds: Set<number>, name: string): Promise<FoundMedia | null> => {
-          const mustShow = `${c.name} itself (exactly this one, the real thing), large, bright and seen at once${c.kind === "animal" ? ", ONE animal, close, with its whole head" : ""}`;
-          for (let tries = 0; tries < (c.kind === "person" ? 1 : 2); tries++) {
+        const half = async (dir: string, usedIds: Set<number>, name: string): Promise<Half | null> => {
+          const mustShow = `${c.name} itself (exactly this one, the real thing), large, bright and seen at once${c.kind === "animal" ? ", ONE animal, its whole head seen from the front or the side and not bent down, with some room around it" : ""}`;
+          for (let tries = 0; tries < (c.kind === "person" ? 1 : 3); tries++) {
             const photo =
               c.kind === "person"
                 ? await personPicture(c.name, dir, `${name}-${tries}`)
                 : await findCheckedMedia(namedQueries(c.name, [], "", nepalStory), mustShow, focus, format, dir, `${name}-${tries}`, usedIds, 4, { photosOnly: true, place: c.kind === "place" ? undefined : place });
             if (!photo) return null;
+            if (withHeads) {
+              const head = await findHead(photo, dir, c.name);
+              if (head && headShares(head, HALF)) return { ...photo, head };
+              console.log(`[versus] ${c.name}: the head in ${photo.provider}:${photo.id || photo.file} is ${head ? "too big or too small" : "not whole"}, next photo`);
+              continue;
+            }
             photo.subjectX = undefined;
             // subjectX is only there when the AI really looked at the cuts.
             if ((await aimPhoto(photo, dir, c.name, focus, HALF)) && photo.subjectX !== undefined) return cutHalf(photo, dir, `${name}-${tries}`);
@@ -822,7 +832,7 @@ const render: Step = async (data) => {
         };
         // Both languages of a story show the same two photos.
         const key = `versus-${c.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
-        const found = await (shared ? shared.find(key, (dir, ids) => half(dir, ids, `m-${key}`), job.dir, `versus-${k + 1}`) : half(job.dir, used, `versus-${k + 1}`)).catch((err: Error) => {
+        const found: Half | null = await (shared ? shared.find(key, (dir, ids) => half(dir, ids, `m-${key}`), job.dir, `versus-${k + 1}`) : half(job.dir, used, `versus-${k + 1}`)).catch((err: Error) => {
           console.warn(`[versus] ${c.name}: ${err.message.split("\n")[0]!.slice(0, 160)}`);
           return null;
         });
@@ -831,6 +841,12 @@ const render: Step = async (data) => {
           return null;
         }
         media.push(found);
+        if (found.head) heads.push(found.head);
+      }
+      if (withHeads) {
+        const crops = heads.length === 2 ? matchHeads([heads[0]!, heads[1]!], HALF) : null;
+        if (!crops) return null;
+        media = await Promise.all(media.map((m, k) => cropPhoto(m, job.dir, `versus-${k + 1}`, crops[k]!, HALF)));
       }
       console.log(`[versus] ${language}: ${names} side by side from ${(times[0] / 1000).toFixed(1)} s`);
       return { choices, times, media };
@@ -860,7 +876,7 @@ const render: Step = async (data) => {
           m.kind === "animal" ? "; its head and face are clearly seen (only a body, or a head cut off by the edge, fails)" : ""
         }${
           nepalStory && m.kind !== "animal" ? "; this is a story about Nepal: soldiers, police, people, buildings or vehicles that look like another country's (a foreign uniform, a desert) fail" : ""
-        }`;
+        }${m.kind === "thing" && plan[m.order - 1]?.idea ? `; the narrator says "${plan[m.order - 1]!.idea}", so a picture that shows something else than that fails (soldiers on patrol: a parade, a ceremony or a portrait fails)` : ""}`;
         if (m.kind !== "person") return search(namedQueries(m.name, [], "", nepalStory), mustShow, name, 5, { preferClip: true, aim: true, place });
         return personPicture(m.name, job.dir, name);
       };

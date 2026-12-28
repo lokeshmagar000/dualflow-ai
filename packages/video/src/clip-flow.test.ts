@@ -100,3 +100,20 @@ test("the cuts of a wide photo go from its left edge to its right edge, and aimX
   assert.deepEqual(places.map((x) => aimX(x, 3 / 2, 9 / 16)), [0, 25, 50, 75, 100]);
   assert.deepEqual(cutPlaces(9 / 16, 9 / 16), [50]);
 });
+
+test("the second line of the first 8 seconds gets another clip, also under a big number", () => {
+  const early: FlowLine[] = [{ order: 1, purpose: "hook", startMs: 0, endMs: 3700 }, { order: 2, purpose: "point", startMs: 3700, endMs: 7000, card: true }];
+  const far = clip("a.mp4", 16, [1, 2], [1]);
+  assert.deepEqual([...new Set(srcs(planClipFlow({ lines: early, words: [], clips: [far, clip("b.mp4", 16, [1, 2])], cutIns: [] })))], ["a.mp4", "b.mp4"]);
+  // Only faces are left for the number: the far clip goes on, in a much closer view.
+  const alone = planClipFlow({ lines: early, words: [], clips: [{ ...far, small: true }, { ...clip("b.mp4", 16, [1, 2]), canCloser: false }], cutIns: [] });
+  assert.deepEqual([...new Set(srcs(alone))], ["a.mp4"]);
+  assert.notEqual(alone.at(-1)!.crop, alone.at(-2)!.crop);
+});
+test("a photo of another thing leaves sooner than a clip of it, then the subject's clip is back", () => {
+  const long: FlowLine[] = [{ order: 1, purpose: "point", startMs: 0, endMs: 7000 }];
+  const said = [{ text: "सेना", startMs: 1000, endMs: 1400 }];
+  const shown = (media: typeof photo) => cutInWindow(cut("full", "सेना", { media, hold: "line" }), long[0]!, said)!;
+  assert.equal(shown(photo).endMs - shown(photo).startMs, 2800);
+  assert.equal(shown(deer).endMs - shown(deer).startMs, 4500);
+});
