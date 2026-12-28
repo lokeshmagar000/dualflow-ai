@@ -36,6 +36,21 @@ export function headShares(head: Head, frame: { width: number; height: number })
   return min <= max ? { min, max } : null;
 }
 
+/** One head alone (no head was found on the other side, whose photo fills its half): big, and in the middle of the screen. */
+export function cropHead(head: Head, side: 0 | 1, frame: { width: number; height: number }): Crop | null {
+  const own = headShares(head, frame);
+  if (!own) return null;
+  const height = (head.y1 - head.y0) / own.max;
+  const width = (height * frame.width) / frame.height;
+  const inside = (start: number, size: number, all: number) => Math.round(Math.max(0, Math.min(all - size, start)));
+  return {
+    x: inside((head.x0 + head.x1) / 2 - width * SEEN_MIDDLE[side], width, head.width),
+    y: inside((head.y0 + head.y1) / 2 - height * HEAD_AT, height, head.height),
+    width: Math.floor(width),
+    height: Math.floor(height),
+  };
+}
+
 /** The crop of each photo: the same head size on both sides, or as near to it as the photos allow. */
 export function matchHeads(heads: [Head, Head], frame: { width: number; height: number }): [Crop, Crop] | null {
   const [a, b] = [headShares(heads[0], frame), headShares(heads[1], frame)];
@@ -48,7 +63,7 @@ export function matchHeads(heads: [Head, Head], frame: { width: number; height: 
   const middle = heads.map((h) => (h.y0 + h.y1) / 2);
   const from = Math.max(...sizes.map((size, i) => (middle[i]! - (heads[i]!.height - size)) / size));
   const to = Math.min(...sizes.map((size, i) => middle[i]! / size));
-  const at = from <= to ? Math.min(to, Math.max(from, HEAD_AT)) : HEAD_AT;
+  const at = from <= to ? Math.min(to, Math.max(from, HEAD_AT)) : (from + to) / 2;
   const crop = (head: Head, i: number): Crop => {
     const height = sizes[i]!;
     const width = (height * frame.width) / frame.height;
