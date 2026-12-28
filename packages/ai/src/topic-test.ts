@@ -22,9 +22,9 @@ export const TEST_TOPICS: TopicIdea[] = [
   angle("suspension bridge", "How the 567 meter Gandaki Golden Footbridge changed walking in Nepal", "567 meters long, and people walk across it.", "The footbridge between Baglung and Parbat. What did the walk look like before the bridge? Sources disagree about its height, so do not give a height."),
   angle("Mount Everest", "How Mount Everest became the border of Nepal and China", "The highest border on Earth is one step wide.", "The line between Nepal and China runs over the summit. How did two countries agree to share it? Neutral, no politics."),
   angle("hydropower dam", "Why Nepal sells hydropower to India and then buys power back", "Nepal sells more power in summer than it can keep.", "Rivers are full in the monsoon and low in winter, so the power flows both ways. What does this mean for the light in your home?"),
-  angle("Kathmandu valley", "Where does the name of Nepal come from?", "Nepal's name is older than the country itself.", "The oldest records of the name and the best known explanations. Say clearly what is known and what is only a story."),
-  angle("Himalaya", "Why Nepal has earthquakes but not one volcano", "The highest mountains on Earth, and not one volcano.", "Two continents push into each other under Nepal. Why does that make mountains and earthquakes, but no lava?"),
-  angle("river boat Nepal", "Can ships ever sail from the sea to Nepal?", "Hundreds of kilometers from any sea, Nepal still studied ships.", "The studies about boats on the Narayani and Koshi rivers, and why it is hard. Say clearly that it is only a plan."),
+  angle("Kathmandu valley", "Where Nepal got its name: the etymology of Nepal", "Nepal's name is older than the country itself.", "The oldest records of the name and the best known explanations. Say clearly what is known and what is only a story."),
+  angle("Himalaya", "Himalaya geology: why Nepal has earthquakes but no volcano", "The highest mountains on Earth, and not one volcano.", "Two continents push into each other under Nepal. Why does that make mountains and earthquakes, but no lava?"),
+  angle("boat Nepal", "Nepal's inland waterways: could ships ever reach the sea?", "Hundreds of kilometers from any sea, Nepal still studied ships.", "The studies about boats on the Narayani and Koshi rivers, and why it is hard. Say clearly that it is only a plan."),
 ];
 
 type Env = Record<string, string | undefined>;
