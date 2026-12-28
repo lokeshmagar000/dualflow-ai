@@ -10,7 +10,7 @@
  * Phase 1C: render makes the real .mp4 and thumbnail (Remotion + free Pexels clips).
  */
 import { prisma, Prisma } from "@dualflow/db";
-import { findHashtags, findTopicPerson, notesWithPerson, packHeadlines, personFromNotes, researchTopic, writeScript, type Research, type TopicSource, shortGraphicsFor } from "@dualflow/ai";
+import { fixSpelling, spellScript, findHashtags, findTopicPerson, notesWithPerson, packHeadlines, personFromNotes, researchTopic, writeScript, type Research, type TopicSource, shortGraphicsFor } from "@dualflow/ai";
 import { RETENTION_SECONDS, titleRulesOn, followLine, limitHashtags, postHashtags, socialTagsOn, retentionRulesOn, subjectCheckRule, storyMoodFor, storyMoodOn, type StoryMood, subjectRulesOn, namedQueries, wantClipNext, clipShare, contentRules, hookIsStrong, namesSubject, subjectWords, GROWTH_CATEGORY, growthSeries, seriesFollowText, seriesLabel, seriesPlaylist, seriesTitle, previousEpisodeLine, postTextDigits, nepaliDigits, asShortGraphic, shortGraphics, shortUpgradesOn, mapZoomOn, placeLabel, storyPlace } from "@dualflow/shared";
 import { BRAND_COLORS, brandFor, politicsSeries, POLITICS_CATEGORY, sourceLine, JOB_NAMES, videoStyle, type JobName, type Language, type PipelineJobData } from "@dualflow/shared";
 import { AIQuotaError, nextQuotaReset } from "@dualflow/ai";
@@ -350,6 +350,14 @@ const script: Step = async (data) => {
 
   // The title, the thumbnail and the voice must say the same number (free, after the number fix).
   if (story.format === "SHORT" && story.topic.category !== POLITICS_CATEGORY && titleRulesOn()) agreeNumbers(script, variant.language as Language, storyNumber);
+
+  // NEPALI SPELLING (2026-12-28): before the voice is made. One request to the light model, none of Flash's few.
+  if (variant.language === "ne" && story.topic.category !== POLITICS_CATEGORY) {
+    const spelling = await fixSpelling([script.title, script.thumbnailHeadline, script.description, ...script.hookLines, ...script.scenes.map((s) => s.text)]);
+    if (spelling.costs.length) await recordCosts(story.workspaceId, story.id, spelling.costs);
+    if (spelling.fixes.length) Object.assign(script, spellScript(script, spelling.fixes));
+    if (spelling.costs.length) console.log(`[spelling] ne: ${spelling.fixes.map((f) => `"${f.wrong}" -> "${f.right}"`).join(", ") || "nothing to change"}`);
+  }
 
   // Trending hashtags for this language (Google search through Gemini, 1 more free request).
   // If today's free limit is nearly used up, skip the search: the script's own hashtags are used.

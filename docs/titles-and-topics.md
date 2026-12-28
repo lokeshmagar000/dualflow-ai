@@ -8,6 +8,14 @@
   A title with a number that is not in the researched facts loses points.
 - If all 4 break a rule, the best of them is still used. The log says `[title] "..." (still: ...)`.
 
+Since 2026-12-28 (owner's OK):
+- **Normal word order.** The number is one of the first 5 words (it was 4). A sentence that is turned around ("57 years ahead lives
+  Nepal's calendar") loses points, so one of the other 3 titles wins.
+- **Description:** a first line that only repeats the title is swapped for the next line of the story (plain code, no AI request).
+- **Nepali spelling** (`packages/ai/src/spellfix.ts`): before the voice is made, one free Flash-Lite request lists misspelled words
+  ("बाच्छ" -> "बाँच्छ"). Code puts in only small changes that leave the numbers alone. No answer = nothing changes.
+  Log: `[spelling] ne: "..." -> "..."`.
+
 **Topics** (`packages/ai/src/topic-focus.ts`), for the night videos, "Generate now" and the weekly full video:
 - First choice: one animal, place or custom of Nepal with one big number.
 - An idea with no big number, record or comparison is asked again once (a year does not count).

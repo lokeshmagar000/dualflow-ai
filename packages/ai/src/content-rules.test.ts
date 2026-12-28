@@ -198,7 +198,8 @@ test("applyV3 keeps every picture on the subject (no football in a rhino video)"
 test("applyV3 cleans the title and description and matches the thumbnail to the title", () => {
   const { script: out } = applyV3(script(), research);
   assert.equal(out.title, "Nepal had 100 rhinos left. Now 752.");
-  assert.equal(out.description, "100 rhinos left, now 752.\nHow did Nepal do it?");
+  // Since 2026-12-28 a first line that only repeats the title is swapped for the next line of the story (freshDescription).
+  assert.equal(out.description, "Only a hundred were left, each one bigger than a football field goal.\nHow did Nepal do it?");
   assert.equal(out.thumbnailHeadline, "100 → 752 rhinos");
 });
 

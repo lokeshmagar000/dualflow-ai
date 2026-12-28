@@ -782,7 +782,7 @@ function followText(opts: { language?: Language; env?: Env }): string {
 }
 
 /** True when a description line only repeats the title (V3 descriptions started with the hook = the title). */
-function repeatsTitle(line: string, title: string): boolean {
+export function repeatsTitle(line: string, title: string): boolean {
   const tw = [...new Set(wordsOf(title).filter((w) => !STOP.has(w)))];
   if (!tw.length) return false;
   const lw = new Set(wordsOf(line));
