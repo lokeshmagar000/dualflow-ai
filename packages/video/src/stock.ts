@@ -48,6 +48,8 @@ export type FoundMedia = {
   subjectX?: number;
   /** CLIP FLOW: share of the picture's height the subject fills (0-100). */
   subjectSize?: number;
+  /** Flow clips: how much of the height is free above the subject (0-100), so a big number can stand there. */
+  subjectTop?: number;
   /** The photo site's own words, to see whether the picture is named as the subject. */
   tags?: string;
 };
@@ -186,6 +188,8 @@ export type Candidate = {
   subjectX?: number;
   /** Share of the picture's height the subject fills (0-100), when the check was asked for it. */
   subjectSize?: number;
+  /** Flow clips: how much of the height is free above the subject (0-100), so a big number can stand there. */
+  subjectTop?: number;
 };
 
 /**
@@ -626,7 +630,7 @@ export function countVisionRequest(): void {
 export type PictureChecker = (
   pictures: { mimeType: string; base64: string }[],
   instructions: string,
-) => Promise<{ pass: number[]; zones?: { n: number; zone: string; x?: number; size?: number }[]; cost: { provider: string; units: number; unitType: string; usd: number } }>;
+) => Promise<{ pass: number[]; zones?: { n: number; zone: string; x?: number; size?: number; top?: number }[]; cost: { provider: string; units: number; unitType: string; usd: number } }>;
 let otherChecker: { check: PictureChecker; first: boolean } | null = null;
 /** Money spent by the other checker (Claude), for the cost page. */
 export const visionCosts: { provider: string; units: number; unitType: string; usd: number }[] = [];
@@ -688,7 +692,8 @@ A still passes when a viewer still recognises that subject at once (a face, a cl
 It FAILS when the subject has left the picture or is hidden, when only fur, a leg or a blurred part is left, or in a black or fading picture.
 Answer with the numbers of the stills that pass. For every one that passes, say in "zones" where the middle of its main subject is:
 "zone" = "top", "middle" or "bottom"; "x" = from 0 (left edge) to 100 (right edge), for an animal or a person the FACE when it is seen;
-"size" = how much of the picture's HEIGHT the subject fills, from 0 to 100.`
+"size" = how much of the picture's HEIGHT the subject fills, from 0 to 100;
+"top" = where the highest point of the subject is, from 0 (top edge) to 100 (bottom edge).`
     : `This is for a short educational video about: ${topic}.
 The narrator is saying a line, and the picture on screen must clearly show: ${mustShow}.
 Be STRICT. Say a picture passes ONLY if a viewer would instantly see that exact thing, in a real, good-looking scene.
@@ -753,7 +758,7 @@ as a whole number from 0 (left edge) to 100 (right edge).`
           pass: { type: "array", items: { type: "integer" } },
           zones: {
             type: "array",
-            items: { type: "object", properties: { n: { type: "integer" }, zone: { type: "string", enum: ["top", "middle", "bottom"] }, ...(opts.askX ? { x: { type: "integer" } } : {}), ...(opts.askSize ? { size: { type: "integer" } } : {}) }, required: ["n", "zone"] },
+            items: { type: "object", properties: { n: { type: "integer" }, zone: { type: "string", enum: ["top", "middle", "bottom"] }, ...(opts.askX ? { x: { type: "integer" } } : {}), ...(opts.askSize ? { size: { type: "integer" }, top: { type: "integer" } } : {}) }, required: ["n", "zone"] },
           },
           note: { type: "string" },
         },
@@ -761,14 +766,14 @@ as a whole number from 0 (left edge) to 100 (right edge).`
       },
     },
   };
-  const pick = (pass: number[], zones: { n: number; zone: string; x?: number; size?: number }[] = []) =>
+  const pick = (pass: number[], zones: { n: number; zone: string; x?: number; size?: number; top?: number }[] = []) =>
     pass
       .map((n) => {
         const c = withPictures[n - 1]?.c;
         const place = zones.find((z) => z.n === n);
         const zone = place?.zone;
         const x = opts.askX && typeof place?.x === "number" && place.x >= 0 && place.x <= 100 ? { subjectX: place.x } : {};
-        const size = opts.askSize && typeof place?.size === "number" ? { subjectSize: place.size } : {};
+        const size = opts.askSize && typeof place?.size === "number" ? { subjectSize: place.size, ...(typeof place.top === "number" ? { subjectTop: place.top } : {}) } : {};
         return c && (zone === "top" || zone === "middle" || zone === "bottom") ? { ...c, zone: zone as Candidate["zone"], ...x, ...size } : c;
       })
       .filter((c): c is Candidate => Boolean(c));
@@ -806,7 +811,7 @@ as a whole number from 0 (left edge) to 100 (right edge).`
         }
         const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
         const text = (data.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? "").join("");
-        const { pass, zones } = JSON.parse(text) as { pass: number[]; zones?: { n: number; zone: string; x?: number; size?: number }[] };
+        const { pass, zones } = JSON.parse(text) as { pass: number[]; zones?: { n: number; zone: string; x?: number; size?: number; top?: number }[] };
         visionRequests++;
         return pick(pass, zones ?? []);
       } catch (err) {

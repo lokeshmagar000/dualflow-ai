@@ -27,6 +27,8 @@ const MAX_TRIES = 6;
 const BIG_SUBJECT = 60;
 /** And one that fills less than this may be shown much closer. */
 const SMALL_SUBJECT = 40;
+/** A big number needs this much free picture above the subject. */
+const ROOM_ABOVE = 34;
 /** A shorter clip cannot carry a line. */
 const MIN_CLIP_SEC = 4;
 
@@ -95,6 +97,7 @@ export async function findClipFlow(s: FlowSearch): Promise<FlowResult | null> {
       best: [order],
       canCloser: (found.subjectSize ?? 50) <= BIG_SUBJECT,
       small: (found.subjectSize ?? 50) <= SMALL_SUBJECT,
+      ...(found.subjectTop !== undefined ? { room: found.subjectTop >= ROOM_ABOVE } : {}),
     })),
     cutIns,
   });
