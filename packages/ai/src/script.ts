@@ -180,6 +180,17 @@ export const ScriptSchema = z.object({
     )
     .default([])
     .describe("Only when the rules ask for it: other real people, animals, places or things than the video's subject that the narration names"),
+  choices: z
+    .array(
+      z.object({
+        word: z.string().describe("ONE word of the last scene, copied letter for letter: the word that names it"),
+        label: z.string().describe("Its name for the screen, target language, 1-2 words, basic form without endings"),
+        name: z.string().describe("Its English name. A person: the exact title of their English Wikipedia article. Else 1-3 plain words, the kind that lives or stands there"),
+        kind: z.enum(["person", "animal", "place", "thing"]),
+      }),
+    )
+    .default([])
+    .describe("Only when the rules ask for it: exactly 2 entries when the last scene asks the viewer to choose between two things a camera can film, otherwise empty"),
   chapterTitles: z
     .array(z.string())
     .default([])
@@ -468,7 +479,7 @@ ${titleRulesOn() && !input.politics ? (v3 ? "" : `${TITLE_PROMPT}\n`) : subjectR
 ${fix ? (firstSecondsOn() ? "- popText: 1-3 words copied EXACTLY, letter for letter, from the first sentence of scene 2 (its strongest words). They pop big while the voice says them.\n" : "- popText: 1-3 words that pop big on screen at second 4 (the key word of the 'why' scene, target language).\n") : ""}
 ${input.politics ? NEWS_CARD_RULES(input) : fullCardsFor(input) ? FULL_CARD_RULES(input) : shortGraphicsFor(input) ? SHORT_GRAPHIC_RULES : "- newsCards and people: leave empty."}
 
-${clean && clipFlowOn() ? MENTION_RULES(subject) : ""}
+${clean && clipFlowOn() ? MENTION_RULES(subject) + CHOICE_RULES : ""}
 Summary:
 ${research.summary}
 
@@ -550,6 +561,27 @@ const MENTION_RULES = (subject: string) => `- mentions: 0-${MAX_MENTIONS} entrie
   a country, or a word nobody can film (success, population, the world).
 `;
 export const MAX_MENTIONS = 4;
+
+/** VERSUS ENDING: both choices of "tiger or deer?" are shown side by side while the voice asks. */
+const CHOICE_RULES = `- choices: when the LAST scene asks the viewer to pick ONE OF TWO real things that a camera can film ("Tiger or deer?", "Pokhara or Kathmandu?"),
+  list both, in the order they are spoken. Leave it EMPTY for every other question: yes or no, a number, a year, a guess, a colour, a
+  feeling, a word nobody can film, or a thing beside a part or a state of itself ("snow or summer", "its horn or its skin").
+  Never change the question only to have one.
+`;
+
+/** Keep the two choices only when the last line really asks for both, in this order. All or nothing: half a "versus" is none. */
+export function trueChoices(list: Script["choices"], scenes: { order: number; text: string }[]): NonNullable<Script["choices"]> {
+  const last = [...scenes].sort((a, b) => a.order - b.order).at(-1)?.text.normalize("NFC") ?? "";
+  if (list?.length !== 2 || !/[?？]\s*$/.test(last)) return [];
+  const said = list
+    .map((c) => ({ ...c, word: c.word.normalize("NFC").trim().split(/\s+/)[0] ?? "", label: c.label.normalize("NFC").replace(/\s+/g, " ").trim(), name: c.name.replace(/\s+/g, " ").trim() }))
+    .map((c) => ({ ...c, at: c.word ? last.indexOf(c.word) : -1 }))
+    .filter((c) => c.at >= 0 && c.name && c.label && c.label.length <= 24)
+    .sort((a, b) => a.at - b.at);
+  const [a, b] = said;
+  if (!a || !b || a.at === b.at || a.name.toLowerCase() === b.name.toLowerCase()) return [];
+  return said.map(({ at: _at, ...c }) => c);
+}
 
 /** Keep only mentions the voice really says. Of a name of two words ("King Mahendra") the first one is waited for. */
 export function trueMentions(list: Script["mentions"], scenes: { order: number; text: string }[]): NonNullable<Script["mentions"]> {
@@ -1027,6 +1059,7 @@ export async function writeScript(input: ScriptInput): Promise<{ script: Script;
   }
   if (!input.politics) result.script.people = [];
   result.script.mentions = clipFlowOn() ? trueMentions(result.script.mentions, result.script.scenes) : [];
+  result.script.choices = clipFlowOn() && input.format === "SHORT" ? trueChoices(result.script.choices, result.script.scenes) : [];
   return result;
 }
 

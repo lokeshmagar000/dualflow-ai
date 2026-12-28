@@ -14,6 +14,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { countVisionRequest, visionModels } from "./stock";
+import { withoutVersus } from "./versus";
 import { BEAT_TEXT_MS, PAYOFF_POP_MS, type V2Props } from "./v2types";
 
 type Env = Record<string, string | undefined>;
@@ -51,6 +52,7 @@ function extraTexts(p: V2Props): (Timed & { without: (q: V2Props) => V2Props })[
   for (const c of p.news?.cards ?? []) {
     out.push({ startMs: c.startMs, endMs: c.endMs, without: (q) => (q.news ? { ...q, news: { ...q.news, cards: q.news.cards.filter((x) => x.startMs !== c.startMs) } } : q) });
   }
+  if (p.versus) out.push({ startMs: p.versus.startMs, endMs: p.durationMs + 300, without: withoutVersus });
   return out;
 }
 
@@ -62,10 +64,12 @@ export function checkTimes(p: V2Props, max = CHECK_FRAMES): number[] {
     const t = Math.max(0, Math.min(last, ms));
     if (times.length < max && times.every((x) => Math.abs(x - t) > 300)) times.push(t);
   };
-  const texts = extraTexts(p).sort((a, b) => a.startMs - b.startMs);
+  // Both choices and "VS" are on screen: the last thing a viewer sees.
+  if (p.versus) add(Math.round((p.versus.sides[1].atMs + p.durationMs) / 2) + 200);
+  const texts = extraTexts(p).filter((t) => t.startMs !== p.versus?.startMs).sort((a, b) => a.startMs - b.startMs);
   for (const t of texts.slice(0, TEXT_FRAMES)) add(middle(t));
   const seen = (s: Timed) => times.some((t) => t >= s.startMs && t < s.endMs);
-  const hidden = (s: Timed) => Boolean(p.map && middle(s) >= p.map.startMs && middle(s) < p.map.endMs);
+  const hidden = (s: Timed) => Boolean(p.versus && s.startMs >= p.versus.startMs) || Boolean(p.map && middle(s) >= p.map.startMs && middle(s) < p.map.endMs);
   const pictures = p.shots.filter((s) => s.media && !hidden(s) && !seen(s));
   const early = pictures.filter((s) => s.startMs < 8000).slice(0, 3);
   for (const s of early) add(middle(s));
@@ -225,6 +229,10 @@ export function withoutFaults(props: V2Props, faults: VideoFault[]): V2Props | n
   let out = props;
   for (const f of faults) {
     if (f.kind === "wrong_picture") {
+      if (out.versus && f.atMs >= out.versus.startMs) {
+        out = withoutVersus(out);
+        continue;
+      }
       // CLIP FLOW: a framed photo over the clip is the newest thing on screen, so it is the one that goes.
       const framed = out.shots.find((s) => s.inset && f.atMs >= s.startMs && f.atMs < s.endMs);
       if (framed) {
@@ -248,7 +256,7 @@ export function withoutFaults(props: V2Props, faults: VideoFault[]): V2Props | n
 }
 
 /** The picture on screen at a moment . */
-const pictureAt = (p: V2Props, ms: number) => p.shots.find((s) => ms >= s.startMs && ms < s.endMs)?.media?.src;
+const pictureAt = (p: V2Props, ms: number) => p.versus && ms >= p.versus.startMs ? p.versus.sides[0].media.src : p.shots.find((s) => ms >= s.startMs && ms < s.endMs)?.media?.src;
 
 function withoutPicture(shots: V2Props["shots"], src: string): V2Props["shots"] {
   const out: V2Props["shots"] = [];
