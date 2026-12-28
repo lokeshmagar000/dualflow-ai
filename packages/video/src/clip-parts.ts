@@ -89,3 +89,44 @@ export async function goodClipParts(clips: FoundMedia[], dir: string, mustShow: 
     return [clip];
   });
 }
+
+/** Where the tall cuts of a photo stand, as the subject's place from the left (0-100): the opposite of aimX. One cut = nothing to choose. */
+export function cutPlaces(photoAspect: number, frameAspect: number): number[] {
+  const visible = Math.min(1, frameAspect / photoAspect);
+  const n = visible > 0.95 ? 1 : visible > 0.6 ? 3 : 5;
+  return Array.from({ length: n }, (_, i) => Math.round(((n === 1 ? 0.5 : i / (n - 1)) * (1 - visible) + visible / 2) * 1000) / 10);
+}
+
+/**
+ * CLIP FLOW: a wide photo of a deer became a tall picture of a deer without its head (28 Dec 2026), because the check had only seen
+ * the whole photo. So the tall cuts themselves are looked at, in one request of the light model, and the best one is used.
+ * False = no cut is good: do not show this photo. No answer = the photo stays as it was.
+ */
+export async function aimPhoto(photo: FoundMedia, dir: string, mustShow: string, topic: string, frame: { width: number; height: number }): Promise<boolean> {
+  const file = path.join(dir, photo.file);
+  const tmp = await mkdtemp(path.join(tmpdir(), "cuts-"));
+  try {
+    const { stdout } = await promisify(execFile)("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", file], { timeout: 30_000 });
+    const [w = 0, h = 0] = stdout.trim().split("x").map(Number);
+    if (!w || !h) return true;
+    const places = cutPlaces(w / h, frame.width / frame.height);
+    const cutWidth = Math.min(w, Math.round((h * frame.width) / frame.height));
+    const candidates: Candidate[] = [];
+    for (const [i, x] of places.entries()) {
+      const jpg = path.join(tmp, `${i}.jpg`);
+      const left = Math.min(w - cutWidth, Math.max(0, Math.round((x / 100) * w - cutWidth / 2)));
+      await promisify(execFile)("ffmpeg", ["-v", "error", "-y", "-i", file, "-frames:v", "1", "-vf", `crop=${cutWidth}:${h}:${left}:0,scale=360:-2`, "-q:v", "4", jpg], { timeout: 30_000 });
+      candidates.push({ id: i, kind: "image", tags: "", duration: 0, rightShape: true, downloadUrl: "", sourceUrl: "", preview: `data:image/jpeg;base64,${(await readFile(jpg)).toString("base64")}` });
+    }
+    const [best] = await checkPictures(candidates, mustShow, topic, { cuts: true });
+    console.log(`[flow] photo ${photo.provider}:${photo.id || photo.file}: ${best ? `cut ${best.id + 1} of ${places.length} is best` : `none of ${places.length} cuts shows it well, not used`}`);
+    if (!best) return false;
+    photo.subjectX = places[best.id];
+    return true;
+  } catch (err) {
+    console.warn(`[flow] the cuts of ${photo.file} were not checked (${(err as Error).message.split("\n")[0]!.slice(0, 120)})`);
+    return true;
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+}

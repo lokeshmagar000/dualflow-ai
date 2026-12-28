@@ -660,7 +660,7 @@ async function previewPart(url: string): Promise<{ inline_data: { mime_type: str
  * Ask Gemini which pictures clearly show `mustShow`. Returns the candidates that pass, best first.
  * `topic` = what the whole video is about (e.g. "Nepal's national flag"), so Gemini can be strict.
  */
-export async function checkPictures(candidates: Candidate[], mustShow: string, topic: string, opts: { askX?: boolean; askSize?: boolean; stills?: boolean; place?: RightPlace } = {}): Promise<Candidate[]> {
+export async function checkPictures(candidates: Candidate[], mustShow: string, topic: string, opts: { askX?: boolean; askSize?: boolean; stills?: boolean; cuts?: boolean; place?: RightPlace } = {}): Promise<Candidate[]> {
   const withPictures: { c: Candidate; part: NonNullable<Awaited<ReturnType<typeof previewPart>>> }[] = [];
   for (const c of candidates) {
     if (!c.preview) continue;
@@ -675,7 +675,14 @@ export async function checkPictures(candidates: Candidate[], mustShow: string, t
   const words = (c: Candidate) => (withWords ? c.tags.replace(/\s+/g, " ").trim().slice(0, 200) : "");
   withPictures.forEach(({ c, part }, i) => parts.push({ text: words(c) ? `Picture ${i + 1} (the photo site's words: "${words(c)}"):` : `Picture ${i + 1}:` }, part));
   // The clip has already passed the full check below; its stills only have to show the same thing.
-  const instructions = opts.stills
+  const instructions = opts.cuts
+    ? `These pictures are tall cuts of ONE photo, for a phone video. Only one of them is used. The video must show: ${mustShow}.
+A cut passes when a viewer sees at once what it is AND the head and face of the main animal or person are inside the picture.
+It FAILS when the head is outside or cut off by an edge, when only a body, legs or a back is seen, or when the subject is not in it.
+Answer with the numbers of the cuts that pass, BEST FIRST (the one with the whole head and the most of the body first).
+Most photos have a cut that fails, and sometimes none passes: then return an empty list. For every one that passes, say in "zones"
+where its main subject is: "top", "middle" or "bottom".`
+    : opts.stills
     ? `These pictures are stills of one film clip, in order. The clip must show: ${mustShow}.
 A still passes when a viewer still recognises that subject at once (a face, a clear part of the body, the whole of it).
 It FAILS when the subject has left the picture or is hidden, when only fur, a leg or a blurred part is left, or in a black or fading picture.
