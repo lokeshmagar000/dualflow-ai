@@ -396,8 +396,8 @@ function CineCaptions({ props, emphasis, keyStyle }: { props: V2Props; emphasis:
   const shot = [...props.shots].reverse().find((s) => s.startMs <= page.startMs);
   // Checked for the whole page, so the words never jump while they are being read.
   const topBusy = bigTexts.some((b) => b.startMs < page.endMs + 400 && b.endMs > page.startMs - 60);
-  // The two names of a split screen stand in the middle, so the words go under them.
-  const top = props.versus && page.endMs > props.versus.startMs ? "61%" : captionTop(shot?.media?.subjectZone, layout.wide, topBusy);
+  // The two names of a split screen stand at the top and the faces in the middle, so the words go low.
+  const top = props.versus && page.endMs > props.versus.startMs ? "70%" : captionTop(shot?.media?.subjectZone, layout.wide, topBusy);
   const en = props.language === "en";
   const size = (en ? 86 : 92) * layout.capScale;
   return (

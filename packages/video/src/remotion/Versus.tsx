@@ -8,8 +8,8 @@ const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
 /** The line between the sides leans: it is this far right of the middle at the top, and this far left at the bottom. */
 const LEAN = 40;
 const HALF_WIDTH = 540 + LEAN;
-/** The names and "VS" stand under the faces and above the captions. */
-const NAMES_TOP = 985;
+/** The names and "VS" stand under the topic chip and the captions stand low: lower names covered both faces (first sample). */
+const NAMES_TOP = 285;
 const VS_SIZE = 150;
 
 export function Versus({ versus, language, filter, vsAfterMs }: { versus: V2Versus; language: "ne" | "en"; filter?: string; vsAfterMs: number }) {
@@ -47,7 +47,7 @@ export function Versus({ versus, language, filter, vsAfterMs }: { versus: V2Vers
             }}
           >
             <Img src={side.media.src} style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${zoom})`, filter }} />
-            <AbsoluteFill style={{ background: "linear-gradient(to bottom, rgba(0,0,0,0.4) 0%, rgba(0,0,0,0) 18%, rgba(0,0,0,0) 40%, rgba(0,0,0,0.62) 60%, rgba(0,0,0,0.5) 100%)" }} />
+            <AbsoluteFill style={{ background: "linear-gradient(to bottom, rgba(0,0,0,0.5) 0%, rgba(0,0,0,0.4) 20%, rgba(0,0,0,0) 33%, rgba(0,0,0,0) 60%, rgba(0,0,0,0.55) 74%, rgba(0,0,0,0.5) 100%)" }} />
             <div
               style={{
                 position: "absolute",

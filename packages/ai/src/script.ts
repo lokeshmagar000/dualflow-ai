@@ -185,7 +185,7 @@ export const ScriptSchema = z.object({
       z.object({
         word: z.string().describe("ONE word of the last scene, copied letter for letter: the word that names it"),
         label: z.string().describe("Its name for the screen, target language, 1-2 words, basic form without endings"),
-        name: z.string().describe("Its English name. A person: the exact title of their English Wikipedia article. Else 1-3 plain words, the kind that lives or stands there"),
+        name: z.string().describe("Its English name. A person: the exact title of their English Wikipedia article. Else 1-3 plain words, the kind that lives or stands there: the exact species ('Chital', not 'spotted deer')"),
         kind: z.enum(["person", "animal", "place", "thing"]),
       }),
     )
