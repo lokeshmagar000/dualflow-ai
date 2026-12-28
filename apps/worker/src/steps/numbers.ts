@@ -10,7 +10,7 @@
 import { compareValue, nepaliDigits, pickTitle, surpriseNumbers, type Language } from "@dualflow/shared";
 import { fixNumbers, namesSource, namesTopic, newestCount, ON_SCREEN_LINE, ON_SUBJECT_FIT, titleFit, type CostLine, type LineToFix, type Research, type Script, type ShortPack } from "@dualflow/ai";
 import { numbersIn, unsupportedNumbers } from "@dualflow/video";
-import { numbersOf, outdatedNumbers, pageText, sentencesOf } from "../topic-numbers";
+import { isWorldCount, numbersOf, outdatedNumbers, pageText, sentencesOf } from "../topic-numbers";
 import { numberPhrase, saysStoryNumber, type StoryNumber } from "./story-number";
 
 type Scene = Script["scenes"][number];
@@ -82,7 +82,7 @@ function pageFacts(pack: ShortPack, topicTitle: string): Research["facts"] {
   const wiki = pack.pages.filter((p) => p.ref.startsWith("W") && titleFit(p.title.replace(/ - Wikipedia$/, ""), topicTitle) >= ON_SUBJECT_FIT);
   const lines = wiki.flatMap((p) => sentencesOf(p.text).map((claim) => ({ claim, sourceUrl: p.url }))).filter((f) => f.claim.length >= 25 && f.claim.length <= 300);
   const old = (text: string) => outdatedNumbers(numbersOf(text), pack, topicTitle).length > 0;
-  const good = lines.filter((f) => !old(f.claim));
+  const good = lines.filter((f) => !old(f.claim) && !isWorldCount(f.claim, topicTitle));
   const about = good.filter((f) => /\d/.test(f.claim) && namesTopic(f.claim, topicTitle));
   return [
     ...(newest ? [{ claim: `${newest.headline} (${newest.date.slice(0, 4)})`, sourceUrl: newest.url }] : []),
@@ -108,8 +108,11 @@ export function checkShortFacts<R extends Pick<Research, "facts" | "summary" | "
   const pages = pack.pages.flatMap((p) => [p.title, pageText(p)]);
   const oldIn = (text: string) => outdatedNumbers(numbersOf(text), pack, topicTitle);
   const wrongIn = (text: string) => [...unsupportedNumbers([text], pages), ...(numbersOf(text).includes(newestCount(pack, topicTitle)?.number ?? "") ? [] : oldIn(text))];
-  const kept = research.facts.filter((f) => wrongIn(f.claim).length === 0);
-  const dropped = research.facts.filter((f) => !kept.includes(f));
+  // A true number about the whole world would be told as Nepal's number, so a Nepal story does not get it.
+  const world = research.facts.filter((f) => isWorldCount(f.claim, topicTitle));
+  for (const f of world) console.log(`[facts] Removed (a count of the whole world, the story is about Nepal): ${f.claim}`);
+  const kept = research.facts.filter((f) => !world.includes(f) && wrongIn(f.claim).length === 0);
+  const dropped = research.facts.filter((f) => !kept.includes(f) && !world.includes(f));
   for (const f of dropped) console.log(`[facts] Removed (its number is in none of the pages, or it is an old count): ${f.claim}`);
   for (const f of pageFacts(pack, topicTitle)) {
     if (kept.length >= MIN_CHECKED_FACTS && kept.some((k) => /\d/.test(k.claim))) break;
@@ -123,10 +126,11 @@ export function checkShortFacts<R extends Pick<Research, "facts" | "summary" | "
   const said = [topicTitle, research.summary, ...research.visualPlan.map((s) => s.idea), ...dropped.map((f) => f.claim)];
   // The topic's own number must be in the FACTS: a page can have "200" about something else (2026-12-23, tigers).
   const notInFacts = unsupportedNumbers([topicTitle], kept.map((f) => f.claim));
-  const avoid = [...new Set([...said.flatMap(wrongIn), ...notInFacts])];
+  const worldNumbers = unsupportedNumbers(world.map((f) => f.claim), kept.map((f) => f.claim));
+  const avoid = [...new Set([...said.flatMap(wrongIn), ...notInFacts, ...worldNumbers])];
   if (avoid.length) console.log(`[facts] Numbers the script must not say: ${avoid.join(", ")}`);
   const sentences = research.summary.split(/(?<=[.!?])\s+/);
-  const summary = sentences.filter((s) => wrongIn(s).length === 0).join(" ") || kept.map((f) => f.claim).join(" ");
+  const summary = sentences.filter((s) => wrongIn(s).length === 0 && !isWorldCount(s, topicTitle)).join(" ") || kept.map((f) => f.claim).join(" ");
   return { research: { ...research, facts: kept, summary }, avoid, checked: kept.length > 0 };
 }
 

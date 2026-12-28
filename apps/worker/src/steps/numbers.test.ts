@@ -211,3 +211,13 @@ test("a number that was taken out does not leave its unit behind (Manaslu, 2026-
   assert.equal(withoutEmptyMeasure("मनास्लु आठ हजार मिटरको हिमाल हो।"), "मनास्लु आठ हजार मिटरको हिमाल हो।");
   assert.equal(withoutEmptyMeasure("Trekkers walk many kilometres a day."), "Trekkers walk many kilometres a day.");
 });
+
+test("the world's 300,000 wolves are not a fact for a Nepal story (2026-12-28)", () => {
+  const world = "The global wild grey wolf population is estimated to be 300,000.";
+  const wolf = { pages: [{ ref: "W1", url: "u", title: "Wolf - Wikipedia", text: `${world} The wolf lives in packs in cold mountains. A wolf can weigh 65 kg.` }] };
+  const r = checkShortFacts(planFor([world, "The wolf lives in packs in cold mountains"]), wolf, "Why Nepal's wolves live so high");
+  assert.ok(r.research.facts.every((f) => !/300,000/.test(f.claim)));
+  assert.ok(r.avoid.includes("300000"));
+  const compare = checkShortFacts(planFor([world]), wolf, "Nepal's wolves vs the world");
+  assert.ok(compare.research.facts.some((f) => /300,000/.test(f.claim)));
+});
