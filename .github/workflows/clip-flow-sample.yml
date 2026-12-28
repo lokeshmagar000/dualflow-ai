@@ -1,4 +1,4 @@
-# TEMPORARY (test 5): one short made by the real pipeline on an empty test database. Removed before the pull request is merged.
+# TEMPORARY (test 5): one short made by the real pipeline on an empty test database. Removed before the pull request is merged. Again.
 name: Clip flow sample
 on:
   push:
