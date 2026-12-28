@@ -43,7 +43,7 @@ Each side comes in as the voice says its name, then "VS" lands between them, and
 
 - The script AI writes the two in `choices`; `trueChoices` keeps them only when the last line is a question that says both.
 - Each photo must pass the picture check. Animals and people: the light model finds the head, and both photos are cut so that both heads
-  have the same size and height (`heads.ts`). A head that is cut off, or too big or too small in its photo = the next photo. Lakes and
+  have the same size and height (`heads.ts`). No photo with such a head after three = the best tall cut. Lakes and
   other things: the best tall cut.
 - Both sides or none. A yes/no question, a number, or one side without a sure photo = the ending from before.
 - The check of the finished video looks at it too. A fault there takes only the split screen out.

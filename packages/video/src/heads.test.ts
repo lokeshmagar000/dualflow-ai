@@ -25,10 +25,10 @@ test("a head that fills the photo, or is tiny in it, is not used", () => {
   assert.equal(headShares({ width: 3000, height: 2000, x0: 1000, y0: 1000, x1: 1040, y1: 1040 }, frame), null);
 });
 
-test("only a whole head with a sensible box counts", () => {
-  assert.deepEqual(readHead({ whole: true, box_2d: [100, 200, 300, 400] }, 1000, 2000), { width: 1000, height: 2000, x0: 200, y0: 200, x1: 400, y1: 600 });
-  assert.equal(readHead({ whole: false, box_2d: [100, 200, 300, 400] }, 1000, 2000), null);
-  assert.equal(readHead({ whole: true, box_2d: [300, 200, 100, 400] }, 1000, 2000), null);
-  assert.equal(readHead({ whole: true, box_2d: [1, 2] }, 1000, 2000), null);
+test("only a head that is (nearly) whole with a sensible box counts", () => {
+  assert.deepEqual(readHead({ cut: "little", box_2d: [100, 200, 300, 400] }, 1000, 2000), { width: 1000, height: 2000, x0: 200, y0: 200, x1: 400, y1: 600 });
+  assert.equal(readHead({ cut: "much", box_2d: [100, 200, 300, 400] }, 1000, 2000), null);
+  assert.equal(readHead({ cut: "little", box_2d: [300, 200, 100, 400] }, 1000, 2000), null);
+  assert.equal(readHead({ cut: "little", box_2d: [1, 2] }, 1000, 2000), null);
   assert.equal(readHead(null, 10, 10), null);
 });
