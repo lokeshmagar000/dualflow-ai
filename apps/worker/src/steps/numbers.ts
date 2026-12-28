@@ -33,6 +33,9 @@ export function withoutEmptyMeasure(text: string): string {
   return text.replace(/धेरै\s+(मिटर|किलोमिटर|फिट|किलो)(को|का|की)\s+/g, "").replace(/\b(of|at) many (metres|meters|kilometres|kilometers|feet)\b\s*/gi, "").trim();
 }
 
+/** "तिनको औसत वजन धेरै किलोग्राम हुन्छ" ("they weigh many kilograms", 2026-12-28) says nothing: such a rewrite is not used. */
+const EMPTY_MEASURE = /धेरै\s+(मिटर|किलोमिटर|फिट|किलो|किलोग्राम|टन|डिग्री)(?![\p{L}\p{M}])|\bmany (metres|meters|feet|kilograms|kilos|kg|pounds|tonnes|tons|degrees)\b/iu;
+
 /**
  * Put the rewritten lines in. A line is replaced only when its new text has no wrong number;
  * its pieces keep their pictures (visualQuery, mustShow), only the words change.
@@ -51,7 +54,7 @@ export function applyNumberFixes(scenes: Scene[], fixes: { order: number; parts:
       kept.push(s.order);
       return s;
     }
-    if (!text || unsupportedNumbers([text], facts).length || (story && s.order === 1 && !saysStoryNumber(text, story))) {
+    if (!text || EMPTY_MEASURE.test(text) || unsupportedNumbers([text], facts).length || (story && s.order === 1 && !saysStoryNumber(text, story))) {
       kept.push(s.order);
       return s;
     }
@@ -75,6 +78,10 @@ export function trueOnScreen(value: string, allowed: string[]): boolean {
 /** Fewer checked facts than this = true sentences from the pages are added. */
 const MIN_CHECKED_FACTS = 3;
 
+/** Another old culture: "the Roman calendar had a 10-month year" was told as a fact about Nepal's calendar (2026-12-28). */
+const ELSEWHERE = /\b(roman|rome|latin|etruscan|greek|greece|french|france|english|england|german|germany|babylonian|egyptian|egypt|european|gregorian|julian)\b/i;
+const fromElsewhere = (claim: string, topicTitle: string) => /nepal/i.test(topicTitle) && !/nepal/i.test(claim) && ELSEWHERE.test(claim) && !ELSEWHERE.test(topicTitle);
+
 /** Real sentences to use as facts, best first: the newest count, then numbers about the subject, then what it is. */
 function pageFacts(pack: ShortPack, topicTitle: string): Research["facts"] {
   const newest = newestCount(pack, topicTitle);
@@ -82,7 +89,7 @@ function pageFacts(pack: ShortPack, topicTitle: string): Research["facts"] {
   const wiki = pack.pages.filter((p) => p.ref.startsWith("W") && titleFit(p.title.replace(/ - Wikipedia$/, ""), topicTitle) >= ON_SUBJECT_FIT);
   const lines = wiki.flatMap((p) => sentencesOf(p.text).map((claim) => ({ claim, sourceUrl: p.url }))).filter((f) => f.claim.length >= 25 && f.claim.length <= 300);
   const old = (text: string) => outdatedNumbers(numbersOf(text), pack, topicTitle).length > 0;
-  const good = lines.filter((f) => !old(f.claim) && !isWorldCount(f.claim, topicTitle));
+  const good = lines.filter((f) => !old(f.claim) && !isWorldCount(f.claim, topicTitle) && !fromElsewhere(f.claim, topicTitle));
   const about = good.filter((f) => /\d/.test(f.claim) && namesTopic(f.claim, topicTitle));
   return [
     ...(newest ? [{ claim: `${newest.headline} (${newest.date.slice(0, 4)})`, sourceUrl: newest.url }] : []),

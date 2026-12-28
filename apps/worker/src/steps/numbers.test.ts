@@ -221,3 +221,16 @@ test("the world's 300,000 wolves are not a fact for a Nepal story (2026-12-28)",
   const compare = checkShortFacts(planFor([world]), wolf, "Nepal's wolves vs the world");
   assert.ok(compare.research.facts.some((f) => /300,000/.test(f.claim)));
 });
+
+test("the Roman calendar is not a fact about Nepal's calendar (2026-12-28)", () => {
+  const pack = { pages: [{ ref: "W1", url: "u", title: "Calendar - Wikipedia", text: "The Roman calendar contained remnants of a 10-month solar year. The calendar of Nepal starts in April." }] };
+  const r = checkShortFacts(planFor(["The calendar of Nepal starts in April"]), pack, "Why Nepal's calendar lives in the future");
+  assert.ok(r.research.facts.every((f) => !/Roman/.test(f.claim)));
+});
+
+test("a rewrite that only says 'many kilograms' is not used (2026-12-28)", () => {
+  const scenes = [{ order: 3, text: "तिनको औसत वजन ४५ किलोग्राम हुन्छ।", parts: [] }] as unknown as Parameters<typeof applyNumberFixes>[0];
+  const r = applyNumberFixes(scenes, [{ order: 3, parts: ["तिनको औसत वजन धेरै किलोग्राम हुन्छ।"] }], ["The mean body mass is 40 kg"]);
+  assert.deepEqual(r.kept, [3]);
+  assert.equal(applyNumberFixes(scenes, [{ order: 3, parts: ["तिनीहरू धेरै बलिया हुन्छन्।"] }], []).fixed.length, 1);
+});
