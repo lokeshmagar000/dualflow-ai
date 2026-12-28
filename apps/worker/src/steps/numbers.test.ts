@@ -260,3 +260,20 @@ test("a number told a little wrong is still corrected; years, other sizes and ot
   assert.deepEqual(swappedNumbers("The lake is 8 kilometers long.", "The lake is 8 meters long."), ["8 meters"]);
   assert.deepEqual(swappedNumbers("In 2009 only 121 were left, now 500.", "In 2009 only 121 were left."), []);
 });
+
+test("the cases of the last days: the hook gets the story's number, the other lines never do", () => {
+  const fix = (order: number, text: string, rewrite: string, plain: string, facts: string[], title: string) => {
+    const story = storyNumberFor(facts, title)!;
+    return applyNumberFixes([{ order, text, parts: [] }], [{ order, parts: [rewrite], plain: [plain] }], story.allowed, story).scenes[0]!.text;
+  };
+  const lukla = ["The runway of Lukla airport is 527 metres long.", "Lukla lies at 2,845 metres."];
+  const runway = "Lukla's 527 metre runway";
+  assert.equal(fix(1, "लुक्लाको धावनमार्ग चार सय साठी मिटर लामो छ।", "लुक्लाको धावनमार्ग पाँच सय सत्ताइस मिटर लामो छ।", "लुक्लाको धावनमार्ग छोटो छ।", lukla, runway), "लुक्लाको धावनमार्ग पाँच सय सत्ताइस मिटर लामो छ।");
+  assert.equal(fix(3, "विमानस्थल दुई हजार आठ सय साठी मिटरमा छ।", "विमानस्थल पाँच सय सत्ताइस मिटरमा छ।", "विमानस्थल पहाडको माथि छ।", lukla, runway), "विमानस्थल पहाडको माथि छ।");
+  // 55 -> 57 is a small step, but 57 counts the years the calendar is ahead, not days.
+  const calendar = ["Nepal's calendar is 57 years ahead."];
+  assert.equal(fix(4, "The fast lasts 55 days.", "The fast lasts 57 days.", "The fast lasts for weeks.", calendar, "Nepal's calendar is 57 years ahead"), "The fast lasts for weeks.");
+  // Wolf: the rewrite that only drops the number and leaves "many kilograms" loses to the plain line.
+  const wolf = [{ order: 2, text: "तिनको औसत वजन पचपन्न किलोग्राम हुन्छ।", parts: [] }];
+  assert.equal(applyNumberFixes(wolf, [{ order: 2, parts: ["तिनको औसत वजन धेरै किलोग्राम हुन्छ।"], plain: ["तिनीहरू बलिया हुन्छन्।"] }], []).scenes[0]!.text, "तिनीहरू बलिया हुन्छन्।");
+});

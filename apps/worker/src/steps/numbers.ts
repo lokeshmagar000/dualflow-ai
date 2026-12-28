@@ -71,6 +71,9 @@ export function applyNumberFixes(scenes: Scene[], fixes: NumberFix[], facts: str
       const text = parts.join(" ").replace(/\s+/g, " ").trim();
       if (!text || EMPTY_MEASURE.test(text) || unsupportedNumbers([text], facts).length || (story && s.order === 1 && !saysStoryNumber(text, story))) continue;
       const swapped = swappedNumbers(s.text, text, lead);
+      // Large numbers carry no unit here, so "55 days" -> "57 days" would look like a small correction. Outside the hook the story's
+      // own number therefore stays out completely, as since the Lukla case.
+      if (story?.lead && s.order !== 1 && !swapped.length && saysStoryNumber(text, story) && !saysStoryNumber(s.text, story)) swapped.push(story.lead);
       if (swapped.length) {
         console.log(`[numbers] scene ${s.order}: the fix put ${swapped.join(", ")} in the place of another number, not used ("${text}")`);
         continue;

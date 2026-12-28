@@ -15,6 +15,7 @@ The faults found when the full video about Muktinath was reviewed. No new settin
 | A yak for a minister's visit, dollars for rupees | The extra pictures ("broll") can land under any line | Extra pictures show only the subject and its place; rupees for money |
 | Subtitle on the route card | Captions did not know the card was there | Already fixed by PR #99 (live since 26 December); checked again here |
 | Nepali Lukla short: "the airport is at 527 m" (it is 2,860 m) | The number fix put the story's number (the runway) in the place of the height | A fix may take a number out, but never bring the story's number into a line that did not have it |
+| "King Mahendra made the park in 2009" (28 Dec; 2009 is the year of a tiger count) | Only the story's main number was stopped, not the other allowed ones | No other number or year may come in (`swappedNumbers`). Only a correction of at most 10% passes, never for a year. The same AI answer also has the line without any number, and that is used instead |
 
 The story rules are not used for news videos: there the voice must say who reported a claim.
 `CHAPTER_PLAN=off` turns off the story rules and the source check, together with the other chapter rules.
