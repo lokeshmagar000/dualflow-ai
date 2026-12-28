@@ -556,7 +556,7 @@ const SHORT_GRAPHIC_RULES = `- newsCards: 0-${SHORT_MAX_GRAPHICS} graphic, only 
 /** CLIP FLOW: the picture of another real thing cuts in on its word, then the subject's clip goes on. */
 const MENTION_RULES = (subject: string) => `- mentions: 0-${MAX_MENTIONS} entries. Whenever the narration NAMES something real that is NOT ${subject} and that a camera can film (a person, another animal,
   a place, soldiers on patrol, a forest, a tool), list it: its picture is shown when the word is spoken, then ${subject} is back on screen.
-  "name" is the exact one the story means: in a story about Nepal soldiers are "Nepal Army", never "soldiers".
+  "name" is the exact one the story means: in a story about Nepal soldiers on patrol are "Nepal Army patrol", never "soldiers".
   Never add a sentence only to have one. NOT for: ${subject} itself, a figure of speech ("as heavy as a [thing]"), a number,
   a country, or a word nobody can film (success, population, the world).
 `;
