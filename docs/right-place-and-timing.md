@@ -61,3 +61,9 @@ It took about 6 to 9 seconds for each recording.
 - By eye: the first shot, the thumbnail of the video and of every short.
 
 Not tried yet: a real video, the real photo sites, and the real picture check with its new rule.
+
+## Soldiers and police of Nepal (2026-12-29)
+
+A story without a known place of Nepal had no country check for its people. In a story about Nepal, a picture of soldiers or police is now
+used only when the photo site's own words say Nepal, or when the line itself speaks of that other country's army. When no such picture is
+found, the video shows another view of its subject. Pictures of animals and nature are not touched.

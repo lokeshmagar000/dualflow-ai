@@ -5,7 +5,7 @@
  * began with "Why". So the writer now gives 3 more title options in the SAME answer (no extra AI request), and this
  * plain code picks the best one.
  */
-import { contentRules, hasComparison, namesSubject, numbersOf } from "./content-rules";
+import { contentRules, hasComparison, namesSubject, numbersOf, saysSize } from "./content-rules";
 
 type Env = Record<string, string | undefined>;
 const envOf = (): Env => (globalThis as { process?: { env: Env } }).process?.env ?? {};
@@ -71,6 +71,8 @@ export type TitleContext = {
   known?: Set<string>;
   /** The video is about Nepal: a title that says so wins ("15 minutes ahead of India" did not, 2026-12-24). */
   nepal?: boolean;
+  /** The topic has no number of its own: a number earns nothing, a height or length loses (2026-12-29). */
+  numberFree?: boolean;
 };
 
 const SAYS_NEPAL = /nepal|नेपाल/i;
@@ -93,7 +95,8 @@ export function scoreTitle(title: string, ctx: TitleContext = {}): number {
   if (length < 10) score -= 10;
   if (wordCount(title) < 4) score -= 3;
   if (isYearFirst(title)) score -= 5;
-  if (surpriseNumbers(title).length) score += titleProblems(title).includes("number too late") ? 1 : 4;
+  if (ctx.numberFree) score -= saysSize(title) ? 4 : 0;
+  else if (surpriseNumbers(title).length) score += titleProblems(title).includes("number too late") ? 1 : 4;
   if (hasComparison(title)) score += 1;
   if (ctx.subject?.length && namesSubject(title, ctx.subject)) score += 2;
   if (ctx.nepal && SAYS_NEPAL.test(title)) score += 2;

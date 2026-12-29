@@ -165,13 +165,19 @@ export function namesSubject(text: string, subject: string[]): boolean {
 }
 
 export type HookScore = { text: string; score: number; reasons: string[] };
+/** `numberFree` = the topic has no number of its own (2026-12-29): a number earns nothing, a height or length loses. */
+export type HookOptions = { subject?: string[]; numberFree?: boolean };
+
+const SIZE_UNIT = /(?:^|[\s\d०-९-])(m|met(?:er|re)s?|ft|feet|मिटर|फिट)(?![a-z])/iu;
+/** "8,586 meters high", "आठ हजार मिटर": a line that gives a height or a length. */
+export const saysSize = (text: string): boolean => hasNumber(text) && SIZE_UNIT.test(text);
 
 /**
  * Score one hook sentence with fixed rules (higher is better). What our winners had:
  *   the number or comparison early (+4 in the first 4 words, +2 later), short (+3 up to 8 words),
  *   the subject named (+2), no slow opener (-10).
  */
-export function scoreHook(text: string, opts: { subject?: string[] } = {}): HookScore {
+export function scoreHook(text: string, opts: HookOptions = {}): HookScore {
   const reasons: string[] = [];
   const clean = text.normalize("NFC").trim();
   const words = clean.split(/\s+/).filter(Boolean);
@@ -186,7 +192,12 @@ export function scoreHook(text: string, opts: { subject?: string[] } = {}): Hook
     reasons.push("too long");
   }
   const first4 = words.slice(0, 4).join(" ");
-  if (hasNumber(first4)) {
+  if (opts.numberFree) {
+    if (saysSize(clean)) {
+      score -= 4;
+      reasons.push("a height or length that is not the story");
+    }
+  } else if (hasNumber(first4)) {
     score += 4;
     reasons.push("number first");
   } else if (hasNumber(clean)) {
@@ -214,7 +225,7 @@ export function scoreHook(text: string, opts: { subject?: string[] } = {}): Hook
 }
 
 /** The best hook of the options (ties keep the earlier one). Null when there are none. */
-export function pickBestHook(options: string[], opts: { subject?: string[] } = {}): HookScore | null {
+export function pickBestHook(options: string[], opts: HookOptions = {}): HookScore | null {
   let best: HookScore | null = null;
   for (const o of options) {
     if (!o?.trim()) continue;
@@ -224,9 +235,9 @@ export function pickBestHook(options: string[], opts: { subject?: string[] } = {
   return best;
 }
 
-/** A hook that our winners would accept: it has a number or a comparison, and no slow opener. */
-export function hookIsStrong(text: string): boolean {
-  return (hasNumber(text) || hasComparison(text)) && !SLOW_OPENERS.test(text);
+/** A hook that our winners would accept: it has a number or a comparison (not asked of a `numberFree` story), and no slow opener. */
+export function hookIsStrong(text: string, numberFree = false): boolean {
+  return (numberFree || hasNumber(text) || hasComparison(text)) && !SLOW_OPENERS.test(text);
 }
 
 /* ---------------------------------------------------------------- 4. hashtags and captions */
@@ -666,9 +677,10 @@ const EVERYDAY_NE = /(भन्दा\s*(बढी|धेरै|ठूलो|अ
  *   - (2026-12-10, owner's Sherpa sample) an everyday-life comparison in its first 10 words, in a hook of
  *     at most 18 words: "He has stood on top of the world more times than most people have flown in a plane."
  */
-export function hookSaysSurpriseFirst(text: string): boolean {
+export function hookSaysSurpriseFirst(text: string, numberFree = false): boolean {
   const clean = text.normalize("NFC").trim();
   if (!clean || TELL_OPENERS.test(clean)) return false;
+  if (numberFree) return true; // the check below looks for a number or a record, which this story does not have
   const words = clean.split(/\s+/);
   const first4 = words.slice(0, 4).join(" ");
   if (hasNumber(first4) || RECORD_EN.test(first4) || RECORD_NE.test(first4)) return true;
@@ -711,10 +723,10 @@ export function isDateHistoryTopic(text: string): boolean {
 export const TOO_SHORT = "too short";
 
 /** What the fix list still finds wrong in a short's narration (empty = fine). */
-export function retentionProblems(opts: { lines: string[]; language: Language }): string[] {
+export function retentionProblems(opts: { lines: string[]; language: Language; numberFree?: boolean }): string[] {
   const out: string[] = [];
   const label = hookRulesOn() ? hookLabelProblem(opts.lines[0] ?? "") : "";
-  if (!hookSaysSurpriseFirst(opts.lines[0] ?? "")) out.push("the hook does not say the surprise first");
+  if (!hookSaysSurpriseFirst(opts.lines[0] ?? "", opts.numberFree)) out.push("the hook does not say the surprise first");
   else if (label) out.push(label);
   const words = spokenWordCount(opts.lines);
   if (words > RETENTION_MAX_WORDS[opts.language]) out.push(`too long (${words} words, max ${RETENTION_MAX_WORDS[opts.language]})`);

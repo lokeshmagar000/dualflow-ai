@@ -11,7 +11,7 @@ import { compareValue, nepaliDigits, pickTitle, surpriseNumbers, type Language }
 import { fixNumbers, namesSource, namesTopic, newestCount, ON_SCREEN_LINE, ON_SUBJECT_FIT, titleFit, type CostLine, type LineToFix, type NumberFix, type Research, type Script, type ShortPack } from "@dualflow/ai";
 import { numbersIn, unsupportedNumbers } from "@dualflow/video";
 import { isWorldCount, numbersOf, outdatedNumbers, pageText, sentencesOf } from "../topic-numbers";
-import { numberPhrase, saysStoryNumber, type StoryNumber } from "./story-number";
+import { numberPhrase, saysStoryNumber, trueDescription, type StoryNumber } from "./story-number";
 
 type Scene = Script["scenes"][number];
 
@@ -69,7 +69,7 @@ export function applyNumberFixes(scenes: Scene[], fixes: NumberFix[], facts: str
     for (const version of [fix.parts, fix.plain ?? []]) {
       const parts = version.map(withoutEmptyMeasure);
       const text = parts.join(" ").replace(/\s+/g, " ").trim();
-      if (!text || EMPTY_MEASURE.test(text) || unsupportedNumbers([text], facts).length || (story && s.order === 1 && !saysStoryNumber(text, story))) continue;
+      if (!text || EMPTY_MEASURE.test(text) || unsupportedNumbers([text], story && s.order === 1 ? story.headline : facts).length || (story && s.order === 1 && !saysStoryNumber(text, story))) continue;
       const swapped = swappedNumbers(s.text, text, lead);
       // Large numbers carry no unit here, so "55 days" -> "57 days" would look like a small correction. Outside the hook the story's
       // own number therefore stays out completely, as since the Lukla case.
@@ -137,7 +137,15 @@ export function checkShortFacts<R extends Pick<Research, "facts" | "summary" | "
 ): { research: R; avoid: string[]; checked: boolean } {
   const pages = pack.pages.flatMap((p) => [p.title, pageText(p)]);
   const oldIn = (text: string) => outdatedNumbers(numbersOf(text), pack, topicTitle);
-  const wrongIn = (text: string) => [...unsupportedNumbers([text], pages), ...(numbersOf(text).includes(newestCount(pack, topicTitle)?.number ?? "") ? [] : oldIn(text))];
+  // The AI gets the start of an article and its best sentences; a true fact can stand in the rest (2026-12-29). There, ONE
+  // sentence must have all numbers of the claim: somewhere in a long article there is nearly every number.
+  // Not when the news has a newer count: the long article may still have the old one.
+  const rest = newestCount(pack, topicTitle) ? [] : pack.pages.flatMap((p) => (p.full ? sentencesOf(p.full) : []));
+  const notInPages = (text: string) => {
+    const missing = unsupportedNumbers([text], pages);
+    return missing.length && rest.some((s) => !unsupportedNumbers([text], [s]).length) ? [] : missing;
+  };
+  const wrongIn = (text: string) => [...notInPages(text), ...(numbersOf(text).includes(newestCount(pack, topicTitle)?.number ?? "") ? [] : oldIn(text))];
   // A true number about the whole world would be told as Nepal's number, so a Nepal story does not get it.
   const world = research.facts.filter((f) => isWorldCount(f.claim, topicTitle));
   for (const f of world) console.log(`[facts] Removed (a count of the whole world, the story is about Nepal): ${f.claim}`);
@@ -182,7 +190,7 @@ function onScreenLines(s: OnScreen): { order: number; parts: string[] }[] {
 export function agreeNumbers(script: Pick<Script, "scenes" | "title" | "thumbnailHeadline"> & Partial<Pick<Script, "titleOptions" | "topicChip">>, language: Language, story?: StoryNumber | null): void {
   const spoken = script.scenes.map((s) => s.text);
   // STORY NUMBER: the title may only have the number both languages share, also when the voice says another one.
-  const unsaid = (text: string) => [...new Set([...unsupportedNumbers([text], spoken), ...(story ? unsupportedNumbers([text], story.allowed) : [])])];
+  const unsaid = (text: string) => [...new Set([...unsupportedNumbers([text], spoken), ...(story ? unsupportedNumbers([text], story.headline) : [])])];
   if (story && !saysStoryNumber(script.title, story)) {
     const shared = (script.titleOptions ?? []).filter((t) => t.trim() && !unsaid(t).length && saysStoryNumber(t, story));
     if (shared.length) {
@@ -218,15 +226,17 @@ export async function fixScriptNumbers(script: Pick<Script, "scenes" | "cards">,
   const allowed = story ? story.allowed : facts;
   script.cards = trueCards(script.cards, allowed);
   if (script.cards.length < before) console.log(`[numbers] ${language}: dropped ${before - script.cards.length} card(s) with a number not in the facts`);
-  const wrong = linesWithWrongNumbers(script.scenes, allowed);
+  // The opening texts of both languages may only say the same few numbers (story.headline).
+  const allowedIn = (order: number) => (story && (order === 1 || (order >= ON_SCREEN_LINE && order < ON_SCREEN_LINE + 3)) ? story.headline : allowed);
   const hook = script.scenes.find((s) => s.order === 1);
+  const wrong = [...(hook ? linesWithWrongNumbers([hook], allowedIn(1)) : []), ...linesWithWrongNumbers(script.scenes.filter((s) => s.order !== 1), allowed)];
   if (story && hook && !saysStoryNumber(hook.text, story)) {
     const line = wrong.find((l) => l.order === 1);
     if (line) line.say = story.lead;
     else wrong.unshift({ order: 1, parts: hook.parts.length ? hook.parts.map((p) => p.text) : [hook.text], numbers: [], say: story.lead });
   }
   for (const line of onScreen ? onScreenLines(onScreen) : []) {
-    const numbers = unsupportedNumbers(line.parts, allowed);
+    const numbers = unsupportedNumbers(line.parts, allowedIn(line.order));
     if (numbers.length) wrong.push({ ...line, numbers });
   }
   const sourceLines = opts.noSources ? script.scenes.filter((s) => namesSource(s.text)) : [];
@@ -253,7 +263,7 @@ export async function fixScriptNumbers(script: Pick<Script, "scenes" | "cards">,
     // The title, headline and hook lines are about the story's number; the description tells the other facts too.
     const lead = line.order < ON_SCREEN_LINE + 3 ? story?.lead : undefined;
     const before = wrong.find((w) => w.order === line.order)?.parts.join(" ") ?? "";
-    const good = [line.parts, line.plain ?? []].find((p) => p.length && !unsupportedNumbers(p, allowed).length && !swappedNumbers(before, p.join(" "), lead).length);
+    const good = [line.parts, line.plain ?? []].find((p) => p.length && !unsupportedNumbers(p, allowedIn(line.order)).length && !swappedNumbers(before, p.join(" "), lead).length);
     if (!good) continue; // still wrong: the old text stays and is reported below
     const [first = ""] = good;
     if (line.order === ON_SCREEN_LINE) onScreen!.title = first;
@@ -268,4 +278,15 @@ export async function fixScriptNumbers(script: Pick<Script, "scenes" | "cards">,
       (result.kept.length || wrong.length > result.fixed.length ? `, still wrong: scene ${wrong.map((w) => w.order).filter((o) => !result.fixed.includes(o)).join(", ")}` : ""),
   );
   return answer.costs;
+}
+
+/**
+ * The posted description of a full video or a person short: a sentence with a number the facts do not have is left out
+ * (free, no AI request). Until 2026-12-29 nothing checked it there; normal shorts do this in keepStoryNumber.
+ */
+export function fixDescription(script: Pick<Script, "title" | "description">, language: Language, facts: string[]): void {
+  const better = trueDescription(script.description, script.title, facts);
+  if (better === script.description) return;
+  console.log(`[numbers] ${language}: the description had a number the facts do not have, now "${better.replace(/\n/g, " / ")}"`);
+  script.description = better;
 }

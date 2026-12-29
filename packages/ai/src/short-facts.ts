@@ -18,6 +18,8 @@ export type FactPage = {
   url: string;
   title: string;
   text: string;
+  /** The article as long as we read it, when it is about the subject itself. Not sent to the AI; only to check a fact with. */
+  full?: string;
 };
 export type ShortPack = { pages: FactPage[] };
 
@@ -162,7 +164,7 @@ export function usefulText(text: string, title: string, max = MAX_CHARS): string
 export async function fetchShortPack(title: string): Promise<ShortPack | null> {
   const searches = shortSearches(title);
   if (!searches.length) return null;
-  const articles: { title: string; text: string }[] = [];
+  const articles: { title: string; text: string; full?: string }[] = [];
   const tried = new Set<string>();
   // One article per search: the title's own words can find an odd page, the plain subject finds the main one.
   // Wikipedia needs every word on the page, so "tahr leap Nepal" found only "Snow leopard" (2026-12-25) and the video gave
@@ -185,7 +187,7 @@ export async function fetchShortPack(title: string): Promise<ShortPack | null> {
         return null;
       });
       if (!page || !aboutTopic(page, title)) continue;
-      articles.push({ title: page.title, text: usefulText(page.text, title) });
+      articles.push({ title: page.title, text: usefulText(page.text, title), ...(titleFit(page.title, title) >= ON_SUBJECT_FIT ? { full: page.text } : {}) });
       break;
     }
   }
@@ -205,7 +207,7 @@ export async function fetchShortPack(title: string): Promise<ShortPack | null> {
   if (!articles.length) return null;
   return {
     pages: [
-      ...articles.map((a, i) => ({ ref: `W${i + 1}`, url: wikiUrl(a.title), title: `${a.title} - Wikipedia`, text: a.text })),
+      ...articles.map((a, i) => ({ ref: `W${i + 1}`, url: wikiUrl(a.title), title: `${a.title} - Wikipedia`, text: a.text, ...(a.full ? { full: a.full } : {}) })),
       ...headlines.map((h, i) => ({
         ref: `N${i + 1}`,
         url: h.url,

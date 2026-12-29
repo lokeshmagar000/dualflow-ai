@@ -72,6 +72,22 @@ function fromSomewhereElse(tags: string, line: string): boolean {
   return WHOLE_PLACE.test(tags) && !CLOSE_THING.test(tags);
 }
 
+/** People whose clothes say which country they are from. */
+const IN_UNIFORM = /\b(soldiers?|army|armies|military|troops?|infantry|paratroopers?|commandos?|regiments?|battalions?|militia|police(m[ae]n|wom[ae]n)?|cops?|sergeants?|border guards?|honou?r guards?)\b/i;
+
+/**
+ * "Nepali soldier" showed a soldier of another army (owner, 2026-12-29): a story without a known place of Nepal had no
+ * country check. In a story about Nepal, soldiers and police must be tagged Nepal by the photo site. Only when the line
+ * itself speaks of another country ("the British army") may its people show. Animals and nature are not touched.
+ */
+export function foreignUniform(tags: string, line: string, topic: string): boolean {
+  if (!isNepalTopic(`${topic} ${line}`) || !IN_UNIFORM.test(tags)) return false;
+  if (isNepalTopic(tags) || placesNamed(tags).length) return false;
+  const said = line.toLowerCase();
+  const countries = [...tags.matchAll(OTHER_COUNTRIES)].map((m) => m[0].toLowerCase());
+  return !(countries.length && countries.every((c) => said.includes(c)));
+}
+
 /** True when this picture may not be used. `line` = the search words and what the picture must show. */
 export function wrongPlace(tags: string, line: string, right: RightPlace | undefined): boolean {
   const said = placesNamed(line);
