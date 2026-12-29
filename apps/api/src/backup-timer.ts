@@ -29,7 +29,7 @@
  * and it never adds extra videos: the run itself still checks the daily limit and the Auto switch.
  */
 import { prisma, shortStoriesMadeSince } from "@dualflow/db";
-import { fullVideosInQueue, RESTING_MARK } from "@dualflow/queue";
+import { fullVideosInQueue, RESTING_MARK, scriptStoreOn, waitingScripts } from "@dualflow/queue";
 import { githubRunConfigured, latestPipelineRuns, triggerPipelineRun } from "./github";
 
 /**
@@ -197,6 +197,12 @@ async function nightTick(now: Date): Promise<TickResult> {
   if (today >= due) {
     if (weeklyFullWindow(timeZone, now)) return weeklyFullTick(ws.id, now);
     return { started: false, reason: `today has ${today} of ${due} due` };
+  }
+
+  // SCRIPT STORE on and empty: a run would make nothing, so do not start one again and again.
+  if ((await scriptStoreOn(ws.id)) && !(await waitingScripts(ws.id))) {
+    if (weeklyFullWindow(timeZone, now)) return weeklyFullTick(ws.id, now); // the weekly full video does not use the store
+    return { started: false, reason: "the script list is empty" };
   }
 
   const recent = await prisma.auditLog.findFirst({

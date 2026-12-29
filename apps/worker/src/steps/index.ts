@@ -72,6 +72,7 @@ import {
 } from "../budget";
 import { planStory } from "../publishing";
 import { planShots, type ScenePart } from "./shots";
+import { researchFromStore, scriptFromStore } from "./stored-script";
 import { HALF, cropHead, cropPhoto, findHead, headShares, matchHeads, type Head, aimPhoto, cutHalf, versusTimes, goodClipParts, skipBlack, cinemaOn, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, planCamera, qcSummary, qualityCheck, shotTypeOf } from "@dualflow/video";
 import { devanagariShare, wikipediaText } from "@dualflow/ai";
 import { agreeNumbers, checkShortFacts, fixDescription, fixScriptNumbers, trueCards, trueOnScreen } from "./numbers";
@@ -106,6 +107,8 @@ async function then(data: PipelineJobData, next: JobName) {
 const research: Step = async ({ storyId, run = 1 }) => {
   const story = await prisma.story.findUniqueOrThrow({ where: { id: storyId }, include: { topic: true } });
   await assertBudget(story.workspaceId);
+  // SCRIPT STORE: a story made from a pasted script has its facts and pictures already.
+  if (await researchFromStore(story, (person) => checkPersonPhotos(story, person))) return fanOut(storyId, run, JOB_NAMES.script);
   // PERSON FIRST: every path (night shorts, full videos, your own ideas, Retry) starts here, so a person
   // without a real photo stops the video before any research request.
   const { person: topicPerson, check: earlyCheck } = await personBeforeResearch(story);
@@ -265,6 +268,8 @@ const script: Step = async (data) => {
   });
   const { story } = variant;
   await assertBudget(story.workspaceId);
+  // SCRIPT STORE: the approved words, unchanged, no AI.
+  if (await scriptFromStore(story.id, variant)) return then(data, JOB_NAMES.voice);
   await assertGeminiQuota(story.workspaceId, 1); // one script = 1 request
   await prisma.variant.update({ where: { id: variant.id }, data: { status: "GENERATING", lastError: null } });
 

@@ -5,14 +5,23 @@
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
-  "exports": { ".": "./src/index.ts" },
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/*.test.ts"
+    "test": "tsx --test src/*.test.ts",
+    "build:tool": "esbuild src/script-pack.ts --bundle --platform=node --format=esm --target=node20 --outfile=../../tools/script-pack/dualflow.mjs"
   },
   "dependencies": {
     "@dualflow/db": "workspace:*",
-    "@dualflow/shared": "workspace:*"
+    "@dualflow/shared": "workspace:*",
+    "zod": "^3.25.76"
   },
-  "devDependencies": { "@types/node": "^22.10.2", "tsx": "^4.19.2", "typescript": "^5.7.2" }
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
 }

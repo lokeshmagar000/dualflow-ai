@@ -15,6 +15,8 @@
  *      TOPIC TEST: every second one comes from a list of 10 topics with a new angle, until the
  *      list is used up (packages/ai/src/topic-test.ts).
  *
+ * SCRIPT STORE on (dashboard, Scripts page): none of the above. The stories come only from the pasted scripts.
+ *
  * Auto mode switch (dashboard, Ideas page): when you turn it OFF, scheduled runs add nothing.
  * The "Generate now" button sets AUTO_FORCE=true: it adds one story even when Auto mode
  * is off or it is not a night slot. It still keeps the daily limit (owner's rule 2026-12-07:
@@ -39,15 +41,16 @@
  * (it can never finish): it is marked as failed so it stops blocking new videos.
  */
 import { prisma, recordStoryMade, shortStoriesMadeSince } from "@dualflow/db";
-import { enqueue, isResting } from "@dualflow/queue";
-import { GEMINI_REQUESTS_PER_STORY, GROWTH_CATEGORY, JOB_NAMES, LANGUAGES } from "@dualflow/shared";
+import { enqueue, isResting, makeStoryFromScript, nextScript, openScript, scriptProblem, scriptStoreOn, waitingScripts } from "@dualflow/queue";
+import { GEMINI_REQUESTS_PER_STORY, GROWTH_CATEGORY, JOB_NAMES, LANGUAGES, onSubjectOn } from "@dualflow/shared";
+import { stockProvider } from "@dualflow/video";
 import { aiProvider, currentQuotaDayStart, firstUsable, geminiCounted, nextQuotaReset, RECENT_TOPICS, suggestTopic, testTopicsForTurn, topicNotes, turnTitles } from "@dualflow/ai";
 import { calendarNote, growthSettings, nextSeriesEpisode, WORLD_SERIES } from "./growth-topic";
 import { geminiDailyLimit } from "./budget";
 import { createPoliticsTopic, isPoliticsTurn, politicsSettings } from "./politics-topic";
 import { applyDashboardAiChoice } from "./ai-choice";
 import { personFirstCheck } from "./person-first";
-import { subjectPictureCheck } from "./subject-pictures";
+import { subjectPictureCheck, subjectPictureProblem } from "./subject-pictures";
 import { topicNumberCheck } from "./topic-numbers";
 
 /** Midnight of today in the given time zone, as a UTC Date. */
@@ -68,6 +71,40 @@ export function startOfLocalDay(timeZone: string, now = new Date()): Date {
   const offsetMs = localAsUtc - Math.floor(now.getTime() / 1000) * 1000;
   const localMidnightAsUtc = Date.UTC(get("year"), get("month") - 1, get("day"));
   return new Date(localMidnightAsUtc - offsetMs);
+}
+
+/**
+ * SCRIPT STORE: adds up to `room` stories from the waiting scripts. The AI never fills an empty store: no script = no short.
+ * A script whose subject has too few free photos is set aside with the reason, and the next one is tried.
+ * Returns how many were added.
+ */
+export async function addFromStore(workspaceId: string, room: number, pictureProblem: typeof subjectPictureProblem | null = onSubjectOn() && stockProvider() ? subjectPictureProblem : null): Promise<number> {
+  let added = 0;
+  while (added < room) {
+    const row = await nextScript(workspaceId);
+    if (!row) break;
+    let problem = "";
+    try {
+      const script = openScript(row);
+      problem = (await pictureProblem?.({ title: script.topic, subject: script.subject })) ?? "";
+      if (problem) problem = `The free photo sites have too few pictures: this script ${problem}.`;
+    } catch (err) {
+      problem = (err as Error).message;
+    }
+    if (problem) {
+      await scriptProblem(row.id, problem);
+      console.log(`::warning title=Script set aside::"${row.topic}": ${problem}`);
+      continue;
+    }
+    const story = await makeStoryFromScript(workspaceId, row.id);
+    if (!story) continue; // another run took it a moment ago
+    added++;
+    console.log(`Automatic story added: "${story.title}" (from your scripts)`);
+  }
+  const left = await waitingScripts(workspaceId);
+  if (added < room) console.log(`::warning title=No script left::${added} of ${room} videos started. Your script list is empty: add new scripts on the Scripts page.`);
+  else console.log(`${left} script(s) still waiting.`);
+  return added;
 }
 
 /**
@@ -178,8 +215,14 @@ async function main() {
     return;
   }
 
-  const politics = await politicsSettings(workspace.id);
   const politicsWanted = (process.env.POLITICS_SERIES ?? "").trim(); // "Generate politics video now"
+  // SCRIPT STORE (Scripts page): when it is on, the stories come only from the scripts the owner approved.
+  if (!politicsWanted && (await scriptStoreOn(workspace.id))) {
+    await addFromStore(workspace.id, room);
+    return;
+  }
+
+  const politics = await politicsSettings(workspace.id);
 
   for (let i = 0; i < room; i++) {
     const politicsTurn =

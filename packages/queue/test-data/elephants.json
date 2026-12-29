@@ -1,0 +1,210 @@
+{
+ "format": "dualflow-scripts/1",
+ "count": 1,
+ "scripts": [
+  {
+   "id": "nepal-wild-elephants",
+   "kind": "animal",
+   "topic": "Why some of Nepal's wild elephants are guests from India",
+   "subject": "wild Asian elephants",
+   "place": "Terai lowlands, Nepal",
+   "people": "",
+   "person": "",
+   "mood": "wonder",
+   "grade": "wildlife",
+   "opening": {
+    "show": "One wild Asian elephant with tusks standing in green grass by a river, no rider and no chain",
+    "search": "wild asian elephant tusker"
+   },
+   "extraPictures": [
+    {
+     "show": "A young Asian elephant walking close to its mother",
+     "search": "asian elephant baby mother"
+    },
+    {
+     "show": "Wild Asian elephants drinking or bathing in a river",
+     "search": "asian elephants bathing river"
+    }
+   ],
+   "facts": [
+    {
+     "claim": "Nepal's government action plan, published in 2025, estimates about 230 wild elephants, but that estimate rests on older survey work from 2018 and 2019.",
+     "sources": [
+      "https://www.ntnc.org.np/sites/default/files/doc_publication/2025-05/Elephant_Action%20Plan_Nepal_2025_2035_.pdf",
+      "https://risingnepaldaily.com/news/64132",
+      "https://agris.fao.org/search/en/records/675991e7c7a957febdfca31f"
+     ],
+     "note": "True for: 2018-2019. All sources go back to one count or one study."
+    },
+    {
+     "claim": "Besides the elephants estimated to live in Nepal, about 150 more come from India each year.",
+     "sources": [
+      "https://www.ntnc.org.np/sites/default/files/doc_publication/2025-05/Elephant_Action%20Plan_Nepal_2025_2035_.pdf",
+      "https://myrepublica.nagariknetwork.com/news/349-people-killed-in-elephant-attacks-over-24-years-in-nepal-21-75.html",
+      "https://kathmandupost.com/national/2022/08/12/number-of-elephants-increase-in-nepal-study-shows"
+     ],
+     "note": "True for: 2025. All sources go back to one count or one study."
+    },
+    {
+     "claim": "Elephants still follow traditional routes, but settlements and farms now occupy parts of them.",
+     "sources": [
+      "https://kathmandupost.com/national/2026/11/16/six-wild-elephants-die-in-two-months-raising-conservation-concerns",
+      "https://www.ntnc.org.np/sites/default/files/doc_publication/2025-05/Elephant_Action%20Plan_Nepal_2025_2035_.pdf",
+      "https://english.khabarhub.com/2025/12/490496/"
+     ],
+     "note": "True for: 2026."
+    }
+   ],
+   "scenes": [
+    {
+     "purpose": "hook",
+     "ne": "नेपालमा देखिने सबै जंगली हात्ती नेपाली होइनन्। केही त भारतबाट आएका पाहुना हुन्।",
+     "en": "Not every wild elephant you see in Nepal is Nepali. Some are guests from India.",
+     "facts": [
+      2
+     ],
+     "picture": {
+      "show": "One wild Asian elephant with tusks in tall green grass, no people",
+      "search": "asian elephant tusker grass",
+      "backup": "asian elephant",
+      "other": "asian elephants walking in line",
+      "shot": "wide"
+     }
+    },
+    {
+     "purpose": "point",
+     "ne": "सन् दुई हजार उन्नाइस सम्मको सर्वेक्षणअनुसार नेपालमै बस्ने जंगली हात्ती करिब दुई सय तीस छन् भन्ने अनुमान छ।",
+     "en": "Surveys up to twenty nineteen gave an estimate of about two hundred thirty wild elephants living in Nepal.",
+     "facts": [
+      1
+     ],
+     "picture": {
+      "show": "A herd of wild Asian elephants with calves in open grassland",
+      "search": "asian elephant herd grassland",
+      "backup": "elephant herd",
+      "other": "asian elephant calf with mother",
+      "shot": "aerial"
+     }
+    },
+    {
+     "purpose": "example",
+     "ne": "त्यसमाथि हरेक वर्ष भारतबाट करिब एक सय पचास हात्ती हिँडेरै आउँछन्।",
+     "en": "And each year, about one hundred fifty more walk in from India.",
+     "facts": [
+      2
+     ],
+     "picture": {
+      "show": "Wild Asian elephants walking one behind the other across open ground or a river bed",
+      "search": "asian elephants walking line",
+      "backup": "elephants walking",
+      "other": "elephants crossing river",
+      "shot": "tracking"
+     }
+    },
+    {
+     "purpose": "open_loop",
+     "ne": "सिमाना हाम्रो रेखा हो, उनीहरूको होइन।",
+     "en": "The border is our line, not theirs.",
+     "facts": [],
+     "picture": {
+      "show": "Wild Asian elephants meeting or crossing at a shallow, wide river",
+      "search": "asian elephants river crossing",
+      "backup": "elephants river",
+      "other": "elephants touching trunks",
+      "shot": "wide"
+     }
+    },
+    {
+     "purpose": "example",
+     "ne": "हात्ती अझै पुरानै बाटो हिँड्छन्, तर त्यो बाटोका केही भागमा अहिले बस्ती र खेत छन्।",
+     "en": "Elephants still follow old routes, but homes and farms now cover parts of them.",
+     "facts": [
+      3
+     ],
+     "picture": {
+      "show": "A rice field with village houses beside it in the flat lowlands of Nepal, no mountains close by",
+      "search": "nepal terai rice field village",
+      "backup": "nepal rice field",
+      "other": "asian elephant forest path",
+      "shot": "wide"
+     }
+    },
+    {
+     "purpose": "payoff",
+     "ne": "त्यसैले तपाईंले देखेको जंगली हात्ती यहीँको हुन सक्छ, वा छिमेकबाट आएको पाहुना।",
+     "en": "So the wild elephant you see could be a local, or a guest from next door.",
+     "facts": [
+      1,
+      2
+     ],
+     "picture": {
+      "show": "Close view of the head and eye of one wild Asian elephant",
+      "search": "asian elephant face close up",
+      "backup": "asian elephant portrait",
+      "other": "asian elephants at sunset",
+      "shot": "close"
+     }
+    }
+   ],
+   "ne": {
+    "title": "नेपालका हात्ती: बासिन्दा र पाहुना",
+    "description": "सन् 2018 र 2019 को सर्वेक्षणअनुसार नेपालमा बस्ने जंगली हात्ती करिब 230 रहेको अनुमान छ। हरेक वर्ष भारतबाट करिब 150 हात्ती आउँछन्।",
+    "hashtags": [
+     "#Nepal",
+     "#नेपाल",
+     "#हात्ती",
+     "#Wildlife",
+     "#NepalFacts"
+    ],
+    "thumbnail": "बासिन्दा कि पाहुना?",
+    "question": "तपाईंले जंगली हात्ती देख्नुभएको छ? कहाँ देख्नुभयो, लेख्नुहोस्।",
+    "hookLines": [
+     "सबै जंगली हात्ती",
+     "नेपाली होइनन्"
+    ],
+    "hookHighlight": 1,
+    "topicChip": "नेपालका जंगली हात्ती",
+    "emphasis": [
+     "पाहुना",
+     "अनुमान",
+     "भारतबाट",
+     "सिमाना",
+     "बस्ती",
+     "यहीँको"
+    ],
+    "popText": "नेपालमै बस्ने",
+    "payoffText": "यहीँको कि पाहुना?"
+   },
+   "en": {
+    "title": "Nepal's Elephants: Locals and Guests",
+    "description": "About 230 wild elephants are estimated to live in Nepal, based on surveys from 2018 and 2019. About 150 more come from India each year.",
+    "hashtags": [
+     "#Nepal",
+     "#Elephants",
+     "#Wildlife",
+     "#India",
+     "#NepalFacts"
+    ],
+    "thumbnail": "Local or guest?",
+    "question": "Have you ever seen a wild elephant? Tell us where.",
+    "hookLines": [
+     "Not every elephant",
+     "here is Nepali"
+    ],
+    "hookHighlight": 1,
+    "topicChip": "Nepal's wild elephants",
+    "emphasis": [
+     "guests",
+     "estimate",
+     "India",
+     "border",
+     "homes",
+     "local"
+    ],
+    "popText": "living in Nepal",
+    "payoffText": "Local or guest?"
+   },
+   "lock": "d3c94e809895fafd"
+  }
+ ]
+}

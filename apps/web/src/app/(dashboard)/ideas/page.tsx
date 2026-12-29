@@ -37,6 +37,12 @@ export default async function IdeasPage() {
     <>
       <PageHeader title="Ideas & auto mode" subtitle="The AI makes videos by itself. Your own ideas go first." />
 
+      {auto?.scripts?.on && (
+        <Notice title="Short videos come from your scripts now" action={<Link href="/scripts" className="btn">Open Scripts</Link>}>
+          {auto.scripts.waiting} waiting. The ideas, numbered series and news series below are not used at night while the script list is on. &quot;Make video&quot; on an idea and the weekly full video still work, with the AI writer.
+        </Notice>
+      )}
+
       {auto ? <AutoCard auto={auto} /> : (
         <Notice tone="warn" title="Auto mode controls are not available">
           The API server runs an older version. Redeploy it on Render, or turn on one server mode (see Settings).
@@ -131,7 +137,7 @@ function AutoCard({ auto }: { auto: AutoStatus }) {
           ) : (
             <p className="text-fg2">No automatic runs while auto mode is off.</p>
           )}
-          {auto.waitingIdeas > 0 && (
+          {auto.waitingIdeas > 0 && !auto.scripts?.on && (
             <p className="mt-0.5 text-[13px] text-fg3">First it makes your {auto.waitingIdeas} waiting idea{auto.waitingIdeas === 1 ? "" : "s"}, then AI topics.</p>
           )}
         </div>

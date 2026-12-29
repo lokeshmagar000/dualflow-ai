@@ -431,8 +431,52 @@ export interface AutoStatus {
   generateNowAvailable: boolean; // false = GITHUB_DISPATCH_TOKEN not set on the dashboard host
   pipelineUrl?: string; // the Pipeline page on GitHub (fallback when the token is missing)
   missing?: string[]; // which settings are missing, e.g. ["GITHUB_DISPATCH_TOKEN"]
+  /** SCRIPT STORE: on = the shorts come only from the Scripts page. Older API: missing. */
+  scripts?: { on: boolean; waiting: number };
   waitingIdeas: number;
   aiTopics: { id: string; title: string; createdAt: string; storyId: string | null; storyStatus: string | null }[];
+}
+
+/* ---------- Scripts page ---------- */
+/** One finished script (the parts the page shows; the full shape is in packages/queue/src/script-format.ts). */
+export interface ScriptText {
+  subject: string;
+  facts: { claim: string; sources: string[]; note: string }[];
+  scenes: { ne: string; en: string; picture: { show: string } }[];
+  ne: ScriptPost;
+  en: ScriptPost;
+}
+interface ScriptPost { title: string; description: string; thumbnail: string }
+/** POST /scripts/check: a pasted script and what the check says about it. */
+export interface CheckedScript {
+  id: string;
+  topic: string;
+  kind: string;
+  errors: string[]; // it can not be added
+  warnings: string[]; // look at it first
+  script: ScriptText | null;
+}
+export interface StoredScriptRow {
+  id: string;
+  topic: string;
+  kind: string;
+  problem: string | null;
+  first: boolean; // you pressed "Make next"
+  addedAt: string;
+  usedAt: string | null;
+  storyId: string | null;
+  storyStatus: string | null;
+  storyError: string | null;
+  script: ScriptText | null;
+}
+/** GET /scripts */
+export interface ScriptStore {
+  on: boolean;
+  perDay: number;
+  waiting: StoredScriptRow[];
+  problems: StoredScriptRow[];
+  used: StoredScriptRow[];
+  copyList: string;
 }
 
 /* ---------- AI for writing (Settings page) ---------- */

@@ -21,6 +21,9 @@ export const IconHome = (p: P) => (
 export const IconSparkle = (p: P) => (
   <svg {...base} {...p}><path d="M8 2.5 9.4 6.6 13.5 8l-4.1 1.4L8 13.5 6.6 9.4 2.5 8l4.1-1.4zM14.5 12l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" /></svg>
 );
+export const IconScript = (p: P) => (
+  <svg {...base} {...p}><path d="M5 2.5h7l3.5 3.5V16A1.5 1.5 0 0 1 14 17.5H5.5A1.5 1.5 0 0 1 4 16V3.5a1 1 0 0 1 1-1zM12 2.5V6h3.5M7 9.5h5.5M7 13h5.5" /></svg>
+);
 export const IconVideo = (p: P) => (
   <svg {...base} {...p}><rect x="2.5" y="5" width="11" height="10" rx="2" /><path d="m13.5 8.5 4-2.5v8l-4-2.5" /></svg>
 );
