@@ -16,7 +16,7 @@ import { plain, type CameraMove, type TransitionKind, type V2Shot } from "./v2ty
 
 export type FlowLine = { order: number; purpose: string | null; startMs: number; endMs: number; /** A big number stands on this line. */ card?: boolean };
 /** A checked moving clip, the lines (scene orders) it may stand under, and the lines it was searched for. */
-export type FlowClip = { media: Media & { durationSec: number }; orders: number[]; best?: number[]; /** The subject is far enough away for a closer view. */ canCloser?: boolean };
+export type FlowClip = { media: Media & { durationSec: number }; orders: number[]; best?: number[]; /** The subject is far enough away for a closer view. */ canCloser?: boolean; /** The subject is small in the picture: its closer view may go much closer. */ small?: boolean; /** Free space above the subject for a big number. Left out = the same as canCloser. */ room?: boolean };
 /**
  * A checked picture for one spoken word: "full" fills the screen, "card" is a framed photo over the running clip.
  * `hold` "line" = the script moved on to this thing, so it stays until the line ends (a "word" picture leaves sooner).
@@ -44,12 +44,16 @@ const PACE: Record<string, Pace> = {
 export const paceOf = (purpose: string | null): Pace => PACE[purpose ?? ""] ?? NORMAL;
 
 /** How long a cut-in stays: long enough to see it, short enough that the clip is still the story. */
-const CUT_IN_MS = { min: 1300, max: 2400, line: 4500 };
+const CUT_IN_MS = { min: 1300, max: 2400, line: 4500, photo: 2800 };
 /** It lands just before its word, as number cards do. */
 const LEAD_MS = 120;
 /** A shorter piece of clip than this between two cuts is a flicker. */
 const MIN_PIECE_MS = 500;
 const CLOSER = 1.28;
+/** Of a small subject a cut to 1.28 is hardly seen (sample of 28 Dec: one waterhole for 7 seconds). */
+const MUCH_CLOSER = 1.5;
+/** Most viewers leave in these seconds, so every line that starts here gets another clip than the line before. */
+const EARLY_MS = 8000;
 /** One clip carries this much in a row; then another clip of the subject has its turn, when there is one. */
 const MAX_RUN_MS = 8000;
 /** And this much in the whole video, so one clip never becomes the video. */
@@ -66,7 +70,7 @@ export function cutInWindow(cutIn: CutIn, line: FlowLine, words: VideoWord[]): W
   const said = words.find((w) => w.startMs >= line.startMs - 150 && w.startMs < line.endMs && isWord(plain(w.text), want));
   if (!said || !want) return null;
   let startMs = Math.max(line.startMs, said.startMs - LEAD_MS);
-  const wanted = cutIn.hold === "line" ? startMs + CUT_IN_MS.line : Math.max(startMs + CUT_IN_MS.min, Math.min(said.endMs + 500, startMs + CUT_IN_MS.max));
+  const wanted = cutIn.hold === "line" ? startMs + (cutIn.media.kind === "video" ? CUT_IN_MS.line : CUT_IN_MS.photo) : Math.max(startMs + CUT_IN_MS.min, Math.min(said.endMs + 500, startMs + CUT_IN_MS.max));
   let endMs = Math.min(line.endMs, wanted);
   if (startMs - line.startMs < MIN_PIECE_MS) startMs = line.startMs;
   if (line.endMs - endMs < MIN_PIECE_MS) endMs = line.endMs;
@@ -111,18 +115,21 @@ export function planClipFlow(input: { lines: FlowLine[]; words: VideoWord[]; cli
     const needSec = (baseMs / 1000) * pace.speed;
     const fitting: FlowClip[] = input.clips.filter((c) => c.orders.includes(line.order) && left(c.media) >= needSec && (usedMs.get(c) ?? 0) + baseMs <= MAX_TOTAL_MS);
     // A big number over a face hides both (owner's sample, 28 Dec): there a clip with the subject farther away goes first.
-    const roomy = line.card ? fitting.filter((c) => c.canCloser !== false) : [];
+    const roomy = line.card ? fitting.filter((c) => c.room ?? c.canCloser !== false) : [];
     const fits = roomy.length ? roomy : fitting;
     // The clip searched for this line, else the one that runs, else (after MAX_RUN_MS) the one with the most left.
     const own: FlowClip | undefined = fits.find((c) => c.best?.includes(line.order));
     const other: FlowClip | undefined = [...fits].filter((c) => c !== current).sort((a, b) => left(b.media) - left(a.media))[0];
     const running: FlowClip | undefined = current && fits.includes(current) ? current : undefined;
-    const clip: FlowClip | undefined = own ?? (running && runMs + baseMs <= MAX_RUN_MS ? running : (other ?? running));
+    const early = line.startMs > 0 && line.startMs < EARLY_MS;
+    const clip: FlowClip | undefined = (early && own === current ? other : own) ?? (early ? other : undefined) ?? (running && runMs + baseMs <= MAX_RUN_MS ? running : (other ?? running));
     if (!clip) {
       current = null;
       continue;
     }
     const newClip = clip !== current;
+    // A clip that comes back begins with the view it did not begin with before.
+    const again = newClip && usedMs.has(clip);
     if (newClip) runMs = 0;
     runMs += baseMs;
     usedMs.set(clip, (usedMs.get(clip) ?? 0) + baseMs);
@@ -138,7 +145,7 @@ export function planClipFlow(input: { lines: FlowLine[]; words: VideoWord[]; cli
         const to = Math.round(startMs + ((endMs - startMs) * (i + 1)) / n);
         const atSec = at(clip.media);
         // A new view: wide on a new clip, then closer and wide in turns.
-        closer = first && newClip ? false : !closer;
+        closer = first && newClip ? again && !line.card : !closer;
         const move: CameraMove = line.purpose === "payoff" || line.purpose === "hook" ? "push" : "still";
         shots.push({
           order: line.order,
@@ -148,7 +155,7 @@ export function planClipFlow(input: { lines: FlowLine[]; words: VideoWord[]; cli
           move,
           transition: shots.length && first && (newClip || line.purpose === "payoff") ? pace.transition : "cut",
           speed: pace.speed,
-          ...(closer && !inset && clip.canCloser !== false ? { crop: CLOSER } : {}),
+          ...(closer && !inset && clip.canCloser !== false ? { crop: clip.small && (!line.card || early) ? MUCH_CLOSER : CLOSER } : {}),
           ...(inset ? { inset } : {}),
         });
         position.set(clip.media.src, atSec + ((to - from) / 1000) * pace.speed);

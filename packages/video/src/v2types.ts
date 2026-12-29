@@ -114,6 +114,12 @@ export type V2Sfx = { atMs: number; src: string; volume: number };
 /** MAP ZOOM (part 3): from space down to the place of the story. */
 export type V2Map = { startMs: number; endMs: number; place: { name: string; area: string; lat: number; lon: number } };
 
+/** VERSUS ENDING (versus.ts): the last question's two choices side by side, from `startMs` to the end of the video. */
+/** "VS" lands when the second side has arrived. */
+export const VS_AFTER_MS = 230;
+export type V2Side = { media: Media; label: string; atMs: number };
+export type V2Versus = { startMs: number; sides: [V2Side, V2Side] };
+
 export type V2Props = {
   language: "ne" | "en";
   audioFile: string;
@@ -172,6 +178,8 @@ export type V2Props = {
   beat?: V2Beat | null;
   /** FIX LIST (owner's Sherpa sample): a short text that pops when the payoff line starts ("Carried by Sherpas"). null = none. */
   payoffPop?: { atMs: number; text: string } | null;
+  /** VERSUS ENDING. Always send it (null = the video ends as before), see beat. */
+  versus?: V2Versus | null;
 };
 
 /** The zoom at `atMs`, and its text (popping at `textAtMs` when the voice says it later than the zoom). */

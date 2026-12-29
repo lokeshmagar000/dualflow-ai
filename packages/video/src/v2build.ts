@@ -9,6 +9,7 @@
  *   ding    when the number card appears
  *   riser   1.2 s before the payoff line
  */
+import { versusSounds } from "./versus";
 import { execFile } from "node:child_process";
 import { copyFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -53,6 +54,8 @@ export type V2Text = {
   people?: { order: number; person: string; name: string; role: string }[];
   /** CLIP FLOW: other real things the narration names; their picture cuts in on `word`. */
   mentions?: { order: number; word: string; name: string; kind: "person" | "animal" | "place" | "thing" }[];
+  /** VERSUS ENDING: the two things the last question lets the viewer choose from, in spoken order. Empty = no such question. */
+  choices?: { word: string; label: string; name: string; kind: "person" | "animal" | "place" | "thing" }[];
   /** FULL VIDEO: one title per chapter (same order as the research chapters), in this language. */
   chapterTitles?: string[];
   /** FULL VIDEO V2: the on-screen hook of each short (same order as the research hook moments), in this language. */
@@ -171,6 +174,8 @@ export type V2Input = {
   place?: NepalPlace | null;
   /** SHORT UPGRADES: the whole hook text on frame 1. Left out / false = it rises in as before. */
   hookFirstFrame?: boolean;
+  /** VERSUS ENDING: the last question's two choices. Left out / null = the video ends as before. */
+  versus?: V2Props["versus"];
 };
 
 /** Real recordings (CC0, see sounds/README.md) with the names of the code-made sounds they replace. */
@@ -385,7 +390,19 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
   // MAP ZOOM: planned before the pop texts, so they keep away from it as from a card.
   const reveal = payoff ? [{ startMs: payoff.startMs - 300, endMs: payoff.startMs + 1500 }] : [];
   const pill = !isNews && loop?.purpose === "open_loop" ? [{ startMs: loop.startMs, endMs: loop.startMs + FOLLOW_MS }] : [];
-  const mapAt = cine && input.place && !input.wide && !isNews ? planMap({ place: input.place, words, durationMs: input.durationMs, busy: [...cards, ...timedNews, ...reveal, ...pill, ...(input.cutIns ?? [])] }) : null;
+  // VERSUS ENDING: nothing else is big on screen while the two choices are.
+  const versus = cine && !input.wide && !isNews ? (input.versus ?? null) : null;
+  const split = versus ? [{ startMs: versus.startMs, endMs: input.durationMs + 300 }] : [];
+  if (versus) {
+    for (const list of [cards, timedNews]) {
+      const kept = list.filter((c) => versus.startMs - c.startMs >= 1200);
+      for (const c of kept) c.endMs = Math.min(c.endMs, versus.startMs);
+      list.splice(0, list.length, ...(kept as never[]));
+    }
+    sfx = sfx.filter((s) => s.atMs < versus.startMs - 200 || !/\/(whoosh|ding)\.wav$/.test(s.src));
+    sfx.push(...versusSounds(versus, job.url("whoosh.wav"), job.url("impact.wav")));
+  }
+  const mapAt = cine && input.place && !input.wide && !isNews ? planMap({ place: input.place, words, durationMs: input.durationMs, busy: [...cards, ...timedNews, ...reveal, ...pill, ...(input.cutIns ?? []), ...split] }) : null;
   const map: V2Props["map"] = mapAt ? { ...mapAt, place: { ...placeLabel(input.place!, language), lat: input.place!.lat, lon: input.place!.lon } } : null;
   const overMap = [...cards, ...timedNews, ...(map ? [map] : [])];
   if (map) {
@@ -415,11 +432,11 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
   // Owner's Sherpa sample: the payoff gets its own big text ("Carried by Sherpas"), unless a card is on screen then.
   // The pop text can now come later than 4 s, so it counts as a card here: never two big texts at once.
   const popped = beat?.text && beat.textAtMs !== undefined ? [{ startMs: beat.textAtMs, endMs: beat.textAtMs + BEAT_TEXT_MS }] : [];
-  const payoffPop = beat ? planPayoffPop({ payoffText: t.payoffText, payoff, cards: [...overMap, ...popped] }) : null;
+  const payoffPop = beat ? planPayoffPop({ payoffText: t.payoffText, payoff, cards: [...overMap, ...popped, ...split] }) : null;
   // FIRST 8 SECONDS: a short without an "open_loop" line showed the follow pill at 40% of the video, before the
   // payoff. Now it waits for the last seconds, when the viewer has seen what the video gives.
   const followAtEnd = Boolean(beat) && firstSecondsOn() && !lines.some((l) => l.purpose === "open_loop");
-  const followAtMs = followAtEnd ? Math.max(0, input.durationMs - FOLLOW_MS) : (loop?.startMs ?? 0);
+  const followAtMs = followAtEnd ? Math.max(0, (versus?.startMs ?? input.durationMs) - FOLLOW_MS) : (loop?.startMs ?? 0);
 
 
 
@@ -436,10 +453,11 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
     audioFile: input.audioFile,
     durationMs: input.durationMs,
     shots: input.shots,
-    words,
-    emphasis,
-    hook,
-    topic: t.topicChip || hook.lines.join(" "),
+    words: words.map((w) => ({ ...w, text: shownDigits(w.text) })),
+    emphasis: emphasis.map(shownDigits),
+    // The cards already showed ०-९ while the hook showed 0-9 (28 Dec).
+    hook: { ...hook, lines: hook.lines.map(shownDigits) },
+    topic: shownDigits(t.topicChip || hook.lines.join(" ")),
     cards: clear(cards),
     // SUBJECT RULES (C): cards drawn in the caption style (no dark box).
     cardStyle: subjectOn ? "caption" : "box",
@@ -465,8 +483,9 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
     wide: Boolean(input.wide),
     chapters,
     cinema,
-    beat,
-    payoffPop,
+    beat: beat && { ...beat, text: shownDigits(beat.text) },
+    payoffPop: payoffPop && { ...payoffPop, text: shownDigits(payoffPop.text) },
+    versus,
     hookFirstFrame: Boolean(input.hookFirstFrame),
   };
 }

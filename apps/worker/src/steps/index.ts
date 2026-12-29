@@ -72,7 +72,7 @@ import {
 } from "../budget";
 import { planStory } from "../publishing";
 import { planShots, type ScenePart } from "./shots";
-import { aimPhoto, goodClipParts, skipBlack, cinemaOn, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, planCamera, qcSummary, qualityCheck, shotTypeOf } from "@dualflow/video";
+import { HALF, cropHead, cropPhoto, findHead, headShares, matchHeads, type Head, aimPhoto, cutHalf, versusTimes, goodClipParts, skipBlack, cinemaOn, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, planCamera, qcSummary, qualityCheck, shotTypeOf } from "@dualflow/video";
 import { devanagariShare, wikipediaText } from "@dualflow/ai";
 import { agreeNumbers, checkShortFacts, fixScriptNumbers, trueCards, trueOnScreen } from "./numbers";
 import { factsOnly, keepStoryNumber, saysStoryNumber, storyNumberFor, storyNumberRule, type StoryNumber } from "./story-number";
@@ -439,6 +439,7 @@ const script: Step = async (data) => {
           newsCards: script.newsCards,
           people: script.people,
           mentions: script.mentions,
+          choices: script.choices,
           chapterTitles: script.chapterTitles,
           shortHooks: script.shortHooks,
           commentQuestion: script.commentQuestion,
@@ -782,6 +783,82 @@ const render: Step = async (data) => {
     /** CLIP FLOW: what each cut-in picture shows (its file -> "spotted deer"), for the video check. */
     const cutInNames = new Map<string, string>();
     const flow = v3Render && cine && keepSubject && clipFlowOn() ? await findFlow() : null;
+    /** A wrong face is worse than none: only the main photo of the person's own article, and the article must fit this story. */
+    async function personPicture(person: string, dir: string, name: string): Promise<FoundMedia | null> {
+      const article = await wikipediaText(person, 1500).catch(() => null);
+      if (!article || (nepalStory && !/nepal/i.test(article.text))) return null;
+      const photo = await findArticlePhoto(article.title, dir, name, { shareAlike: personShareAlikeOn() });
+      return photo ? { file: photo.file, kind: "image", sourceUrl: photo.pageUrl, provider: "commons", id: 0, credit: photo.credit } : null;
+    }
+    /**
+     * VERSUS ENDING (CLIP_FLOW=off = none): the photos of "tiger or deer?", cut for their half of the screen. Both or none: a side
+     * without a sure photo, or an AI that did not answer, leaves the ending as it is.
+     */
+    async function findVersus() {
+      const choices = (variant.style as Partial<V2Text> | null)?.choices ?? [];
+      const last = [...variant.scenes].sort((a, b) => a.order - b.order).at(-1);
+      if (choices.length !== 2 || !last) return null;
+      const names = choices.map((c) => c.name).join(" or ");
+      const times = versusTimes(choices, { startMs: last.startMs ?? 0, endMs: last.endMs ?? durationMs }, words, durationMs);
+      if (!times) {
+        console.log(`[versus] ${language}: "${names}" is not said clearly in the last line, the ending stays as it is`);
+        return null;
+      }
+      // An animal or a person: both heads the same size (heads.ts). A lake or a temple: the best tall cut.
+      type Half = FoundMedia & { head?: Head };
+      const withHeads = choices.every((c) => c.kind === "animal" || c.kind === "person");
+      let media: FoundMedia[] = [];
+      const heads: Head[] = [];
+      for (const [k, c] of choices.entries()) {
+        const half = async (dir: string, usedIds: Set<number>, name: string): Promise<Half | null> => {
+          const mustShow = `${c.name} itself (exactly this one, the real thing), large, bright and seen at once${c.kind === "animal" ? ", ONE animal, its face looking at the camera, the whole head, with some room around it" : ""}`;
+          const noHead: FoundMedia[] = [];
+          let fromSide: Half | null = null;
+          for (let tries = 0; tries < (c.kind === "person" ? 1 : withHeads ? 3 : 2); tries++) {
+            const photo =
+              c.kind === "person"
+                ? await personPicture(c.name, dir, `${name}-${tries}`)
+                : await findCheckedMedia(namedQueries(c.name, [], "", nepalStory), mustShow, focus, format, dir, `${name}-${tries}`, usedIds, 4, { photosOnly: true, place: c.kind === "place" ? undefined : place });
+            if (!photo) break;
+            const head = withHeads ? await findHead(photo, dir, c.name) : null;
+            const fits = Boolean(head && headShares(head, HALF));
+            if (fits && head!.front) return { ...photo, head: head! };
+            if (fits) fromSide ??= { ...photo, head: head! };
+            if (withHeads) console.log(`[versus] ${c.name}: the head in ${photo.provider}:${photo.id || photo.file} is ${fits ? "seen from the side" : head ? "too big or too small" : "not whole"}`);
+            noHead.push(photo);
+          }
+          if (fromSide) return fromSide;
+          // No head that can be matched (or a lake, a temple): the best tall cut. subjectX is only there when the AI really looked.
+          for (const photo of noHead.slice(0, 2)) {
+            photo.subjectX = undefined;
+            if ((await aimPhoto(photo, dir, c.name, focus, HALF)) && photo.subjectX !== undefined) return photo;
+          }
+          return null;
+        };
+        // Both languages of a story show the same two photos.
+        const key = `versus-${c.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+        const found: Half | null = await (shared ? shared.find(key, (dir, ids) => half(dir, ids, `m-${key}`), job.dir, `versus-${k + 1}`) : half(job.dir, used, `versus-${k + 1}`)).catch((err: Error) => {
+          console.warn(`[versus] ${c.name}: ${err.message.split("\n")[0]!.slice(0, 160)}`);
+          return null;
+        });
+        if (!found) {
+          console.log(`[versus] ${language}: no sure photo of "${c.name}" for half a screen, the ending stays as it is`);
+          return null;
+        }
+        media.push(found);
+        if (found.head) heads.push(found.head);
+      }
+      const crops = heads.length === 2 ? matchHeads([heads[0]!, heads[1]!], HALF) : null;
+      media = await Promise.all(
+        media.map((m, k) => {
+          const head = (m as Half).head;
+          const crop = crops ? crops[k]! : head ? cropHead(head, k === 0 ? 0 : 1, HALF) : null;
+          return crop ? cropPhoto(m, job.dir, `versus-${k + 1}`, crop, HALF) : cutHalf(m, job.dir, `versus-${k + 1}`);
+        }),
+      );
+      console.log(`[versus] ${language}: ${names} side by side from ${(times[0] / 1000).toFixed(1)} s${crops ? ", heads of the same size" : ""}`);
+      return { choices, times, media };
+    }
     async function findFlow() {
       const scenes = [...variant.scenes].sort((a, b) => a.order - b.order);
       const withCard = new Set(((variant.style as Partial<V2Text> | null)?.cards ?? []).map((c) => c.order));
@@ -807,13 +884,9 @@ const render: Step = async (data) => {
           m.kind === "animal" ? "; its head and face are clearly seen (only a body, or a head cut off by the edge, fails)" : ""
         }${
           nepalStory && m.kind !== "animal" ? "; this is a story about Nepal: soldiers, police, people, buildings or vehicles that look like another country's (a foreign uniform, a desert) fail" : ""
-        }`;
+        }${m.kind === "thing" && plan[m.order - 1]?.idea ? `; the narrator says "${plan[m.order - 1]!.idea}", so a picture that shows something else than that fails (soldiers on patrol: a parade, a ceremony or a portrait fails)` : ""}`;
         if (m.kind !== "person") return search(namedQueries(m.name, [], "", nepalStory), mustShow, name, 5, { preferClip: true, aim: true, place });
-        // A wrong face is worse than none: only the main photo of the person's own article, and the article must fit this story.
-        const article = await wikipediaText(m.name, 1500).catch(() => null);
-        if (!article || (nepalStory && !/nepal/i.test(article.text))) return null;
-        const photo = await findArticlePhoto(article.title, job.dir, name, { shareAlike: personShareAlikeOn() });
-        return photo ? { file: photo.file, kind: "image", sourceUrl: photo.pageUrl, provider: "commons", id: 0, credit: photo.credit } : null;
+        return personPicture(m.name, job.dir, name);
       };
       const result = await findClipFlow({
         lines,
@@ -827,7 +900,9 @@ const render: Step = async (data) => {
           // The clip shows the subject itself. A line about soldiers and tigers has no clip with both.
           const ofLine = [first ? hero?.query : "", p?.visualQuery, p?.altQuery].map((q) => q?.trim() ?? "").filter((q) => q && namesSubject(q, subjectList));
           const queries = [...ofLine.slice(0, 1), views[k % Math.max(1, views.length)] ?? subject, ...ofLine.slice(1)];
-          const found = await search(queries, flowMustShow, `flow-${k + 1}`, 12, { clipsOnly: true, subject, place: first ? samePlace : place });
+          // A number stands over this line: a face that fills the screen would be under it.
+          const room = line.card ? "; seen whole from some distance with free room above it (a face that fills the picture fails)" : "";
+          const found = await search(queries, flowMustShow + room, `flow-${k + 1}`, 12, { clipsOnly: true, subject, place: first ? samePlace : place });
           if (!found) return null;
           await skipBlack([{ media: found, needSec: found.durationSec ?? 0 }], job.dir);
           return (await goodClipParts([found], job.dir, flowMustShow, focus, place))[0] ?? null;
@@ -838,6 +913,12 @@ const render: Step = async (data) => {
             // One more photo (the first one is in `used` now), then rather none.
             found = await pictureOf(m, k + 10);
             if (found?.kind === "image" && !(await aimPhoto(found, job.dir, m.name, focus, { width: 1080, height: 1920 }))) found = null;
+          }
+          // One more look at soldiers, a boat, a tool: the first check took a marching soldier for a patrol twice (28 Dec).
+          const says = plan[m.order - 1]?.idea;
+          if (found?.kind === "image" && m.kind === "thing" && says) {
+            const really = `${m.name}, really doing or being what the narrator says: "${says}" (marching, a parade ground, a ceremony or a posed portrait FAILS for people at work)`;
+            if (!(await aimPhoto(found, job.dir, really, focus, { width: 1080, height: 1920 }))) found = null;
           }
           if (found) cutInNames.set(found.file, m.name);
           return found;
@@ -998,6 +1079,8 @@ const render: Step = async (data) => {
       ({ shots: finalShots, media: finalMedia } = joinFlow(finalShots, finalMedia, flow, (f) => ({ ...shots.find((s) => s.order === f.order)!, startMs: f.startMs, endMs: f.endMs })));
       for (const m of flow.shown) if (!media.includes(m)) media.push(m); // saved for the credits and the 30-day no-repeat
     }
+    const versus = v3Render && cine && !long && clipFlowOn() ? await findVersus() : null;
+    for (const m of versus?.media ?? []) media.push(m); // saved for the credits and the 30-day no-repeat
     if (places.length) console.log(`[place] ${language}: ${finalMedia.filter((m) => m?.tags && namesPlace(m.tags, places)).length} of ${finalMedia.length} shots name ${placeName}`);
     // SUBJECT PICTURES (2026-12-25): how many shots really show the subject, by the photo sites' own words.
     const subjectShots = keepSubject ? finalMedia.map((m) => Boolean(m) && (m!.provider === "mine" || tagsNameSubject(m!.tags ?? m!.sourceUrl, subject))) : null;
@@ -1080,6 +1163,13 @@ const render: Step = async (data) => {
         lines: variant.scenes.map((s) => ({ order: s.order, purpose: s.purpose, startMs: s.startMs ?? 0, endMs: s.endMs ?? durationMs })),
         shots: finalShots.map((s, i) => ({ startMs: s.startMs, endMs: s.endMs, media: toMedia(finalMedia[i]), ...(camera?.[i] ?? {}), ...(s.flow ? flowLook(s.flow) : {}) })),
         cutIns: finalShots.filter((s) => s.flow?.cutIn).map((s) => ({ startMs: s.startMs, endMs: s.endMs })),
+        versus: versus && {
+          startMs: versus.times[0],
+          sides: [
+            { media: toMedia(versus.media[0])!, label: versus.choices[0]!.label, atMs: versus.times[0] },
+            { media: toMedia(versus.media[1])!, label: versus.choices[1]!.label, atMs: versus.times[1] },
+          ],
+        },
         text: variant.style as Partial<V2Text> | null,
         fallbackHook: variant.thumbnailHeadline || variant.title || story.topic.title,
         brand,
@@ -1159,10 +1249,11 @@ const render: Step = async (data) => {
         const trusted = new Set(finalMedia.filter((m) => m && (m.provider === "mine" || (person && m.provider === "commons"))).map((m) => job.url(m!.file)));
         // The clips of the subject run on under every line, on purpose, and their stills were checked. A framed photo is a person's own.
         for (const m of flow?.clipOf.values() ?? []) trusted.add(job.url(m.file));
-        const cutIns = finalShots.flatMap((s, i) => {
+        const sides = versus && props.versus ? [{ startMs: versus.times[0], endMs: durationMs + 300, name: `a split screen, ${versus.choices[0]!.name} on the left and ${versus.choices[1]!.name} on the right` }] : [];
+        const cutIns = [...sides, ...finalShots.flatMap((s, i) => {
           const name = s.flow?.cutIn ? cutInNames.get(finalMedia[i]?.file ?? "") : undefined;
           return name ? [{ startMs: s.startMs, endMs: s.endMs, name }] : [];
-        });
+        })];
         const checked = await checkAndFix({
           props,
           mode: checkMode,
