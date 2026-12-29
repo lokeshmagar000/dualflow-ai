@@ -3,6 +3,7 @@ import { api, type AutoStatus, type CostSummary, type PipelineStatus, type Ready
 import { clockText, dayKey, longDay, nepalHour, shortDay } from "@/lib/nepal-time";
 import { ApiError, Card, EmptyState, GroupTitle, LangBadge, nepaliFirst, Notice, PageHeader, QuotaBar } from "@/components/ui";
 import { GenerateNowButton } from "@/components/AutoControls";
+import { GithubKeyNotice } from "@/components/GithubKeyNotice";
 import { IconDownload, IconSparkle } from "@/components/icons";
 
 /** Home shows at most this many videos to post; the rest is on Ready to upload. */
@@ -42,7 +43,9 @@ export default async function HomePage() {
       <PageHeader title={greeting()} subtitle={`${longDay(new Date())}, Nepal time`}
         actions={waiting > 0 ? <Link href="/ready" className="btn btn-primary"><IconDownload className="h-4 w-4" /> Ready to upload ({waiting})</Link> : undefined} />
 
+      <GithubKeyNotice github={auto?.github} />
       <ScriptsNotice auto={auto} />
+      <Flow scripts={auto?.scripts?.waiting ?? null} making={stories ? making : null} ready={ready ? waiting : null} />
 
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_280px]">
         <div className="min-w-0">
@@ -62,11 +65,34 @@ export default async function HomePage() {
         </div>
 
         <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-1 xl:pt-[42px]">
-          <TonightCard auto={auto} paused={costs.paused} making={making} />
+          <TonightCard auto={auto} paused={costs.paused} />
           <LimitsCard costs={costs} pipeline={pipeline} />
         </div>
       </div>
     </>
+  );
+}
+
+/* ---------- The way of a video: script, being made, ready ---------- */
+
+/** Three numbers in the order the work goes. Each opens its page. null = no answer from the API. */
+function Flow({ scripts, making, ready }: { scripts: number | null; making: number | null; ready: number | null }) {
+  const steps = [
+    { href: "/scripts", label: "Scripts waiting", n: scripts },
+    { href: "/content?show=making", label: "Being made", n: making },
+    { href: "/ready", label: "Topics to upload", n: ready },
+  ];
+  return (
+    <ol className="card mb-7 grid grid-cols-3 divide-x divide-stroke overflow-hidden">
+      {steps.map((s) => (
+        <li key={s.href}>
+          <Link href={s.href} className="block h-full px-3.5 py-3.5 hover:bg-hover sm:px-5">
+            <span className="display block text-[30px] leading-8 tabular-nums">{s.n ?? "?"}</span>
+            <span className="mt-0.5 block text-[13px] leading-[18px] text-fg2 sm:text-sm">{s.label}</span>
+          </Link>
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -154,7 +180,7 @@ function ScriptsNotice({ auto }: { auto: AutoStatus | null }) {
 
 /* ---------- Tonight ---------- */
 
-function TonightCard({ auto, paused, making }: { auto: AutoStatus | null; paused: boolean; making: number }) {
+function TonightCard({ auto, paused }: { auto: AutoStatus | null; paused: boolean }) {
   const on = Boolean(auto?.enabled) && !paused;
   const [next, after] = auto?.nextRuns ?? [];
   return (
@@ -163,15 +189,20 @@ function TonightCard({ auto, paused, making }: { auto: AutoStatus | null; paused
       {on && next && <p className="display text-[44px] leading-[46px]">{clockText(next)}</p>}
       <p className="mt-1 text-fg2">
         {paused ? <>The kill switch on <Link href="/costs" className="link">Costs &amp; limits</Link> stops all automation.</>
-          : on ? <>{after && `Then ${clockText(after)}. `}{auto?.perDay ?? 2} {auto?.perDay === 1 ? "story" : "stories"} in Nepali and English, ready by 3:00 AM Nepal time.{auto?.scripts?.on && <> From <Link href="/scripts" className="link">your scripts</Link>: {auto.scripts.waiting} waiting.</>}</>
+          : on ? <>{after && `Then ${clockText(after)}. `}{auto?.perDay ?? 2} {auto?.perDay === 1 ? "story" : "stories"} in Nepali and English, ready by 3:00 AM Nepal time.{!auto?.scripts?.on && " The AI picks the topics and writes the scripts."}</>
             : auto ? <>Turn it on in <Link href="/ideas" className="link">Ideas &amp; auto mode</Link> and the AI makes videos while you sleep.</>
               : "Auto mode did not answer. Reload the page to try again."}
       </p>
-      {making > 0 && <p className="mt-2 font-semibold"><Link href="/content?show=making" className="link">{making} being made now</Link></p>}
+      {on && auto?.scripts?.on && (auto.scripts.next?.length ?? 0) > 0 && (
+        <div className="mt-3 border-t border-stroke pt-3">
+          <p className="text-fg3">Next from <Link href="/scripts" className="link">your scripts</Link></p>
+          <ol className="mt-1 list-decimal space-y-1 pl-5">{auto.scripts.next!.map((t) => <li key={t} className="break-words">{t}</li>)}</ol>
+        </div>
+      )}
       {auto && !paused && (
         <div className="mt-4">
           {auto.generateNowAvailable
-            ? <GenerateNowButton available className="btn w-full" label="Generate a video now" />
+            ? <GenerateNowButton available className="btn w-full" label="Generate a video now" shortLabel={auto.scripts?.on ? "Make the next script now" : undefined} />
             : <Link href="/ideas" className="btn w-full">Generate a video now</Link>}
         </div>
       )}

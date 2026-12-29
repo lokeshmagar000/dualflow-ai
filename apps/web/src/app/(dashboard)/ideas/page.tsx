@@ -5,6 +5,7 @@ import { AutoSwitch, GenerateNowButton } from "@/components/AutoControls";
 import { PoliticsGenerateNow, PoliticsSeriesForm, PoliticsSwitch } from "@/components/PoliticsControls";
 import { GrowthSeriesForm, GrowthSwitch } from "@/components/SeriesControls";
 import { ActionButton } from "@/components/ActionButton";
+import { GithubKeyNotice } from "@/components/GithubKeyNotice";
 import { IdeaForm } from "@/components/IdeaForm";
 import { MyPictures } from "@/components/MyPictures";
 import { nepalTime } from "@/components/UploadStatus";
@@ -33,9 +34,48 @@ export default async function IdeasPage() {
   const waiting = topics.filter((t) => t.status !== "USED");
   const used = topics.filter((t) => t.status === "USED");
 
+  const fromScripts = Boolean(auto?.scripts?.on);
+  const ideas = (
+  <div className="grid gap-7 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+    <div>
+      <h2 className="mb-3 text-[17px] font-semibold leading-6">Add your own idea</h2>
+      <IdeaForm />
+    </div>
+    <div className="min-w-0">
+      <h2 className="mb-2 text-[17px] font-semibold leading-6">Waiting ideas ({waiting.length})</h2>
+      {waiting.length === 0 ? (
+        <p className="text-fg2">Your ideas wait here and go before AI topics. Add one, or let auto mode pick.</p>
+      ) : (
+        <ul className="divide-y divide-stroke">
+          {waiting.map((t) => (
+            <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <div className="min-w-0 flex-1 basis-40">
+                <p className="break-words font-semibold">{t.title}</p>
+                <p className="text-[13px] text-fg3">{t.source === "DIRECTOR" ? "Picked by AI" : "Your idea"}, added {nepalTime(t.createdAt)}</p>
+              </div>
+              <ActionButton action={makeVideo} fields={{ topicId: t.id }} label="Make video" pendingLabel="Starting…" className="btn" showOk>
+                <label className="sr-only" htmlFor={`f-${t.id}`}>Length</label>
+                <select id={`f-${t.id}`} name="format" className="field w-auto">
+                  <option value="short">Short</option>
+                  <option value="long">Full (4-5 min)</option>
+                </select>
+              </ActionButton>
+              <div className="basis-full">
+                <MyPictures id={t.id} target="topics" pictures={t.myPictures ?? []} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  </div>
+  );
+
   return (
     <>
-      <PageHeader title="Ideas & auto mode" subtitle="The AI makes videos by itself. Your own ideas go first." />
+      <PageHeader title="Ideas & auto mode" subtitle={auto?.scripts?.on ? "When videos are made, and the AI writer for extra videos." : "The AI makes videos by itself. Your own ideas go first."} />
+
+      <GithubKeyNotice github={auto?.github} />
 
       {auto?.scripts?.on && (
         <Notice title="Short videos come from your scripts now" action={<Link href="/scripts" className="btn">Open Scripts</Link>}>
@@ -49,41 +89,13 @@ export default async function IdeasPage() {
         </Notice>
       )}
 
-      <Card className="mt-4">
-        <div className="grid gap-7 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
-          <div>
-            <h2 className="mb-3 text-[17px] font-semibold leading-6">Add your own idea</h2>
-            <IdeaForm />
-          </div>
-          <div className="min-w-0">
-            <h2 className="mb-2 text-[17px] font-semibold leading-6">Waiting ideas ({waiting.length})</h2>
-            {waiting.length === 0 ? (
-              <p className="text-fg2">Your ideas wait here and go before AI topics. Add one, or let auto mode pick.</p>
-            ) : (
-              <ul className="divide-y divide-stroke">
-                {waiting.map((t) => (
-                  <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                    <div className="min-w-0 flex-1 basis-40">
-                      <p className="break-words font-semibold">{t.title}</p>
-                      <p className="text-[13px] text-fg3">{t.source === "DIRECTOR" ? "Picked by AI" : "Your idea"}, added {nepalTime(t.createdAt)}</p>
-                    </div>
-                    <ActionButton action={makeVideo} fields={{ topicId: t.id }} label="Make video" pendingLabel="Starting…" className="btn" showOk>
-                      <label className="sr-only" htmlFor={`f-${t.id}`}>Length</label>
-                      <select id={`f-${t.id}`} name="format" className="field w-auto">
-                        <option value="short">Short</option>
-                        <option value="long">Full (4-5 min)</option>
-                      </select>
-                    </ActionButton>
-                    <div className="basis-full">
-                      <MyPictures id={t.id} target="topics" pictures={t.myPictures ?? []} />
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+      {fromScripts ? (
+        <div className="mt-4">
+          <FoldCard title={`Your ideas for the AI writer (${waiting.length})`} text="Not used at night while your scripts are on. Open to make one video from an idea.">
+            <div className="p-4 sm:p-5">{ideas}</div>
+          </FoldCard>
         </div>
-      </Card>
+      ) : <Card className="mt-4">{ideas}</Card>}
 
       {/* Needed only sometimes, so one line each until you open them. */}
       <div className="mt-4 space-y-4">
@@ -141,7 +153,7 @@ function AutoCard({ auto }: { auto: AutoStatus }) {
             <p className="mt-0.5 text-[13px] text-fg3">First it makes your {auto.waitingIdeas} waiting idea{auto.waitingIdeas === 1 ? "" : "s"}, then AI topics.</p>
           )}
         </div>
-        <GenerateNowButton available={auto.generateNowAvailable} pipelineUrl={auto.pipelineUrl} missing={auto.missing} />
+        <GenerateNowButton available={auto.generateNowAvailable} pipelineUrl={auto.pipelineUrl} missing={auto.missing} shortLabel={auto.scripts?.on ? "Make the next script now" : undefined} />
       </div>
     </section>
   );

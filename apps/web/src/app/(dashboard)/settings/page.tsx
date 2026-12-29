@@ -1,6 +1,7 @@
 import { ApiProblem, api, envPlace, hostName, oneServerMode, problemText, storageSetup, type AiSettings, type AutoStatus, type BulkSetup, type StorageCheck } from "@/lib/api";
 import { AiChoiceForm } from "@/components/AiChoiceControls";
 import { Card, Notice, PageHeader, STATE_TEXT } from "@/components/ui";
+import { shortDay } from "@/lib/nepal-time";
 import { insideApiStatus } from "@/lib/inside-api";
 import { ThemeSwitch } from "@/components/ThemeSwitch";
 import { IconCheck, IconOpen, IconWarning } from "@/components/icons";
@@ -86,7 +87,7 @@ export default async function SettingsPage() {
               </li>
             )}
             <Row ok={apiOk} label="API answers" text={apiOk ? `Yes, in ${ms} ms.` : apiProblem} />
-            {auto && <Row ok={auto.generateNowAvailable} label="Generate now" text={auto.generateNowAvailable ? "Ready (GitHub key found)." : `Needs GITHUB_REPO and GITHUB_DISPATCH_TOKEN on ${hostName()}.`} warnOnly />}
+            {auto && <Row ok={auto.generateNowAvailable && auto.github?.state !== "refused"} label="Generate now" text={githubKeyText(auto)} warnOnly />}
             {storageCheck && (
               <Row ok={storageCheck.ok && storageCheck.driver === "r2"} label="Video storage (live test)"
                 text={storageCheck.driver !== "r2"
@@ -123,6 +124,14 @@ export default async function SettingsPage() {
       </div>
     </>
   );
+}
+
+/** "Found" is not "works": say if GitHub accepts the key, and until when. */
+function githubKeyText(auto: AutoStatus): string {
+  if (!auto.generateNowAvailable) return `Needs GITHUB_REPO and GITHUB_DISPATCH_TOKEN on ${hostName()}.`;
+  if (auto.github?.state === "refused") return `GitHub refuses the key (expired or wrong). Put a new GITHUB_DISPATCH_TOKEN on ${hostName()}.`;
+  if (auto.github?.state !== "ok") return "GitHub key found, but GitHub did not answer the check just now.";
+  return auto.github.expiresAt ? `Ready. The GitHub key works until ${shortDay(auto.github.expiresAt)}.` : "Ready. The GitHub key works and has no end date.";
 }
 
 function Row({ ok, label, text, warnOnly }: { ok: boolean; label: string; text: string; warnOnly?: boolean }) {

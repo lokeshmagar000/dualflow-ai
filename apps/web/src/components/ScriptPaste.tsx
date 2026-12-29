@@ -21,7 +21,7 @@ export function ScriptPaste() {
   return (
     <div>
       <form action={check}>
-        <label htmlFor="script-block" className="mb-1.5 block text-fg2">Paste the block that Claude Code gives you (5-6 scripts at a time).</label>
+        <label htmlFor="script-block" className="mb-1.5 block text-fg2">Paste the block that Claude Code gives you (up to 5-6 scripts at a time).</label>
         <textarea id="script-block" name="text" value={text} onChange={(e) => setText(e.target.value)} rows={5} spellCheck={false}
           className="field h-auto w-full py-2 font-mono text-[13px]" placeholder='{ "format": "dualflow-scripts/1", ...' />
         <div className="mt-2 flex flex-wrap items-center gap-3">

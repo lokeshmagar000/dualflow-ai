@@ -15,6 +15,7 @@ Finished scripts come from a separate Claude Code project that only writes scrip
 | List | Meaning |
 | --- | --- |
 | Waiting | Made in this order. **Make next** puts one first |
+| Being made | Taken, the videos are not finished. "Waiting for GitHub to start" for more than a few minutes = press **Start** (it adds nothing extra) |
 | Needs a look | Set aside (for example too few free photos), or its videos failed. **Try again**, or open the story and press Retry |
 | Used | Kept, so the same topic is not written twice |
 
@@ -33,6 +34,10 @@ A **warning** only tells you: one source, too long or too short, the same subjec
 The check can not know if a fact is **true**. That is the job of the sources, the independent checker in Claude Code, and you.
 
 The number of free photos is checked when the video starts, not when you paste: the photo keys are only on GitHub.
+
+## The GitHub key
+
+The dashboard starts GitHub with the key `GITHUB_DISPATCH_TOKEN`. When it has expired, no button can start a video. Home, Scripts and Ideas show a red note then, and a yellow one in the last 7 days. Settings shows the end date. New key: [generate-now.md](generate-now.md).
 
 ## For developers
 

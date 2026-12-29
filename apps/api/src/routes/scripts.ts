@@ -8,6 +8,7 @@
  *   POST   /scripts/:id/next   it goes first
  *   POST   /scripts/:id/again  a script that was set aside waits again
  *   POST   /scripts/:id/make   makes its videos now (also while the switch is off)
+ *   POST   /scripts/start      starts GitHub again for scripts that were taken but never started
  *   DELETE /scripts/:id        removes a script that was not used
  */
 import type { FastifyInstance } from "fastify";
@@ -15,6 +16,7 @@ import { prisma, type Prisma, type StoredScript } from "@dualflow/db";
 import { RECENT_TOPICS, repeatedTopic, type RecentTopic } from "@dualflow/ai";
 import { checkScript, makeStoryFromScript, readScripts, ScriptSchema, scriptStoreOn, setScriptStore, STORE_ORDER, type StoreScript } from "@dualflow/queue";
 import { getDefaultWorkspace } from "../workspace";
+import { githubKey, latestPipelineRuns, triggerPipelineRun } from "../github";
 import { startStoryRun } from "./stories";
 
 /** The Used list on the page (the copy list has more). */
@@ -98,14 +100,23 @@ export async function scriptRoutes(app: FastifyInstance) {
     ]);
     const stories = await prisma.story.findMany({ where: { id: { in: used.flatMap((u) => u.storyId ?? []) } }, select: { id: true, status: true, lastError: true } });
     const rows = used.map((u) => row(u, stories.find((s) => s.id === u.storyId)));
+    const inWork = rows.filter((r) => r.storyStatus === "GENERATING" || r.storyStatus === "DRAFT");
+    const [jobs, github] = await Promise.all([
+      prisma.pipelineJob.findMany({ where: { storyId: { in: inWork.map((r) => r.storyId!) } }, select: { storyId: true, status: true } }),
+      githubKey(),
+    ]);
+    // A step that ran, or runs now = GitHub took it. Only waiting steps = no run has picked it up yet.
+    const making = inWork.map((r) => ({ ...r, started: jobs.some((j) => j.storyId === r.storyId && j.status !== "QUEUED") }));
     const waiting = open.filter((s) => s.status === "WAITING");
     return {
       on,
       perDay: Number(process.env.AUTO_STORIES_PER_DAY ?? 2),
       waiting: waiting.map((s) => row(s)),
+      making,
+      github,
       // Needs a look: set aside before it started, or its videos failed.
       problems: [...open.filter((s) => s.status === "PROBLEM").map((s) => row(s)), ...rows.filter((r) => r.storyStatus === "FAILED")],
-      used: rows.filter((r) => r.storyStatus !== "FAILED"),
+      used: rows.filter((r) => r.storyStatus !== "FAILED" && !inWork.includes(r)),
       copyList: copyList(waiting, topics.map((t) => ({ topic: t.title, at: t.createdAt })), ideas.map((i) => i.title)),
     };
   });
@@ -144,6 +155,24 @@ export async function scriptRoutes(app: FastifyInstance) {
     await setScriptStore(ws.id, req.body.on);
     await prisma.auditLog.create({ data: { workspaceId: ws.id, actor: "owner", action: req.body.on ? "scripts.on" : "scripts.off" } });
     return { on: req.body.on };
+  });
+
+  /** Only continues what is in the queue: it adds no new story, so pressing it twice makes nothing extra. */
+  app.post("/scripts/start", async (_req, reply) => {
+    const ws = await getDefaultWorkspace();
+    if (await prisma.budget.findFirst({ where: { workspaceId: ws.id, paused: true } })) {
+      return reply.code(409).send({ error: "Automation is paused (kill switch on Costs & limits). Turn it back on first." });
+    }
+    const key = await githubKey();
+    if (key.state === "missing" || key.state === "refused") return reply.code(409).send({ error: "The GitHub key does not work yet. Put the new key on the dashboard host first, then press Start again." });
+    try {
+      const runs = await latestPipelineRuns();
+      if (runs.some((r) => r.status !== "completed")) return reply.code(409).send({ error: "GitHub is already making videos. This one is in the queue." });
+      const run = await triggerPipelineRun(undefined, { resume_only: "true" });
+      return run.started ? { ok: true } : reply.code(409).send({ error: run.message });
+    } catch (err) {
+      return reply.code(502).send({ error: `GitHub could not be reached: ${(err as Error).message}` });
+    }
   });
 
   /** Changes a script that is not used yet. False = it is gone, or a run took it a moment ago. */

@@ -12,11 +12,11 @@
  */
 import type { FastifyInstance } from "fastify";
 import { prisma, shortStoriesMadeSince } from "@dualflow/db";
-import { githubRepo, githubRunConfigured, latestPipelineRuns, pipelinePageUrl, triggerPipelineRun } from "../github";
+import { githubKey, githubRepo, githubRunConfigured, latestPipelineRuns, pipelinePageUrl, triggerPipelineRun } from "../github";
 import { getDefaultWorkspace } from "../workspace";
 import { backupTick, startOfLocalDay } from "../backup-timer";
 import { currentQuotaDayStart, geminiCounted, nextQuotaReset } from "@dualflow/ai";
-import { scriptStoreOn, waitingScripts } from "@dualflow/queue";
+import { scriptStoreOn, STORE_ORDER, waitingScripts } from "@dualflow/queue";
 import { GEMINI_REQUESTS_PER_STORY } from "@dualflow/shared";
 import { readSettings } from "./ai-settings";
 import { FULL_STARTED, makeStory, startStoryRun } from "./stories";
@@ -95,7 +95,7 @@ async function autoRule(workspaceId: string) {
 export async function autoRoutes(app: FastifyInstance) {
   app.get("/auto", async () => {
     const ws = await getDefaultWorkspace();
-    const [rule, paused, aiTopics, waitingIdeas, storeOn, scriptsLeft] = await Promise.all([
+    const [rule, paused, aiTopics, waitingIdeas, storeOn, scriptsLeft, nextScripts, github] = await Promise.all([
       autoRule(ws.id),
       prisma.budget.findFirst({ where: { workspaceId: ws.id, paused: true } }),
       prisma.topic.findMany({
@@ -107,6 +107,8 @@ export async function autoRoutes(app: FastifyInstance) {
       prisma.topic.count({ where: { workspaceId: ws.id, status: { in: ["NEW", "ACCEPTED"] }, source: { notIn: ["UPLOAD", "DIRECTOR"] } } }),
       scriptStoreOn(ws.id),
       waitingScripts(ws.id),
+      prisma.storedScript.findMany({ where: { workspaceId: ws.id, status: "WAITING" }, orderBy: STORE_ORDER, take: Number(process.env.AUTO_STORIES_PER_DAY ?? 2), select: { topic: true } }),
+      githubKey(),
     ]);
     return {
       enabled: rule ? rule.enabled : true,
@@ -119,7 +121,8 @@ export async function autoRoutes(app: FastifyInstance) {
       // What is missing, so the page can say exactly which setting to add.
       missing: githubRunConfigured() ? [] : [...(githubRepo() ? [] : ["GITHUB_REPO"]), ...(process.env.GITHUB_DISPATCH_TOKEN?.trim() ? [] : ["GITHUB_DISPATCH_TOKEN"])],
       // SCRIPT STORE: on = the shorts come only from the Scripts page.
-      scripts: { on: storeOn, waiting: scriptsLeft },
+      scripts: { on: storeOn, waiting: scriptsLeft, next: nextScripts.map((s) => s.topic) },
+      github, // does the key that starts videos still work, and until when
       waitingIdeas, // your own ideas not made yet: the next runs use these first
       aiTopics: aiTopics.map(({ stories, ...t }) => ({ ...t, storyId: stories[0]?.id ?? null, storyStatus: stories[0]?.status ?? null })),
     };
