@@ -11,7 +11,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   IconClock, IconDismiss, IconDownload, IconHome, IconMenu, IconMoney,
-  IconPeople, IconSettings, IconSignOut, IconSparkle, IconUpload, IconVideo, IconBolt,
+  IconPeople, IconSettings, IconSignOut, IconScript, IconSparkle, IconUpload, IconVideo, IconBolt,
 } from "./icons";
 import { ThemeSwitch } from "./ThemeSwitch";
 
@@ -22,6 +22,7 @@ const GROUPS: { title?: string; items: Item[] }[] = [
     title: "Every day",
     items: [
       { href: "/ready", label: "Ready to upload", icon: IconDownload },
+      { href: "/scripts", label: "Scripts", icon: IconScript },
       { href: "/ideas", label: "Ideas & auto mode", icon: IconSparkle },
       { href: "/content", label: "All videos", icon: IconVideo },
       // Only in the menu while Auto upload is on.

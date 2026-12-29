@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { api, type AutoStatus, type CostSummary, type PipelineStatus, type ReadyPage, type ReadyVariant, type Story } from "@/lib/api";
 import { clockText, dayKey, longDay, nepalHour, shortDay } from "@/lib/nepal-time";
-import { ApiError, Card, EmptyState, GroupTitle, LangBadge, nepaliFirst, PageHeader, QuotaBar } from "@/components/ui";
+import { ApiError, Card, EmptyState, GroupTitle, LangBadge, nepaliFirst, Notice, PageHeader, QuotaBar } from "@/components/ui";
 import { GenerateNowButton } from "@/components/AutoControls";
 import { IconDownload, IconSparkle } from "@/components/icons";
 
@@ -41,6 +41,8 @@ export default async function HomePage() {
     <>
       <PageHeader title={greeting()} subtitle={`${longDay(new Date())}, Nepal time`}
         actions={waiting > 0 ? <Link href="/ready" className="btn btn-primary"><IconDownload className="h-4 w-4" /> Ready to upload ({waiting})</Link> : undefined} />
+
+      <ScriptsNotice auto={auto} />
 
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_280px]">
         <div className="min-w-0">
@@ -140,6 +142,16 @@ function SlotRow({ slot }: { slot: Slot }) {
   );
 }
 
+/** Scripts page switched on, and (almost) no script left: said early, because an empty list makes no short. */
+function ScriptsNotice({ auto }: { auto: AutoStatus | null }) {
+  const store = auto?.scripts;
+  if (!store?.on || store.waiting >= 3) return null;
+  const add = <Link href="/scripts" className="btn">Add scripts</Link>;
+  return store.waiting === 0
+    ? <Notice tone="bad" title="No script left" action={add}>No short video is made until you add a new script.</Notice>
+    : <Notice tone="warn" title={`Only ${store.waiting} script${store.waiting === 1 ? "" : "s"} left`} action={add}>Write the next batch in Claude Code, so no night is missed.</Notice>;
+}
+
 /* ---------- Tonight ---------- */
 
 function TonightCard({ auto, paused, making }: { auto: AutoStatus | null; paused: boolean; making: number }) {
@@ -151,7 +163,7 @@ function TonightCard({ auto, paused, making }: { auto: AutoStatus | null; paused
       {on && next && <p className="display text-[44px] leading-[46px]">{clockText(next)}</p>}
       <p className="mt-1 text-fg2">
         {paused ? <>The kill switch on <Link href="/costs" className="link">Costs &amp; limits</Link> stops all automation.</>
-          : on ? <>{after && `Then ${clockText(after)}. `}{auto?.perDay ?? 2} {auto?.perDay === 1 ? "story" : "stories"} in Nepali and English, ready by 3:00 AM Nepal time.</>
+          : on ? <>{after && `Then ${clockText(after)}. `}{auto?.perDay ?? 2} {auto?.perDay === 1 ? "story" : "stories"} in Nepali and English, ready by 3:00 AM Nepal time.{auto?.scripts?.on && <> From <Link href="/scripts" className="link">your scripts</Link>: {auto.scripts.waiting} waiting.</>}</>
             : auto ? <>Turn it on in <Link href="/ideas" className="link">Ideas &amp; auto mode</Link> and the AI makes videos while you sleep.</>
               : "Auto mode did not answer. Reload the page to try again."}
       </p>

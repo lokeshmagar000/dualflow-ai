@@ -16,6 +16,7 @@ import { githubRepo, githubRunConfigured, latestPipelineRuns, pipelinePageUrl, t
 import { getDefaultWorkspace } from "../workspace";
 import { backupTick, startOfLocalDay } from "../backup-timer";
 import { currentQuotaDayStart, geminiCounted, nextQuotaReset } from "@dualflow/ai";
+import { scriptStoreOn, waitingScripts } from "@dualflow/queue";
 import { GEMINI_REQUESTS_PER_STORY } from "@dualflow/shared";
 import { readSettings } from "./ai-settings";
 import { FULL_STARTED, makeStory, startStoryRun } from "./stories";
@@ -94,7 +95,7 @@ async function autoRule(workspaceId: string) {
 export async function autoRoutes(app: FastifyInstance) {
   app.get("/auto", async () => {
     const ws = await getDefaultWorkspace();
-    const [rule, paused, aiTopics, waitingIdeas] = await Promise.all([
+    const [rule, paused, aiTopics, waitingIdeas, storeOn, scriptsLeft] = await Promise.all([
       autoRule(ws.id),
       prisma.budget.findFirst({ where: { workspaceId: ws.id, paused: true } }),
       prisma.topic.findMany({
@@ -104,6 +105,8 @@ export async function autoRoutes(app: FastifyInstance) {
         select: { id: true, title: true, createdAt: true, stories: { select: { id: true, status: true }, take: 1, orderBy: { createdAt: "desc" } } },
       }),
       prisma.topic.count({ where: { workspaceId: ws.id, status: { in: ["NEW", "ACCEPTED"] }, source: { notIn: ["UPLOAD", "DIRECTOR"] } } }),
+      scriptStoreOn(ws.id),
+      waitingScripts(ws.id),
     ]);
     return {
       enabled: rule ? rule.enabled : true,
@@ -115,6 +118,8 @@ export async function autoRoutes(app: FastifyInstance) {
       pipelineUrl: pipelinePageUrl(),
       // What is missing, so the page can say exactly which setting to add.
       missing: githubRunConfigured() ? [] : [...(githubRepo() ? [] : ["GITHUB_REPO"]), ...(process.env.GITHUB_DISPATCH_TOKEN?.trim() ? [] : ["GITHUB_DISPATCH_TOKEN"])],
+      // SCRIPT STORE: on = the shorts come only from the Scripts page.
+      scripts: { on: storeOn, waiting: scriptsLeft },
       waitingIdeas, // your own ideas not made yet: the next runs use these first
       aiTopics: aiTopics.map(({ stories, ...t }) => ({ ...t, storyId: stories[0]?.id ?? null, storyStatus: stories[0]?.status ?? null })),
     };
@@ -149,7 +154,10 @@ export async function autoRoutes(app: FastifyInstance) {
       return reply.code(409).send({ started: false, message: "Automation is paused (kill switch on Costs & limits). Turn it back on first." });
     }
     if (full && !githubRunConfigured()) return reply.code(409).send(await triggerPipelineRun()); // says which setting is missing
-    const blocked = (await (full ? fullVideoBlocks(ws.id) : dailyLimitBlocks(ws.id))) ?? (await geminiLimitBlocks(ws.id));
+    // SCRIPT STORE: a short from a finished script needs no AI writer, only a script.
+    const fromStore = !full && (await scriptStoreOn(ws.id));
+    const noScript = fromStore && !(await waitingScripts(ws.id)) ? "Not started: your script list is empty. Add new scripts on the Scripts page first." : null;
+    const blocked = (await (full ? fullVideoBlocks(ws.id) : dailyLimitBlocks(ws.id))) ?? noScript ?? (fromStore ? null : await geminiLimitBlocks(ws.id));
     if (blocked) return reply.code(409).send({ started: false, message: blocked });
     await prisma.auditLog.create({ data: { workspaceId: ws.id, actor: "owner", action: full ? "auto.generate_now_full" : "auto.generate_now" } });
     if (full) {
@@ -168,6 +176,6 @@ export async function autoRoutes(app: FastifyInstance) {
     }
     const result = await triggerPipelineRun(undefined, { auto_now: "true" });
     if (!result.started) return reply.code(409).send(result);
-    return { ...result, message: "Started! The AI picks a topic and makes the Nepali + English videos. They appear on Ready to upload in about 15-20 minutes." };
+    return { ...result, message: `Started! ${fromStore ? "It makes the Nepali + English videos from your next script" : "The AI picks a topic and makes the Nepali + English videos"}. They appear on Ready to upload in about 15-20 minutes.` };
   });
 }

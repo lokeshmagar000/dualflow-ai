@@ -124,6 +124,7 @@ model Workspace {
   budgets         Budget[]
   auditLogs       AuditLog[]
   settings        AppSetting[]
+  storedScripts   StoredScript[]
 }
 
 model Membership {
@@ -212,6 +213,37 @@ model ResearchNote {
   verified  Boolean  @default(false)
   createdAt DateTime @default(now())
   topic     Topic    @relation(fields: [topicId], references: [id], onDelete: Cascade)
+}
+
+/// SCRIPT STORE: a finished script the owner pasted (written by the script-only Claude Code project, docs/script-store.md).
+/// Its words are never changed here; the story made from it copies them.
+model StoredScript {
+  id          String    @id @default(cuid())
+  workspaceId String
+  /// The script's own id, e.g. "nepal-wild-elephants". The same script can not be added twice.
+  code        String
+  topic       String
+  /// animal, place, money... to compare views by kind later.
+  kind        String
+  /// The whole script as it was pasted (packages/queue/src/script-format.ts), and its fingerprint.
+  data        Json
+  lock        String
+  /// WAITING, USED, or PROBLEM (it could not be made; `problem` says why).
+  status      String    @default("WAITING")
+  problem     String?
+  /// "Make next": the newest one goes first. Null = in the order they were added.
+  pinnedAt    DateTime?
+  /// Its place in the pasted block.
+  position    Int       @default(0)
+  /// The story made from it. Not a relation: the script stays on the Used list when the story is deleted.
+  storyId     String?   @unique
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, code])
+  @@index([workspaceId, status])
 }
 
 // ---------- Content ----------

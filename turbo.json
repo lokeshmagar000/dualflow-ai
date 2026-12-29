@@ -27,6 +27,24 @@
       "passThroughEnv": [
         "DATABASE_URL"
       ]
+    },
+    "@dualflow/worker#test": {
+      "dependsOn": [
+        "^build",
+        "@dualflow/queue#test"
+      ],
+      "passThroughEnv": [
+        "DATABASE_URL"
+      ]
+    },
+    "@dualflow/api#test": {
+      "dependsOn": [
+        "^build",
+        "@dualflow/queue#test"
+      ],
+      "passThroughEnv": [
+        "DATABASE_URL"
+      ]
     }
   }
 }

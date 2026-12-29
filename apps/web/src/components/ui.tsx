@@ -63,14 +63,7 @@ export function nepaliFirst<T extends { language: "ne" | "en" }>(list: T[] | und
   return [...(list ?? [])].sort((a, b) => (a.language === b.language ? 0 : a.language === "ne" ? -1 : 1));
 }
 
-/** "नेपाली" in crimson, "English" in blue: the same colors on every page. */
-export function LangBadge({ lang, long = false }: { lang: "ne" | "en"; long?: boolean }) {
-  return lang === "ne" ? (
-    <span className="badge bg-ne-tint text-ne" lang="ne">{long ? "नेपाली · Nepali" : "नेपाली"}</span>
-  ) : (
-    <span className="badge bg-en-tint text-en">English</span>
-  );
-}
+export { LangBadge } from "./LangBadge";
 
 /** A coloured note bar (Fluent "MessageBar"). */
 export function Notice({ tone = "info", title, children, action }: { tone?: "info" | "ok" | "warn" | "bad"; title?: React.ReactNode; children?: React.ReactNode; action?: React.ReactNode }) {

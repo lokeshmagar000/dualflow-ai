@@ -17,6 +17,7 @@ import { bulkRoutes } from "./routes/bulk";
 import { myPicturesRoutes } from "./routes/mypictures";
 import { readyRoutes } from "./routes/ready";
 import { autoRoutes } from "./routes/auto";
+import { scriptRoutes } from "./routes/scripts";
 import { politicsRoutes } from "./routes/politics";
 import { growthRoutes } from "./routes/growth";
 import { aiSettingsRoutes } from "./routes/ai-settings";
@@ -55,6 +56,7 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   await app.register(myPicturesRoutes);
   await app.register(readyRoutes);
   await app.register(autoRoutes);
+  await app.register(scriptRoutes);
   await app.register(politicsRoutes);
   await app.register(growthRoutes);
   await app.register(aiSettingsRoutes);
