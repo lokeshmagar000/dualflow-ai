@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { hasNepalLink } from "@dualflow/shared";
-import { firstUsable, isTestTopic, TEST_TOPICS, testTopicsForTurn } from "./topic-test";
+import { firstUsable, isTestTopic, TEST_TOPICS, testTopicsForTurn, turnTitles } from "./topic-test";
 import { topicProblem } from "./topic";
 import { repeatedTopic } from "./topic-repeat";
 
@@ -41,4 +41,12 @@ test("a topic that fails a check is skipped; none left = null, so the AI picks",
   const noMustang = async (t: { title: string }) => (/Mustang/.test(t.title) ? "has only 0 picture(s)" : "");
   assert.equal((await firstUsable(TEST_TOPICS, [undefined, noMustang]))?.title, TEST_TOPICS[1]!.title);
   assert.equal(await firstUsable(TEST_TOPICS, [async () => "is wrong"]), null);
+});
+
+test("a failed video takes no turn: the next one is a list topic again, but not the same one", () => {
+  const made = (title: string, status = "READY", format = "SHORT", source = "DIRECTOR", category: string | null = null) => ({ title, source, category, createdAt: new Date(), stories: [{ format, status }] });
+  const failed = made(TEST_TOPICS[0]!.title, "FAILED");
+  const next = testTopicsForTurn(turnTitles([failed]), [failed], { env });
+  assert.equal(next[0]?.title, TEST_TOPICS[1]!.title);
+  assert.deepEqual(turnTitles([made("a"), made("b", "READY", "LONG"), made("c", "READY", "SHORT", "USER"), made("d", "READY", "SHORT", "DIRECTOR", "politics")]), ["a"]);
 });

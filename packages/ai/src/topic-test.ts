@@ -7,7 +7,8 @@
  * same system, so the two groups can be compared fairly. When the list is used up, everything is as before.
  *
  * These are only angles: the free checks (number on a real page, enough pictures) run before a topic is taken, and the
- * research step still checks every fact. A test topic is recognised by its title, so do not edit a title that was used.
+ * research step still checks every fact. `subject` must be the thing the video itself will show: the expressway was
+ * checked as "Nepal road" on the first night and its video then stopped, because nobody has free photos of the expressway. A test topic is recognised by its title, so do not edit a title that was used.
  */
 import type { TopicIdea } from "./topic";
 import { repeatedTopic, topicRepeatOn, type RecentTopic } from "./topic-repeat";
@@ -19,7 +20,7 @@ export const TEST_TOPICS: TopicIdea[] = [
   angle("Nepal road", "How the Kathmandu-Terai Expressway changes travel in Nepal", "70 kilometers instead of hours of mountain bends.", "The expressway from Kathmandu to Nijgadh, still being built. What changes for a family that travels to the Terai? Give no opening date."),
   angle("Kangchenjunga", "Why Kangchenjunga belongs to both Nepal and India", "India's highest mountain is also in Nepal.", "Kangchenjunga stands on the border between Nepal and India. Compare the two countries' highest points on a map, friendly and neutral."),
   angle("Tsho Rolpa", "How Tsho Rolpa lake in Nepal was made safer", "Thousands of people live below this one lake.", "A glacial lake held back by loose rock in Rolwaling. Who lives downstream, and what engineers did to lower the water. Calm and factual: never say that it will burst."),
-  angle("suspension bridge", "How the 567 meter Gandaki Golden Footbridge changed walking in Nepal", "567 meters long, and people walk across it.", "The footbridge between Baglung and Parbat. What did the walk look like before the bridge? Sources disagree about its height, so do not give a height."),
+  angle("suspension bridge", "How suspension bridges in Nepal save hours of walking", "Faster than hours of walking: one long bridge.", "Villages on two sides of a deep valley, before and after a footbridge. How is a long bridge built where no road goes? Sources disagree about the height of the Kushma bridges, so do not give a height."),
   angle("Mount Everest", "How Mount Everest became the border of Nepal and China", "The highest border on Earth is one step wide.", "The line between Nepal and China runs over the summit. How did two countries agree to share it? Neutral, no politics."),
   angle("hydropower dam", "Why Nepal sells hydropower to India and then buys power back", "Nepal sells more power in summer than it can keep.", "Rivers are full in the monsoon and low in winter, so the power flows both ways. What does this mean for the light in your home?"),
   angle("Kathmandu valley", "Where Nepal got its name: the etymology of Nepal", "Nepal's name is older than the country itself.", "The oldest records of the name and the best known explanations. Say clearly what is known and what is only a story."),
@@ -38,6 +39,18 @@ const TEST_TITLES = new Set(TEST_TOPICS.map((t) => key(t.title)));
 
 export function isTestTopic(title: string): boolean {
   return TEST_TITLES.has(key(title));
+}
+
+type MadeTopic = { title: string; source: string; category: string | null; stories: { format: string; status: string }[] };
+
+/**
+ * The titles that count as a turn: shorts the system picked by itself (no own ideas, politics or full videos).
+ * A story that failed made no video, so it takes no turn (night of 2026-12-29); its topic still counts as used.
+ */
+export function turnTitles(topics: MadeTopic[]): string[] {
+  return topics
+    .filter((t) => t.source === "DIRECTOR" && t.category !== "politics" && !t.stories.some((s) => s.format === "LONG" || s.status === "FAILED"))
+    .map((t) => t.title);
 }
 
 /**

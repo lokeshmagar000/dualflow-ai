@@ -7,6 +7,7 @@
 - Both kinds go through the same script, picture and video steps, so the comparison is fair.
 - Before a list topic is taken, the free checks run (its number is on a real page, enough free pictures). A topic that fails is skipped that night.
 - The Nepali and the English video of a story always share one topic, so English gets the list topics too.
+- A story that fails makes no video, so it takes no turn. The next one comes from the list again.
 - Your own ideas, politics videos and full videos do not take a turn. "Generate now" does.
 - When the list is used up, everything is as before.
 

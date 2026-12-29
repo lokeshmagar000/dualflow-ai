@@ -41,7 +41,7 @@
 import { prisma, recordStoryMade, shortStoriesMadeSince } from "@dualflow/db";
 import { enqueue, isResting } from "@dualflow/queue";
 import { GEMINI_REQUESTS_PER_STORY, GROWTH_CATEGORY, JOB_NAMES, LANGUAGES } from "@dualflow/shared";
-import { aiProvider, currentQuotaDayStart, firstUsable, geminiCounted, nextQuotaReset, RECENT_TOPICS, suggestTopic, testTopicsForTurn, topicNotes } from "@dualflow/ai";
+import { aiProvider, currentQuotaDayStart, firstUsable, geminiCounted, nextQuotaReset, RECENT_TOPICS, suggestTopic, testTopicsForTurn, topicNotes, turnTitles } from "@dualflow/ai";
 import { calendarNote, growthSettings, nextSeriesEpisode, WORLD_SERIES } from "./growth-topic";
 import { geminiDailyLimit } from "./budget";
 import { createPoliticsTopic, isPoliticsTurn, politicsSettings } from "./politics-topic";
@@ -230,15 +230,12 @@ async function main() {
         where: { workspaceId: workspace.id, source: { not: "UPLOAD" } },
         orderBy: { createdAt: "desc" },
         take: RECENT_TOPICS,
-        select: { title: true, createdAt: true, source: true, category: true, stories: { select: { format: true } } },
+        select: { title: true, createdAt: true, source: true, category: true, stories: { select: { format: true, status: true } } },
       });
       const numberProblem = topicNumberCheck();
       const pictureProblem = subjectPictureCheck();
-      // TOPIC TEST: only the shorts the system picked by itself take turns (no own ideas, politics or full videos).
-      const autoTitles = recent
-        .filter((t) => t.source === "DIRECTOR" && t.category !== "politics" && !t.stories.some((s) => s.format === "LONG"))
-        .map((t) => t.title);
-      const testTopic = await firstUsable(testTopicsForTurn(autoTitles, recent), [numberProblem, pictureProblem]);
+      // TOPIC TEST: only the shorts the system picked by itself take turns.
+      const testTopic = await firstUsable(testTopicsForTurn(turnTitles(recent), recent), [numberProblem, pictureProblem]);
       const growth = await growthSettings(workspace.id);
       // A test topic is a "Nepal Fact" episode, so its title looks like the other videos' titles.
       const settings = testTopic ? { ...growth, series: growth.series.filter((id) => id === "nepal-fact") } : growth;
