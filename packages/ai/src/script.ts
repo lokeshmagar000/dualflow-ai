@@ -383,7 +383,9 @@ type ScriptInput = {
   /** SHORT FACTS: numbers from the topic or the plan that no real page confirms. The script must not say them. */
   avoidNumbers?: string[];
   /** STORY NUMBER: the one number both languages say. `rule` goes into the prompt, `hookOk` checks an opening line. */
-  storyNumber?: { rule: string; hookOk: (line: string) => boolean };
+  storyNumber?: { rule: string; hookOk?: (line: string) => boolean };
+  /** The topic has no number of its own, so no hook, title or retry asks for one (2026-12-29). */
+  numberFree?: boolean;
   /** May a script that is ONLY too short be asked again (1 more AI request)? The worker says yes when enough free requests are left. */
   mayAskLonger?: boolean;
   /** How long to wait before asking a busy AI for the longer version again (default 30 s). */
@@ -835,12 +837,12 @@ export function isV3(input: Pick<ScriptInput, "format" | "politics">): boolean {
 const cleanTitle = (title: string) => stripLabels(title).replace(/\s*#[\p{L}\p{M}\p{N}_]+/gu, "").trim();
 
 /** TITLE RULES: the best of the AI's title and its titleOptions (plain code, no AI call). TITLE_RULES=v1 = the AI's title. */
-export function bestTitle(script: Pick<Script, "title" | "titleOptions" | "topicChip">, research: Pick<Research, "subject" | "focus"> & Partial<Pick<Research, "facts" | "summary">>): string {
+export function bestTitle(script: Pick<Script, "title" | "titleOptions" | "topicChip">, research: Pick<Research, "subject" | "focus"> & Partial<Pick<Research, "facts" | "summary">>, numberFree = false): string {
   const own = cleanTitle(script.title);
   if (!titleRulesOn()) return own;
   const known = research.facts?.length ? factNumbers({ facts: research.facts, summary: research.summary ?? "" }) : undefined;
   const nepal = /nepal/i.test([research.subject, research.focus, research.summary ?? "", ...(research.facts ?? []).map((f) => f.claim)].join(" "));
-  const ctx = { subject: subjectWords(research.subject, research.focus, script.topicChip), known, nepal };
+  const ctx = { subject: subjectWords(research.subject, research.focus, script.topicChip), known, nepal, numberFree };
   const best = titleWithNepal(pickTitle([own, ...(script.titleOptions ?? []).map(cleanTitle)], ctx), { nepal, subject: subjectWords(research.subject) });
   const left = titleProblems(best);
   console.log(`[title] "${best}"${best !== own ? ` instead of "${own}"` : ""}${left.length ? ` (still: ${left.join(", ")})` : ""}`);
@@ -871,7 +873,7 @@ export function freshDescription(script: Pick<Script, "title" | "description" | 
  *   5. THUMBNAIL words repeat the title's number.
  * `hookStrong` = false when even the best hook has no number or comparison (the caller asks once more).
  */
-export function applyV3(script: Script, research: Pick<Research, "subject" | "focus" | "visualPlan"> & Partial<Pick<Research, "facts" | "summary">>, hookOk?: (line: string) => boolean): { script: Script; hookStrong: boolean; hookScore: number } {
+export function applyV3(script: Script, research: Pick<Research, "subject" | "focus" | "visualPlan"> & Partial<Pick<Research, "facts" | "summary">>, hookOk?: (line: string) => boolean, numberFree = false): { script: Script; hookStrong: boolean; hookScore: number } {
   const subject = subjectWords(research.subject, research.focus);
   const out: Script = { ...script, scenes: script.scenes.map((sc) => ({ ...sc, parts: sc.parts.map((p) => ({ ...p })) })) };
 
@@ -883,10 +885,10 @@ export function applyV3(script: Script, research: Pick<Research, "subject" | "fo
     const hooks = [first.text, ...(out.hookOptions ?? [])].map(cleanLine);
     // STORY NUMBER: a hook with the number both languages use wins over a "stronger" one with another number.
     const right = hookOk ? hooks.filter((h) => h && hookOk(h)) : [];
-    const best = pickBestHook(right.length ? right : hooks, { subject: [...subject, ...subjectWords(out.topicChip)] });
+    const best = pickBestHook(right.length ? right : hooks, { subject: [...subject, ...subjectWords(out.topicChip)], numberFree });
     if (best) {
       hookScore = best.score;
-      hookStrong = hookIsStrong(best.text);
+      hookStrong = hookIsStrong(best.text, numberFree);
       if (best.text && best.text !== first.text) {
         console.log(`Hook: using "${best.text}" (score ${best.score}: ${best.reasons.join(", ")}) instead of "${first.text}".`);
         out.scenes[0] = { order: 1, text: best.text, parts: [] };
@@ -931,7 +933,7 @@ export function applyV3(script: Script, research: Pick<Research, "subject" | "fo
   }
 
   // 4. Clean title and description.
-  out.title = bestTitle(out, research);
+  out.title = bestTitle(out, research, numberFree);
   out.description = stripLabels(out.description)
     .split("\n")
     .map((l) => l.replace(/(^|\s)#[\p{L}\p{M}\p{N}_]+/gu, "").trimEnd())
@@ -958,11 +960,11 @@ const WEAK_HOOK = "the hook has no big number or comparison";
 const NO_STORY_NUMBER = "the hook does not say the story's number";
 
 /** What is still wrong with a V3 short after applyV3 (empty = fine). */
-export function v3Problems(p: { script: Script; hookStrong: boolean }, fix?: { language: Language }, hookOk?: (line: string) => boolean): string[] {
+export function v3Problems(p: { script: Script; hookStrong: boolean }, fix?: { language: Language; numberFree?: boolean }, hookOk?: (line: string) => boolean): string[] {
   const lines = [...p.script.scenes].sort((a, b) => a.order - b.order).map((sc) => sc.text);
   const out = [...(p.hookStrong ? [] : [WEAK_HOOK]), ...scriptProblems({ lines, title: p.script.title })];
   // FIX LIST (2026-12-10): surprise-first hook, 25-30 s, a short question at the end.
-  if (fix) for (const r of retentionProblems({ lines, language: fix.language })) if (!(r.includes("surprise") && out.includes(WEAK_HOOK))) out.push(r);
+  if (fix) for (const r of retentionProblems({ lines, ...fix })) if (!(r.includes("surprise") && out.includes(WEAK_HOOK))) out.push(r);
   if (hookOk && lines[0] && !hookOk(lines[0])) out.push(NO_STORY_NUMBER);
   return out;
 }
@@ -992,9 +994,9 @@ export function retryNote(problems: string[]): string {
 export async function writeScript(input: ScriptInput): Promise<{ script: Script; costs: CostLine[] }> {
   const result = await writeScriptChecked(input);
   if (isV3(input) && !isMockAI()) {
-    const fix = retentionRulesOn() ? { language: input.language } : undefined;
+    const fix = retentionRulesOn() ? { language: input.language, numberFree: input.numberFree } : undefined;
     const hookOk = input.storyNumber?.hookOk;
-    let polished = applyV3(result.script, input.research, hookOk);
+    let polished = applyV3(result.script, input.research, hookOk, input.numberFree);
     const problems = v3Problems(polished, fix, hookOk);
     // Only too short: a video that is a few seconds short is better than a night video lost to the free limit.
     // The same for a label hook (HOOK_RULES): the stricter rule must not use up the requests of the night's second story.
@@ -1018,7 +1020,7 @@ export async function writeScript(input: ScriptInput): Promise<{ script: Script;
         console.warn(`Script (${input.language}): no longer version (${err.message.slice(0, 120)}). Kept the first one.`);
         return { script: result.script, costs: [] as CostLine[] };
       });
-      const second = applyV3(again.script, input.research, hookOk);
+      const second = applyV3(again.script, input.research, hookOk, input.numberFree);
       result.costs.push(...again.costs);
       // Keep the answer with fewer problems (a tie: the stronger hook).
       const secondProblems = v3Problems(second, fix, hookOk);

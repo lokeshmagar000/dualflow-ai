@@ -74,7 +74,7 @@ import { planStory } from "../publishing";
 import { planShots, type ScenePart } from "./shots";
 import { HALF, cropHead, cropPhoto, findHead, headShares, matchHeads, type Head, aimPhoto, cutHalf, versusTimes, goodClipParts, skipBlack, cinemaOn, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, planCamera, qcSummary, qualityCheck, shotTypeOf } from "@dualflow/video";
 import { devanagariShare, wikipediaText } from "@dualflow/ai";
-import { agreeNumbers, checkShortFacts, fixScriptNumbers, trueCards, trueOnScreen } from "./numbers";
+import { agreeNumbers, checkShortFacts, fixDescription, fixScriptNumbers, trueCards, trueOnScreen } from "./numbers";
 import { factsOnly, keepStoryNumber, saysStoryNumber, storyNumberFor, storyNumberRule, type StoryNumber } from "./story-number";
 import { fetchFlag, findCommonsPhoto, type CommonsPhoto, type NewsCardInput, type V2NewsCard, type V2Props } from "@dualflow/video";
 import { fullVideoExtras, makeShorts, personPhotosFor, sharedPictures, type SavedClip } from "./full";
@@ -278,7 +278,11 @@ const script: Step = async (data) => {
 
   const personShort = isPersonShort(story);
   const storyNumber = storyNumberOf(story);
-  if (storyNumber) console.log(`[numbers] ${variant.language}: the story's number is ${storyNumber.lead} ("${storyNumber.claim}")`);
+  // A checked story whose topic has no number of its own: no text is forced to open with one (2026-12-29).
+  const checkedShort = Boolean((saved as { factsChecked?: boolean }).factsChecked) && story.format === "SHORT" && !personShort && story.topic.category !== POLITICS_CATEGORY;
+  const numberFree = checkedShort && !storyNumber?.lead;
+  if (numberFree) console.log(`[numbers] ${variant.language}: the topic has no number of its own, the opening is free`);
+  else if (storyNumber) console.log(`[numbers] ${variant.language}: the story's number is ${storyNumber.lead} ("${storyNumber.claim}")`);
   // This script + one longer version, with the usual requests kept for the other language.
   const mayAskLonger = await assertGeminiQuota(story.workspaceId, 2 + GEMINI_REQUESTS_KEPT).then(() => true, () => false);
   const { script, costs } = await writeScript({
@@ -303,7 +307,12 @@ const script: Step = async (data) => {
     politics: story.topic.category === POLITICS_CATEGORY,
     personShort,
     avoidNumbers: (saved as { avoidNumbers?: string[] }).avoidNumbers,
-    storyNumber: storyNumber ? { rule: storyNumberRule(storyNumber), hookOk: (line) => saysStoryNumber(line, storyNumber) } : undefined,
+    storyNumber: storyNumber?.lead
+      ? { rule: storyNumberRule(storyNumber), hookOk: (line) => saysStoryNumber(line, storyNumber) }
+      : numberFree
+        ? { rule: storyNumberRule(storyNumber ?? { ...factsOnly(saved.facts.map((f) => f.claim)), headline: [] }) }
+        : undefined,
+    numberFree,
     // Real headlines: politics = the news the topic came from; a full video = the news pages its web search found;
     // a person short = the newest Google News headlines about the person.
     headlines: personShort
@@ -322,6 +331,7 @@ const script: Step = async (data) => {
       noSources: story.format === "LONG" && story.topic.category !== POLITICS_CATEGORY,
     });
     if (fixCosts.length) await recordCosts(story.workspaceId, story.id, fixCosts);
+    if (story.topic.category !== POLITICS_CATEGORY && saved.facts.length) fixDescription(script, variant.language as Language, saved.facts.map((f) => f.claim));
   } else if ((saved as { factsChecked?: boolean }).factsChecked) {
     // SHORT FACTS: at most 1 more request, only when a wrong number is still there, and only when enough free
     // requests stay for the rest of the night. Otherwise the numbers are only reported (log + QC).

@@ -229,3 +229,20 @@ test("applyV3: the hook with the story's number wins over a stronger hook with a
   assert.ok(v3Problems(none, undefined, () => false).includes("the hook does not say the story's number"));
   assert.match(retryNote(["the hook does not say the story's number"]), /THE STORY'S NUMBER/);
 });
+
+test("a topic without its own number: no height is pulled into the hook or the title, no number is asked for (2026-12-29)", () => {
+  const facts = { subject: "Kangchenjunga", focus: "border", visualPlan: research.visualPlan, summary: "Nepal and India share it.", facts: [{ claim: "Kangchenjunga is 8,586 m high.", sourceUrl: "" }] };
+  const made = () =>
+    script({
+      title: "Kangchenjunga stands in Nepal and India",
+      titleOptions: ["8,586 meters high Kangchenjunga in Nepal"],
+      hookOptions: ["8,586 meters high, Kangchenjunga stands here."],
+      scenes: [{ order: 1, text: "Kangchenjunga belongs to both countries.", parts: [] }],
+    } as Parameters<typeof script>[0]);
+  const free = applyV3(made(), facts, undefined, true);
+  assert.equal(free.script.scenes[0]!.text, "Kangchenjunga belongs to both countries.");
+  assert.equal(free.script.title, "Kangchenjunga stands in Nepal and India");
+  assert.deepEqual(v3Problems(free, { language: "en", numberFree: true }).filter((p) => /hook/.test(p)), []);
+  // A story with its own number works as before.
+  assert.match(applyV3(made(), facts).script.scenes[0]!.text, /^8,586/);
+});

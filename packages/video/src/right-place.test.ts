@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { namesPlace, placeRule, placesOfStory, wrongPlace } from "./right-place";
+import { foreignUniform, namesPlace, placeRule, placesOfStory, wrongPlace } from "./right-place";
 import { resetCommons } from "./freephotos";
 import { findCheckedMedia, findPhoto, setPictureChecker } from "./stock";
 
@@ -90,4 +90,13 @@ test("scene and thumbnail searches: Namche Bazaar is not Muktinath, even when th
     setPictureChecker(null);
     delete process.env.PICTURE_SOURCES;
   }
+});
+
+test("a Nepali soldier is never a soldier of another army (owner, 2026-12-29)", () => {
+  const topic = "Why Nepal's army guards its national parks";
+  const say = "nepali soldier. a Nepali soldier on patrol";
+  for (const no of ["soldier, army, rifle", "us army, soldiers, usa", "indian army, parade, india", "police officer, street", "british army, marching"]) assert.equal(foreignUniform(no, say, topic), true, no);
+  for (const yes of ["nepal army, soldier", "soldiers in kathmandu", "gurkha soldiers, british army", "tiger, india, wildlife", "ant, macro", "marine fossil, ammonite", "farmer, rice field"]) assert.equal(foreignUniform(yes, say, topic), false, yes);
+  assert.equal(foreignUniform("british army, soldiers", "soldiers of the british army", topic), false); // the line speaks of them
+  assert.equal(foreignUniform("soldier, army, rifle", "a soldier", "The history of Rome"), false); // not a Nepal story
 });

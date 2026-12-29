@@ -69,3 +69,14 @@ Normal shorts only; person shorts, full videos and news work as before (they do 
 
 - `SHORT_FACTS=off` = research and scripts as before (`RETENTION_RULES=off` turns it off too).
 - `GEMINI_VISION_MODEL=gemini-flash-latest` = Flash checks the pictures first, as before.
+
+## Correct scripts stay correct (2026-12-29)
+
+- **The opening is about the topic.** Before, the first number of the facts was forced into the hook, the title and the thumbnail, so
+  "Why Kangchenjunga belongs to both Nepal and India" opened with "8,586 meters high". Now a number is forced only when it stands in the
+  topic's own title and a fact confirms it ("57 years ahead"). Any other topic opens with its surprise in words.
+- **Both languages still agree.** The hook, title and thumbnail may only use the one number both scripts share. A range still has one value.
+- **True lines are not cut.** The other lines may say the number of any checked fact (Lukla's 2,860 m height was cut out before).
+- **More true facts are kept.** A fact is compared with the whole article about the subject, not only with its shortened text.
+  One sentence of the article must have all numbers of the fact.
+- **Descriptions** of full videos and person shorts lose a sentence whose number is not in the facts. Normal shorts already did.

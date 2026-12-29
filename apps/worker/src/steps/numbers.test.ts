@@ -85,7 +85,7 @@ test("short facts: title, headline and hook are fixed in the same single request
       hookLines: ["27,000", "rivers of ice"],
       description: "Ice in Nepal.",
     };
-    await fixScriptNumbers(script, "en", ["Nepal has 3,808 glaciers"], script, storyNumberFor(["Nepal has 3,808 glaciers"], script.title));
+    await fixScriptNumbers(script, "en", ["Nepal has 3,808 glaciers"], script, storyNumberFor(["Nepal has 3,808 glaciers"], "Nepal's 3,808 glaciers"));
     assert.equal(calls, 1);
     assert.equal(script.scenes[0]!.text, "Nepal has 3,808 glaciers.");
     assert.equal(script.title, "Nepal's 3,808 Glaciers");
@@ -192,8 +192,10 @@ test("a value on a graphic must be one both languages may say, small ones too", 
 });
 
 test("a fix may not put the story's number in the place of another one (Lukla, 26 Dec 2026)", () => {
-  const story = storyNumberFor(["The airport has a 527-metre single asphalt runway.", "The airport is situated at an elevation of 2,860 metres above sea level."], "Why Nepal's Lukla Airport runway terrifies pilots")!;
+  const story = storyNumberFor(["The airport has a 527-metre single asphalt runway.", "The airport is situated at an elevation of 2,860 metres above sea level."], "Lukla's 527 metre runway terrifies pilots")!;
   assert.equal(story.lead, "527");
+  // The height is a true fact too: since 2026-12-29 its line is not marked as wrong at all.
+  assert.deepEqual(linesWithWrongNumbers([{ order: 3, text: "The airport lies at 2,860 metres.", parts: [] }], story.allowed), []);
   const old = "यो विमानस्थल दुई हजार आठ सय साठी मिटर उचाइमा अवस्थित छ। यहाँ गल्तीको ठाउँ हुँदैन।";
   const lines = [{ order: 3, text: old, parts: [] }];
   const swapped = applyNumberFixes(lines, [{ order: 3, parts: ["यो विमानस्थल पाँच सय सत्ताईस मिटर उचाइमा अवस्थित छ। यहाँ गल्तीको ठाउँ हुँदैन।"] }], story.allowed, story);

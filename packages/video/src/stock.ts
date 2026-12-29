@@ -16,7 +16,7 @@ import path from "node:path";
 import type { VideoFormat } from "./types";
 import { aboutSomethingElse, commonsSubjectPhotos, tagsNameSubject, FREE_PHOTO_HEADERS, freePhotoSources, fromAnotherPlace, isNepalTopic, nepalQuery, searchCommons, searchCommonsVideos, searchUnsplash, trackUnsplashUse, type FreeCandidate } from "./freephotos";
 import { onSubjectOn, subjectRulesOn } from "@dualflow/shared";
-import { namesPlace, placeRule, placesNamed, wrongPlace, type RightPlace } from "./right-place";
+import { foreignUniform, namesPlace, placeRule, placesNamed, wrongPlace, type RightPlace } from "./right-place";
 import { clipLibraryOn, libraryClips } from "./clip-library";
 import { keywords } from "./stock-words";
 
@@ -532,7 +532,7 @@ export async function findPhoto(
         list = [...list, ...extra];
       }
     }
-    list = list.filter((p) => !used.has(p.id) && !(onSubjectOn() && (offTopic(p.tags, `${query} ${topic} ${check?.mustShow ?? ""}`) || wrongPlace(p.tags, `${query} ${check?.mustShow ?? ""}`, check?.place))));
+    list = list.filter((p) => !used.has(p.id) && !(onSubjectOn() && (offTopic(p.tags, `${query} ${topic} ${check?.mustShow ?? ""}`) || wrongPlace(p.tags, `${query} ${check?.mustShow ?? ""}`, check?.place) || foreignUniform(p.tags, `${query} ${check?.mustShow ?? ""}`, topic))));
     // Tags first: a photo tagged "german flag" is never a "nepal flag", whatever the checker says
     // (2026-11-29 sample: the light Gemini model passed a German flag). Keep the photos whose tags
     // mention at least half of the search words, best match first (when there are any).
@@ -713,7 +713,8 @@ ${
   (a climber holding a "VEGAN" flag on Everest is NOT a picture of Everest's height), also when the rest of it is right.
 ${placeRule(opts.place)}`
       : ""
-  }- Pictures about Nepal must look like Nepal (no other country's temples, cities or symbols).
+  }- Pictures about Nepal must look like Nepal (no other country's temples, cities or symbols). Soldiers and police must be Nepal's:
+  FAIL them when the uniform or flag is another country's, or when you cannot tell.
 - In a video about Nepal, people shown as Nepali people (Sherpas, farmers, families, students, workers...)
   must really look like they are in Nepal: FAIL pictures of foreign tourists, foreign climbers or
   people in another country, unless the line itself is about tourists or foreign climbers.
@@ -975,7 +976,7 @@ export async function findCheckedMedia(
   // A long clip can carry several lines.
   if (opts.clipsOnly) for (const c of pool.values()) c.score += Math.min(c.duration, 30) / 15;
   // A picture its own site places in another country is never shown in a Nepal video (free, saves picture checks too).
-  const ordered = [...pool.values()].filter((c) => !(onSubjectOn() && (offTopic(c.tags, `${queries.join(" ")} ${topic} ${mustShow}`) || wrongPlace(c.tags, line, opts.place)))).sort((a, b) => b.score - a.score);
+  const ordered = [...pool.values()].filter((c) => !(onSubjectOn() && (offTopic(c.tags, `${queries.join(" ")} ${topic} ${mustShow}`) || wrongPlace(c.tags, line, opts.place) || foreignUniform(c.tags, line, topic)))).sort((a, b) => b.score - a.score);
   const take = async (pick: Candidate, checked: boolean) => {
     // Commons videos are WebM files (the renderer reads WebM as well as MP4).
     const ext = pick.kind === "video" ? (/\.webm(\?|$)/i.test(pick.downloadUrl) ? "webm" : "mp4") : "jpg";
