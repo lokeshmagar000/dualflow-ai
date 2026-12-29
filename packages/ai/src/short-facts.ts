@@ -78,6 +78,21 @@ export function titleFit(pageTitle: string, topic: string): number {
   return shared.length / words.length + Math.max(...shared.map((w) => w.length)) / 1000;
 }
 
+/**
+ * Things that carry the name of an animal or a place: on 2026-12-29 the river dolphins were researched with the page
+ * "BYD Dolphin", a car, and the video said that dolphins came to Nepal in 2023. "Mustang" is a car too.
+ */
+const PRODUCT_WORDS = "car|cars|hatchback|sedan|suv|automobile|vehicle|motorcycle|scooter|smartphone|film|movie|song|album|band|novel|video game|television series|company|brand|football club|cricket team";
+const PRODUCT_PAGE = new RegExp(`\\b(?:is|was|are|were) (?:an?|the|a series of)\\b[^.]{0,120}?\\b(${PRODUCT_WORDS})\\b`, "i");
+const PRODUCT_NEWS = /\b(BYD|Ford|Hyundai|Tata Motors|Toyota|Suzuki|Mahindra|EVs?|electric (?:car|vehicle|suv)s?|hatchback|sedan|suv|showroom|priced at|safety rating|test drive|new version|smartphone)\b/i;
+
+/** Does this page or headline speak of a product, film or company that only shares the subject's name? A topic about cars or films may use them. */
+export function isNamesake(page: { title: string; text?: string }, topic: string): boolean {
+  if (new RegExp(`\\b(${PRODUCT_WORDS})s?\\b`, "i").test(topic) || PRODUCT_NEWS.test(topic)) return false;
+  // Only the first sentences say what a page is about.
+  return PRODUCT_NEWS.test(page.title) || PRODUCT_PAGE.test((page.text ?? "").slice(0, 400));
+}
+
 /** Where an article says what it is about. */
 const ABOUT_CHARS = 1500;
 
@@ -87,6 +102,7 @@ const ABOUT_CHARS = 1500;
  * in its first lines, and a Nepal topic needs a page that mentions Nepal.
  */
 export function aboutTopic(page: { title: string; text: string }, topic: string): boolean {
+  if (isNamesake(page, topic)) return false;
   if (/nepal/i.test(topic) && !/nepal|himalaya|everest|kathmandu/i.test(`${page.title} ${page.text}`)) return false;
   return titleFit(page.title, topic) > 0 || namesTopic(`${page.title} ${page.text.slice(0, ABOUT_CHARS)}`, topic);
 }
@@ -180,7 +196,7 @@ export async function fetchShortPack(title: string): Promise<ShortPack | null> {
     console.warn(`[facts] Google News for "${query}" not read (${err.message}).`);
     return [];
   });
-  const headlines = newestFirst(news.filter((n) => namesTopic(n.title, title))).slice(0, 5);
+  const headlines = newestFirst(news.filter((n) => namesTopic(n.title, title) && !isNamesake(n, title))).slice(0, 5);
   // A census can be months old and still be the newest count (429 tigers, July 2026), so it is looked for by itself.
   const census: NewsItem[] = await topicNews(`${query} population census`, 100).catch(() => []);
   const count = newestFirst(census).find((n) => countInHeadline(n.title, title));
