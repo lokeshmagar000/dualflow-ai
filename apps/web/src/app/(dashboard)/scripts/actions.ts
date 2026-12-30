@@ -73,9 +73,20 @@ export async function makeScript(_prev: ActionResult, formData: FormData): Promi
   } catch (e) {
     return { message: problemText(e) };
   }
-  // GitHub did not start: keep the page as it is, so this message stays on the screen.
-  if (!github.started) return { message: github.message };
+  // Started or not, the script now stands under "Being made", which also says when GitHub did not start.
   refresh();
   revalidatePath("/content");
+  if (!github.started) return { message: github.message };
   return { ok: true, message: "Started. Both videos are ready in about 15-20 minutes." };
+}
+
+/** "Start" under "Being made": GitHub did not start the first time (for example an expired key). */
+export async function startRun(): Promise<ActionResult> {
+  try {
+    await api("/scripts/start", { method: "POST", body: "{}" });
+  } catch (e) {
+    return { message: problemText(e) };
+  }
+  refresh();
+  return { ok: true, message: "Started. It takes a minute or two before the first step shows here." };
 }

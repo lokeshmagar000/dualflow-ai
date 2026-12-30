@@ -37,6 +37,32 @@ export function githubRunConfigured(): boolean {
   return Boolean(githubRepo() && process.env.GITHUB_DISPATCH_TOKEN?.trim());
 }
 
+export type GithubKey = { state: "ok" | "missing" | "refused" | "unknown"; expiresAt: string | null };
+let keySeen: { at: number; token: string; key: GithubKey } | null = null;
+
+/**
+ * Does the GitHub key still work, and until when? One small read, remembered for 10 minutes (a refused key: 1 minute).
+ * "unknown" = GitHub did not answer: that says nothing about the key. It can not see if the key may START runs.
+ */
+export async function githubKey(now = Date.now()): Promise<GithubKey> {
+  if (!githubRunConfigured()) return { state: "missing", expiresAt: null };
+  const token = process.env.GITHUB_DISPATCH_TOKEN!.trim();
+  if (keySeen && keySeen.token === token && now - keySeen.at < (keySeen.key.state === "ok" ? 10 : 1) * 60_000) return keySeen.key;
+  let key: GithubKey = { state: "unknown", expiresAt: null };
+  try {
+    const res = await fetch(`https://api.github.com/repos/${githubRepo()}/actions/workflows/${WORKFLOW}`, {
+      headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", "user-agent": "dualflow-ai" },
+      signal: AbortSignal.timeout(4_000),
+    });
+    // GitHub writes "2026-12-29 19:56:13 UTC". No header = a key without an end date.
+    const end = Date.parse(res.headers.get("github-authentication-token-expiration") ?? "");
+    if (res.ok) key = { state: "ok", expiresAt: Number.isNaN(end) ? null : new Date(end).toISOString() };
+    else if (res.status === 401 || res.status === 404) key = { state: "refused", expiresAt: null }; // 404 = a key for another repo
+  } catch { /* no answer: unknown */ }
+  keySeen = { at: now, token, key };
+  return key;
+}
+
 export async function triggerPipelineRun(workflow = WORKFLOW, inputs?: Record<string, string>): Promise<{ started: boolean; message: string }> {
   if (!githubRunConfigured()) {
     return { started: false, message: "Run now is not set up (GITHUB_REPO and GITHUB_DISPATCH_TOKEN). The next scheduled run will do it." };
@@ -95,8 +121,11 @@ export async function triggerQuietly(log: { warn: (msg: string) => void }, input
     const r = await triggerPipelineRun(undefined, inputs);
     if (!r.started) {
       log.warn(r.message);
-      const hint = /\b(401|403)\b/.test(r.message) ? " The GitHub key (GITHUB_DISPATCH_TOKEN) is wrong or expired: make a new one (docs/faster-dashboard.md) and paste it on the dashboard host." : "";
-      return { started: false, message: `Saved, but GitHub did not start: ${r.message}.${hint}` };
+      // The raw answer is in the server log. The page only needs to say what to do.
+      const message = /\b(401|403)\b/.test(r.message)
+        ? "Saved, but not started: the GitHub key is wrong or has expired. Make a new one (steps: docs/generate-now.md) and paste it on the dashboard host."
+        : `Saved, but GitHub did not start: ${r.message}.`;
+      return { started: false, message };
     }
     return r;
   } catch (err) {

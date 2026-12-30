@@ -4,7 +4,7 @@
  *   GET  /ready?show=waiting|uploaded|all&page=1   finished stories, newest first, 10 per page
  *        &day=2026-12-26 &kind=short|full &left=ne|en &q=words   filters (ready-filter.ts)
  *        &open=<id>                              without a page: the page that holds this topic
- *   GET  /ready/count                              { waiting } = topics still to upload (menu number)
+ *   GET  /ready/count                              { waiting, scripts } = topics to upload, scripts not made yet (menu numbers)
  *   GET  /ready/zip?show=waiting|uploaded|all      "Download all": every video of that tab in one .zip
  *   GET  /ready/zip?story=<id>                     "Download this topic": only that topic's Nepali + English pair
  *   GET  /variants/:id/download/:kind              video, thumbnail, srt, text or clip (?inline=1 to play/show it,
@@ -192,7 +192,11 @@ export async function readyRoutes(app: FastifyInstance) {
   // "Ready to upload" in the dashboard menu, which is asked on every visit).
   app.get("/ready/count", async () => {
     const ws = await getDefaultWorkspace();
-    return { waiting: await prisma.story.count({ where: storyFilterFor(ws.id, "waiting") }) };
+    const [waiting, scripts] = await Promise.all([
+      prisma.story.count({ where: storyFilterFor(ws.id, "waiting") }),
+      prisma.storedScript.count({ where: { workspaceId: ws.id, status: "WAITING" } }),
+    ]);
+    return { waiting, scripts };
   });
 
   app.get<{ Querystring: { show?: string; page?: string; day?: string; kind?: string; left?: string; q?: string; open?: string } }>("/ready", async (req) => {

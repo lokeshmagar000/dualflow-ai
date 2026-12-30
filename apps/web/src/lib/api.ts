@@ -423,6 +423,9 @@ export interface StorageCheck {
   problem: string | null;
 }
 
+/** The key that starts GitHub. "unknown" = GitHub did not answer just now. */
+export type GithubKey = { state: "ok" | "missing" | "refused" | "unknown"; expiresAt: string | null };
+
 export interface AutoStatus {
   enabled: boolean; // the Auto mode switch
   paused: boolean; // kill switch on the Costs page
@@ -432,7 +435,8 @@ export interface AutoStatus {
   pipelineUrl?: string; // the Pipeline page on GitHub (fallback when the token is missing)
   missing?: string[]; // which settings are missing, e.g. ["GITHUB_DISPATCH_TOKEN"]
   /** SCRIPT STORE: on = the shorts come only from the Scripts page. Older API: missing. */
-  scripts?: { on: boolean; waiting: number };
+  scripts?: { on: boolean; waiting: number; /** Topics of the next scripts, as many as one night makes. */ next?: string[] };
+  github?: GithubKey;
   waitingIdeas: number;
   aiTopics: { id: string; title: string; createdAt: string; storyId: string | null; storyStatus: string | null }[];
 }
@@ -475,6 +479,9 @@ export interface ScriptStore {
   perDay: number;
   waiting: StoredScriptRow[];
   problems: StoredScriptRow[];
+  /** Taken, its videos are not finished. started = false: no GitHub run has picked it up yet. */
+  making: (StoredScriptRow & { started: boolean })[];
+  github: GithubKey;
   used: StoredScriptRow[];
   copyList: string;
 }

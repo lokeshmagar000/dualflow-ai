@@ -2,7 +2,7 @@
 /**
  * The app frame:
  * - Big screens: the menu on the left.
- * - Phones and tablets: a slim top bar plus a bottom tab bar (Home, Ready, Make, Videos, More).
+ * - Phones and tablets: a slim top bar plus a bottom tab bar (Home, Scripts, Videos, Ready, More).
  *   "More" opens the full menu as a drawer.
  * Pages are grouped by how often you need them: every day, and control.
  */
@@ -11,7 +11,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   IconClock, IconDismiss, IconDownload, IconHome, IconMenu, IconMoney,
-  IconPeople, IconSettings, IconSignOut, IconScript, IconSparkle, IconUpload, IconVideo, IconBolt,
+  IconPeople, IconSettings, IconSignOut, IconScript, IconSparkle, IconUpload, IconVideo,
 } from "./icons";
 import { ThemeSwitch } from "./ThemeSwitch";
 
@@ -21,10 +21,10 @@ const GROUPS: { title?: string; items: Item[] }[] = [
   {
     title: "Every day",
     items: [
-      { href: "/ready", label: "Ready to upload", icon: IconDownload },
+      // In the order the work goes: script, video, upload.
       { href: "/scripts", label: "Scripts", icon: IconScript },
-      { href: "/ideas", label: "Ideas & auto mode", icon: IconSparkle },
       { href: "/content", label: "All videos", icon: IconVideo },
+      { href: "/ready", label: "Ready to upload", icon: IconDownload },
       // Only in the menu while Auto upload is on.
       { href: "/calendar", label: "Upload queue", icon: IconClock, uploadPage: true },
       { href: "/bulk-upload", label: "Bulk upload", icon: IconUpload, uploadPage: true },
@@ -33,6 +33,7 @@ const GROUPS: { title?: string; items: Item[] }[] = [
   {
     title: "Control",
     items: [
+      { href: "/ideas", label: "Ideas & auto mode", icon: IconSparkle },
       { href: "/channels", label: "Channels", icon: IconPeople },
       { href: "/costs", label: "Costs & limits", icon: IconMoney },
       { href: "/settings", label: "Settings", icon: IconSettings },
@@ -41,7 +42,7 @@ const GROUPS: { title?: string; items: Item[] }[] = [
 ];
 
 /** From the server (layout.tsx). null = the API gave no answer. */
-export type MenuInfo = { uploadOn: boolean | null; waiting: number | null };
+export type MenuInfo = { uploadOn: boolean | null; waiting: number | null; scripts: number | null };
 
 /** Where this browser remembers the last known Auto upload state ("on" / "off"). */
 const SAVED = "df-auto-upload";
@@ -53,15 +54,15 @@ const SAVED = "df-auto-upload";
  */
 function useMenuInfo(info: Promise<MenuInfo>) {
   const [showUploadPages, setShow] = useState(false);
-  const [waiting, setWaiting] = useState<number | null>(null);
+  const [counts, setCounts] = useState<Record<string, number | null>>({}); // menu numbers, by page
   useEffect(() => {
     let saved: string | null = null;
     try { saved = localStorage.getItem(SAVED); } catch { /* private window */ }
     if (saved) setShow(saved === "on");
     let gone = false;
-    const use = ({ uploadOn, waiting }: MenuInfo) => {
+    const use = ({ uploadOn, waiting, scripts }: MenuInfo) => {
       if (gone) return;
-      if (waiting !== null) setWaiting(waiting);
+      setCounts((old) => ({ "/ready": waiting ?? old["/ready"] ?? null, "/scripts": scripts ?? old["/scripts"] ?? null }));
       if (uploadOn !== null) {
         setShow(uploadOn);
         try { localStorage.setItem(SAVED, uploadOn ? "on" : "off"); } catch { /* private window */ }
@@ -69,10 +70,10 @@ function useMenuInfo(info: Promise<MenuInfo>) {
         setShow(true); // never seen an answer: show every page rather than hide one because of an error
       }
     };
-    info.then(use, () => use({ uploadOn: null, waiting: null }));
+    info.then(use, () => use({ uploadOn: null, waiting: null, scripts: null }));
     return () => { gone = true; };
   }, [info]);
-  return { showUploadPages, waiting };
+  return { showUploadPages, counts };
 }
 
 function isActive(href: string, path: string) {
@@ -81,7 +82,7 @@ function isActive(href: string, path: string) {
 
 export function Sidebar({ logout, info }: { logout: () => Promise<void>; info: Promise<MenuInfo> }) {
   const path = usePathname();
-  const { showUploadPages, waiting } = useMenuInfo(info);
+  const { showUploadPages, counts } = useMenuInfo(info);
   // A hidden page stays in the menu while you are on it, so you always see where you are.
   const groups = GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => showUploadPages || !i.uploadPage || isActive(i.href, path)) }));
   const [open, setOpen] = useState(false); // phone menu open?
@@ -114,7 +115,7 @@ export function Sidebar({ logout, info }: { logout: () => Promise<void>; info: P
             {g.title && <p className="px-3 pb-1.5 text-[13px] text-fg3">{g.title}</p>}
             <ul className="space-y-0.5">
               {g.items.map((item) => (
-                <NavLink key={item.href} item={item} count={item.href === "/ready" ? waiting : null} active={isActive(item.href, path)}
+                <NavLink key={item.href} item={item} count={counts[item.href] ?? null} active={isActive(item.href, path)}
                   loading={opening === item.href} onPick={() => !isActive(item.href, path) && setOpening(item.href)} />
               ))}
             </ul>
@@ -132,13 +133,12 @@ export function Sidebar({ logout, info }: { logout: () => Promise<void>; info: P
     </div>
   );
 
-  // Bottom tab bar on phones: the pages you use most. "Make" opens Ideas & auto mode (Generate now is there),
-  // and More opens the full menu.
+  // Bottom tab bar on phones: the pages you use most. "More" opens the full menu.
   const tabs: { href: string; label: string; icon: Item["icon"] }[] = [
     { href: "/", label: "Home", icon: IconHome },
-    { href: "/ready", label: "Ready", icon: IconDownload },
-    { href: "/ideas", label: "Make", icon: IconBolt },
+    { href: "/scripts", label: "Scripts", icon: IconScript },
     { href: "/content", label: "Videos", icon: IconVideo },
+    { href: "/ready", label: "Ready", icon: IconDownload },
   ];
 
   return (

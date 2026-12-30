@@ -39,9 +39,9 @@ const LENGTHS = [
   },
 ] as const;
 
-type GenerateNowProps = { available: boolean; pipelineUrl?: string; missing?: string[]; className?: string; label?: string };
+type GenerateNowProps = { available: boolean; pipelineUrl?: string; missing?: string[]; className?: string; label?: string; /** Another text while "Short video" is chosen (the script list makes the shorts). */ shortLabel?: string };
 
-export function GenerateNowButton({ available, pipelineUrl, missing, className = "btn btn-primary", label = "Generate now" }: GenerateNowProps) {
+export function GenerateNowButton({ available, pipelineUrl, missing, className = "btn btn-primary", label = "Generate now", shortLabel }: GenerateNowProps) {
   const [state, action, pending] = useActionState<AutoState, FormData>(generateNow, {});
   const [length, setLength] = useState<(typeof LENGTHS)[number]["id"]>("short");
   if (!available) {
@@ -76,7 +76,7 @@ export function GenerateNowButton({ available, pipelineUrl, missing, className =
       </fieldset>
       <p className="text-[13px] text-fg3">{LENGTHS.find((l) => l.id === length)!.hint}</p>
       <button disabled={pending} className={className}>
-        <IconBolt className="h-4 w-4" /> {pending ? "Starting…" : label}
+        <IconBolt className="h-4 w-4" /> {pending ? "Starting…" : (length === "short" && shortLabel) || label}
       </button>
       {state.message && <span role="status" className={`max-w-sm text-xs ${state.ok ? "text-ok" : "text-bad"}`}>{state.message}</span>}
     </form>

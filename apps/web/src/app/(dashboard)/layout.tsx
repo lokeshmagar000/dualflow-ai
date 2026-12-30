@@ -12,12 +12,13 @@ async function menuInfo(): Promise<MenuInfo> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const giveUp = new Promise<null>((done) => { timer = setTimeout(() => done(null), 20_000); });
   const ask = <T,>(path: string) => Promise.race([api<T>(path).catch(() => null), giveUp]);
-  const [upload, ready] = await Promise.all([ask<{ switch: string | null }>("/connect/switch"), ask<{ waiting: number }>("/ready/count")]);
+  const [upload, ready] = await Promise.all([ask<{ switch: string | null }>("/connect/switch"), ask<{ waiting: number; scripts?: number }>("/ready/count")]);
   clearTimeout(timer);
   return {
     // A switch that was never used (null) counts as Off, like the API does.
     uploadOn: upload ? upload.switch !== null && upload.switch !== "off" : null,
     waiting: typeof ready?.waiting === "number" ? ready.waiting : null,
+    scripts: ready?.scripts ?? null,
   };
 }
 

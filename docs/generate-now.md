@@ -54,6 +54,10 @@ Open the dashboard → **Ideas & auto mode**. The button now says **Generate now
 
 Press it only when you really want a new video, because each press makes one new story.
 
+## When the key ends
+
+The dashboard warns you 7 days before. Open https://github.com/settings/personal-access-tokens, open the key, press **Regenerate token**, then do Step 2 (edit the old value) and Step 3 again.
+
 ## If it does not work
 
 - Message says `GitHub said 401` or `403`: the token is wrong or expired, or it does not have

@@ -76,7 +76,8 @@ export function Notice({ tone = "info", title, children, action }: { tone?: "inf
   const fg = { info: "text-brand-fg", ok: "text-ok", warn: "text-warn", bad: "text-bad" }[tone];
   return (
     <div role={tone === "bad" ? "alert" : "status"} className={`mb-4 flex flex-wrap items-start gap-3 rounded-2xl border p-3.5 ${cls}`}>
-      <div className="min-w-0 flex-1">
+      {/* basis-60: on a phone the button goes under the text instead of squeezing it. */}
+      <div className="min-w-0 flex-1 basis-60">
         {title && <p className={`font-semibold ${fg}`}>{title}</p>}
         {children && <div className="mt-0.5 text-fg2">{children}</div>}
       </div>
