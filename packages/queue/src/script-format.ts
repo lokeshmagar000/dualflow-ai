@@ -47,6 +47,9 @@ const Scene = z.object({
     named: optional(80),
     similar: optional(80),
     shot: z.enum(["", "wide", "close", "macro", "aerial", "underwater", "tracking", "detail", "map", "archive"]).default(""),
+    /** VIDEO IDEA (docs/video-ideas.md): the camera on this picture, and how it comes in. Empty = DualFlow chooses, as before. */
+    move: z.enum(["", "push", "pull", "panLeft", "panRight", "rise", "dolly", "still"]).default(""),
+    transition: z.enum(["", "cut", "blur", "zoom", "whip", "light", "flash"]).default(""),
   }),
 });
 
@@ -67,6 +70,23 @@ const OneLanguage = z.object({
   question: text(5, 200),
 });
 
+/**
+ * VIDEO IDEA (docs/video-ideas.md): how this video should be made. All optional, empty = as before.
+ * strict: a key that DualFlow does not know is an error, so an idea is never lost without a word.
+ */
+const Direction = z
+  .object({
+    /** The idea of the video in words, for people. It changes nothing by itself. */
+    idea: optional(600),
+    /** The ONE thing this video tries, to compare the views later. For people too. */
+    testing: optional(160),
+    /** How long one picture stays after the first 8 seconds. */
+    pace: z.enum(["", "calm", "normal", "fast"]).default(""),
+    /** The thumbnail's own picture. Without it: the same idea as the opening. */
+    thumbnail: Picture.optional(),
+  })
+  .strict();
+
 const Kind = z.enum(["person", "animal", "place", "thing"]);
 const Choice = z.object({ word: text(1, 40), label: text(1, 24) });
 
@@ -85,6 +105,7 @@ export const ScriptSchema = z.object({
   grade: z.enum(["", "wildlife", "ocean", "mountain", "sky", "history", "culture", "city", "science"]).default(""),
   facts: z.array(z.object({ claim: text(10, 700), sources: z.array(webAddress).max(8), note: optional(600) })).min(1).max(20),
   opening: Picture,
+  direction: Direction.optional(),
   scenes: z.array(Scene).min(4).max(10),
   extraPictures: z.array(Picture).max(12).default([]),
   /** Other real things a line names: their picture shows on the word. */
@@ -258,6 +279,8 @@ export function researchFromScript(s: StoreScript) {
       named: showsPerson(x.picture.named, i) ? "" : x.picture.named,
       similar: x.picture.similar,
       shot: x.picture.shot,
+      move: x.picture.move,
+      transition: x.picture.transition,
     })),
     research: {
       summary: s.en.description,
@@ -271,6 +294,7 @@ export function researchFromScript(s: StoreScript) {
       people: s.people,
       grade: s.grade,
       mood: s.mood,
+      direction: s.direction ?? null,
       chapters: [],
       person: s.person,
       hookMoments: [],

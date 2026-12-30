@@ -72,6 +72,7 @@ import {
 } from "../budget";
 import { planStory } from "../publishing";
 import { planShots, type ScenePart } from "./shots";
+import { directCamera, directionOf, inBothShapes, paceTimes } from "./direction";
 import { findPlanned, planShowsOther } from "./plan-pictures";
 import { researchFromStore, scriptFromStore } from "./stored-script";
 import { HALF, cropHead, cropPhoto, findHead, headShares, matchHeads, type Head, aimPhoto, cutHalf, versusTimes, goodClipParts, skipBlack, cinemaOn, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, planCamera, qcSummary, qualityCheck, shotTypeOf } from "@dualflow/video";
@@ -648,7 +649,9 @@ const render: Step = async (data) => {
     const v2 = long || (videoStyle() === "v2" && format === "SHORT");
     // CINEMATIC documentary look on top of Style V2 (VIDEO_LOOK=v2 turns it off).
     const cine = v2 && cinemaOn();
-    const split = long ? splitLongShots(lineShots, 6500, 3500) : v2 ? splitLongShots(lineShots) : lineShots.map((s) => ({ ...s, extra: false }));
+    // VIDEO IDEA of a locked script (direction.ts). Null for every other story.
+    const direction = long ? null : directionOf(story.research);
+    const split = long ? splitLongShots(lineShots, 6500, 3500) : v2 ? splitLongShots(lineShots, ...paceTimes(direction?.pace)) : lineShots.map((s) => ({ ...s, extra: false }));
     // FIX LIST (2026-12-10): on V3 shorts the picture changes exactly at 4 s (with the zoom + text pop).
     const beatCut = v2 && !long && contentRules() === "v3" && retentionRulesOn() && story.topic.category !== POLITICS_CATEGORY;
     // SHORT UPGRADES (2026-12-25): a new view about every 2 seconds until 8 s, where most viewers leave.
@@ -1173,7 +1176,7 @@ const render: Step = async (data) => {
       // number card, follow pill in the middle and a loop ending (no like & follow card).
       // CINEMATIC: the camera plan (a move + a transition per shot, from the story, never random).
       const lineOf = new Map(variant.scenes.map((sc) => [sc.order, sc]));
-      const camera = cine
+      const autoCamera = cine
         ? planCamera(
             finalShots.map((s, i) => ({
               startMs: s.startMs,
@@ -1187,6 +1190,8 @@ const render: Step = async (data) => {
             })),
           )
         : null;
+      const camera = autoCamera && !long ? directCamera(autoCamera, finalShots, plan as { move?: string; transition?: string }[]) : autoCamera;
+      if (direction) console.log(`[video idea] ${language}: pace ${direction.pace || "normal"}${direction.thumbnail ? `, thumbnail "${direction.thumbnail.show.slice(0, 80)}"` : ""}${direction.testing ? `, tries: ${direction.testing}` : ""}`);
       // MAP ZOOM: only for a normal short about ONE known place of Nepal (the list has checked coordinates).
       const place = v3Render && !long && mapZoomOn() ? storyPlace(story.topic.title, variant.scenes.map((sc) => sc.text)) : null;
       const props = await prepareV2({
@@ -1384,7 +1389,14 @@ const render: Step = async (data) => {
       thumbPhoto = { file: thumbFace.file, kind: "image", sourceUrl: thumbFace.pageUrl, provider: "commons", id: 0, credit: thumbFace.credit };
       console.log(`[render] ${language} thumbnail: real photo of ${person}`);
     }
-    for (const q of thumbFace ? [] : thumbQueries) {
+    // VIDEO IDEA: the thumbnail's own picture comes first. None is free: the same photo search as before.
+    const idea = thumbFace ? undefined : direction?.thumbnail;
+    if (idea) {
+      const check = { ...thumbCheck, mustShow: idea.show, subject: planShowsOther(locked, idea.show, subjectList) ? undefined : thumbCheck.subject };
+      thumbPhoto = await inBothShapes(tall, (upright) => findPhoto(idea.search, upright, job.dir, upright === tall ? "thumb-photo" : "thumb-photo-other", photoIds, check));
+      console.log(`[video idea] ${language} thumbnail: ${thumbPhoto ? "the planned picture" : "no free photo of the planned picture, the usual search is used"}`);
+    }
+    for (const q of thumbFace || thumbPhoto ? [] : thumbQueries) {
       thumbPhoto =
         (await findPhoto(q, tall, job.dir, "thumb-photo", photoIds, thumbCheck)) ??
         (await findPhoto(q, !tall, job.dir, "thumb-photo-other", photoIds, thumbCheck));

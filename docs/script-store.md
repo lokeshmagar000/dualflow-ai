@@ -41,6 +41,8 @@ The number of free photos is checked when the video starts, not when you paste: 
 
 The picture plan in the script decides. A line whose `show` text does not name the subject (a rice field in an elephant story) gets exactly that picture, also when moving clips of the subject carry the other lines. When no free picture fits, another view of the subject is shown. Only scripts from this page work this way: DualFlow's own AI stories keep their rule that the subject must be visible.
 
+A script can also say how its video is made (thumbnail picture, pace, camera): [video-ideas.md](video-ideas.md).
+
 ## The GitHub key
 
 The dashboard starts GitHub with the key `GITHUB_DISPATCH_TOKEN`. When it has expired, no button can start a video. Home, Scripts and Ideas show a red note then, and a yellow one in the last 7 days. Settings shows the end date. New key: [generate-now.md](generate-now.md).

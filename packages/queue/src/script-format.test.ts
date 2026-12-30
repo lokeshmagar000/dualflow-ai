@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { checkScript, lockOf, readScripts, researchFromScript, variantFromScript, type StoreScript } from "./script-format";
-import { buildScript, spokenText } from "./script-pack";
+import { approvalPage, buildScript, spokenText } from "./script-pack";
 
 const BLOCK = readFileSync(new URL("../test-data/elephants.json", import.meta.url), "utf8");
 const script = (): StoreScript => readScripts(BLOCK).scripts[0]!.script!;
@@ -81,4 +81,44 @@ test("the tool adds the calculated numbers of a claim, so a rounded line passes"
     { id: "c2", claim: "Not used.", status: "passed" },
   ] } }) as { facts: { claim: string }[] };
   assert.deepEqual(built.facts.map((f) => f.claim), ["63,280 were registered. (1 percent; 1 of 100)"]);
+});
+
+/** The elephant script with a video idea, locked again. */
+const withIdea = (change: (raw: Record<string, any>) => void) => {
+  const { lock: _old, ...raw } = structuredClone(readScripts(BLOCK).scripts[0]!.raw) as Record<string, any>;
+  change(raw);
+  return readScripts(JSON.stringify({ format: "dualflow-scripts/1", count: 1, scripts: [{ ...raw, lock: lockOf(raw) }] })).scripts[0]!;
+};
+
+test("a video idea reaches the story, and an old script has none", () => {
+  const thumbnail = { show: "One wild elephant looking at the camera", search: "elephant face" };
+  const read = withIdea((raw) => {
+    raw.direction = { idea: "Slow and quiet.", testing: "calm pace", pace: "calm", thumbnail };
+    raw.scenes[1].picture.move = "still";
+    raw.scenes[1].picture.transition = "whip";
+  });
+  assert.deepEqual(read.errors, []);
+  const { visualPlan, research } = researchFromScript(read.script!);
+  assert.deepEqual(research.direction, { idea: "Slow and quiet.", testing: "calm pace", pace: "calm", thumbnail });
+  assert.equal(visualPlan[1]!.move, "still");
+  assert.equal(visualPlan[1]!.transition, "whip");
+  assert.equal(research.heroShot.query, read.script!.opening.search, "frame 1 stays the opening");
+
+  const old = researchFromScript(script());
+  assert.equal(old.research.direction, null);
+  assert.equal(old.visualPlan[1]!.move, "");
+});
+
+test("an idea DualFlow does not know is an error, not a silent loss", () => {
+  assert.notDeepEqual(withIdea((raw) => (raw.direction = { musik: "sad" })).errors, []);
+  assert.notDeepEqual(withIdea((raw) => (raw.direction = { pace: "very fast" })).errors, []);
+  assert.notDeepEqual(withIdea((raw) => (raw.scenes[0].picture.move = "spin")).errors, []);
+});
+
+test("the approval page shows the video idea and the hashtags that are really posted", () => {
+  const { script: s, raw } = withIdea((r) => (r.direction = { idea: "Slow and quiet.", pace: "calm" }));
+  const page = approvalPage([{ id: "x", script: s, built: raw, errors: [], warnings: [] }]);
+  assert.match(page, /\*\*Video idea\*\*[\s\S]*Slow and quiet[\s\S]*Pace after 8 seconds: calm/);
+  assert.match(page, /Hashtags as posted: #/);
+  assert.doesNotMatch(approvalPage([{ id: "x", script: script(), built: {}, errors: [], warnings: [] }]), /Video idea/);
 });

@@ -446,7 +446,9 @@ export interface AutoStatus {
 export interface ScriptText {
   subject: string;
   facts: { claim: string; sources: string[]; note: string }[];
-  scenes: { ne: string; en: string; picture: { show: string } }[];
+  scenes: { ne: string; en: string; picture: { show: string; move?: string; transition?: string } }[];
+  /** The video idea (docs/video-ideas.md). */
+  direction?: { idea: string; testing: string; pace: string; thumbnail?: { show: string } };
   ne: ScriptPost;
   en: ScriptPost;
 }
