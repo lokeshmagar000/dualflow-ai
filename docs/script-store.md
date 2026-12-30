@@ -35,6 +35,10 @@ The check can not know if a fact is **true**. That is the job of the sources, th
 
 The number of free photos is checked when the video starts, not when you paste: the photo keys are only on GitHub.
 
+## Which photo stands where
+
+The picture plan in the script decides. A line whose `show` text does not name the subject (a rice field in an elephant story) gets exactly that picture, also when moving clips of the subject carry the other lines. When no free picture fits, another view of the subject is shown. Only scripts from this page work this way: DualFlow's own AI stories keep their rule that the subject must be visible.
+
 ## The GitHub key
 
 The dashboard starts GitHub with the key `GITHUB_DISPATCH_TOKEN`. When it has expired, no button can start a video. Home, Scripts and Ideas show a red note then, and a yellow one in the last 7 days. Settings shows the end date. New key: [generate-now.md](generate-now.md).
@@ -43,5 +47,6 @@ The dashboard starts GitHub with the key `GITHUB_DISPATCH_TOKEN`. When it has ex
 
 - Format, checks, lock: `packages/queue/src/script-format.ts`. Store and switch (`AppSetting` "scripts.store"): `script-store.ts`. Table: `StoredScript`.
 - Steps: `apps/worker/src/steps/stored-script.ts`. `research` and `script` copy the script and check its lock, then the normal `voice` step follows. Retry and "Remake the Nepali video" use the same words again.
+- Pictures of a locked script: `apps/worker/src/steps/plan-pictures.ts`, used in the render step.
 - Night run: `addFromStore` in `apps/worker/src/auto-ideas.ts`. Routes: `apps/api/src/routes/scripts.ts`.
 - The Claude Code project uses the same checks as one file: `pnpm --filter @dualflow/queue build:tool` writes `tools/script-pack/dualflow.mjs`. After a change of the format, build it again and replace the file in that project.

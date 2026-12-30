@@ -61,7 +61,7 @@ import {
 } from "@dualflow/video";
 import { copyFile, mkdir, readFile as readLocal, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { enqueue } from "@dualflow/queue";
+import { enqueue, scriptOfStory } from "@dualflow/queue";
 import {
   assertAzureFreeQuota,
   assertBudget,
@@ -72,6 +72,7 @@ import {
 } from "../budget";
 import { planStory } from "../publishing";
 import { planShots, type ScenePart } from "./shots";
+import { findPlanned, planShowsOther } from "./plan-pictures";
 import { researchFromStore, scriptFromStore } from "./stored-script";
 import { HALF, cropHead, cropPhoto, findHead, headShares, matchHeads, type Head, aimPhoto, cutHalf, versusTimes, goodClipParts, skipBlack, cinemaOn, cinematicQueries, gradeFor, hasYear, mergeEmptyShots, planCamera, qcSummary, qualityCheck, shotTypeOf } from "@dualflow/video";
 import { devanagariShare, wikipediaText } from "@dualflow/ai";
@@ -700,6 +701,10 @@ const render: Step = async (data) => {
     // (only when the line itself does not already name the subject).
     const withSubject = (mustShow: string) =>
       subject && !namesSubject(mustShow, subjectList) ? `${mustShow}. ${subject} must be clearly visible in the picture` : mustShow;
+    // LOCKED SCRIPT (script store): its approved picture plan decides what each photo shows (plan-pictures.ts).
+    const locked = Boolean(subject) && Boolean(await scriptOfStory(story.id));
+    /** Planned pictures of something else than the subject (file -> what it shows), for the video check and the report. */
+    const plannedNames = new Map<string, string>();
     // SUBJECT RULES (D): never 3 photos in a row when a moving clip of the right thing exists.
     const preferClip = () => subjectOn && wantClipNext(media.map((m) => m?.kind ?? null));
     // RIGHT PLACE (2026-12-26; ON_SUBJECT=off = before): the full video about Muktinath opened with Namche Bazaar. A story
@@ -739,6 +744,20 @@ const render: Step = async (data) => {
       const queries = [...new Set(queriesRaw.map(noPerson).filter(Boolean))];
       const mustShowRaw = noPerson(mustShowPerson) || mustShowPerson;
       if (queries.length === 0) return null;
+      if (planShowsOther(locked, mustShowRaw, subjectList)) {
+        const { picture, planned } = await findPlanned<FoundMedia>({
+          queries,
+          subjectList,
+          search: (q) => findOnce(`${key}-own`, q, mustShowRaw, name, seconds),
+          // A named thing that was not found: the caller looks for the line's own picture next.
+          fallback: keepSubject && !own ? () => anotherView(name, seconds) : undefined,
+        });
+        if (picture && planned) {
+          plannedNames.set(picture.file, mustShowRaw);
+          console.log(`[pictures] ${language} shot ${at + 1}: as the picture plan says ("${mustShowRaw.slice(0, 80)}")`);
+        }
+        return picture;
+      }
       const mustShow = withSubject(mustShowRaw);
       const found = await findOnce(key, queries, mustShow, name, seconds);
       // A line about something else (yaks, a herder) can never show the subject too: when no picture
@@ -883,9 +902,10 @@ const render: Step = async (data) => {
       const keep = new Set(
         lines
           .filter(({ order }) => {
-            const p = plan[order - 1] as { newsPhoto?: string; named?: string } | undefined;
+            const p = plan[order - 1] as { newsPhoto?: string; named?: string; mustShow?: string } | undefined;
             const named = p?.named?.trim() ?? "";
-            return mySpots.has(order) || Boolean(p?.newsPhoto?.trim()) || (named && !namesSubject(named, subjectList) && !mentions.some((m) => m.order === order));
+            const other = (named && !namesSubject(named, subjectList)) || planShowsOther(locked, p?.mustShow ?? "", subjectList);
+            return mySpots.has(order) || Boolean(p?.newsPhoto?.trim()) || (other && !mentions.some((m) => m.order === order));
           })
           .map((l) => l.order),
       );
@@ -1098,10 +1118,10 @@ const render: Step = async (data) => {
     for (const m of versus?.media ?? []) media.push(m); // saved for the credits and the 30-day no-repeat
     if (places.length) console.log(`[place] ${language}: ${finalMedia.filter((m) => m?.tags && namesPlace(m.tags, places)).length} of ${finalMedia.length} shots name ${placeName}`);
     // SUBJECT PICTURES (2026-12-25): how many shots really show the subject, by the photo sites' own words.
-    const subjectShots = keepSubject ? finalMedia.map((m) => Boolean(m) && (m!.provider === "mine" || tagsNameSubject(m!.tags ?? m!.sourceUrl, subject))) : null;
+    const subjectShots = keepSubject ? finalMedia.map((m) => Boolean(m) && (m!.provider === "mine" || plannedNames.has(m!.file) || tagsNameSubject(m!.tags ?? m!.sourceUrl, subject))) : null;
     if (subjectShots) {
       const shown = subjectShots.filter(Boolean).length;
-      console.log(`[pictures] ${language}: ${shown} of ${subjectShots.length} shots show the subject "${subject}"`);
+      console.log(`[pictures] ${language}: ${shown} of ${subjectShots.length} shots show the subject "${subject}"${plannedNames.size ? " or what the picture plan asks for" : ""}`);
       // An automatic short with NOT ONE picture of its subject is not worth posting: stop here, so the story gives its place
       // back and another topic is made (daily-count.ts). Your own ideas are always made; the quality report warns you.
       // Sites or a picture check that did not answer (no pictures, unchecked pictures) are no reason to lose a video.
@@ -1266,7 +1286,8 @@ const render: Step = async (data) => {
         for (const m of flow?.clipOf.values() ?? []) trusted.add(job.url(m.file));
         const sides = versus && props.versus ? [{ startMs: versus.times[0], endMs: durationMs + 300, name: `a split screen, ${versus.choices[0]!.name} on the left and ${versus.choices[1]!.name} on the right` }] : [];
         const cutIns = [...sides, ...finalShots.flatMap((s, i) => {
-          const name = s.flow?.cutIn ? cutInNames.get(finalMedia[i]?.file ?? "") : undefined;
+          const file = finalMedia[i]?.file ?? "";
+          const name = s.flow?.cutIn ? cutInNames.get(file) : plannedNames.get(file);
           return name ? [{ startMs: s.startMs, endMs: s.endMs, name }] : [];
         })];
         const checked = await checkAndFix({
