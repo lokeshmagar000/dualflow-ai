@@ -23,7 +23,7 @@ import { startStoryRun } from "./stories";
 const USED_SHOWN = 50;
 const USED_COPIED = 150;
 
-type Checked = { id: string; topic: string; kind: string; errors: string[]; warnings: string[]; script: StoreScript | null };
+type Checked = { id: string; topic: string; kind: string; errors: string[]; warnings: string[]; /** already on the list, or the same subject */ clash: boolean; script: StoreScript | null };
 
 /** Every check of a pasted block: the text itself, then what the database knows (the same script, the same subject). */
 async function checkBlock(workspaceId: string, text: string): Promise<{ problem: string; scripts: Checked[]; raw: Map<string, Record<string, unknown>> }> {
@@ -47,7 +47,7 @@ async function checkBlock(workspaceId: string, text: string): Promise<{ problem:
     const repeat = repeatedTopic(r.topic, others, { hook: r.script?.scenes[0]?.en });
     if (repeat) warnings.push(`the subject (${repeat.subject}) looks the same as "${repeat.title}"`);
     before.push({ title: r.topic, createdAt: new Date() });
-    return { id: r.id, topic: r.topic, kind: r.script?.kind ?? "", errors, warnings, script: r.script };
+    return { id: r.id, topic: r.topic, kind: r.script?.kind ?? "", errors, warnings, clash: Boolean(same || repeat), script: r.script };
   });
   return { problem: "", scripts, raw };
 }
@@ -127,7 +127,7 @@ export async function scriptRoutes(app: FastifyInstance) {
     return { problem, scripts };
   });
 
-  app.post<{ Body: { text?: string; ids?: string[] } }>("/scripts", async (req, reply) => {
+  app.post<{ Body: { text?: string; ids?: string[]; via?: string } }>("/scripts", async (req, reply) => {
     const ws = await getDefaultWorkspace();
     // Checked again here: what the browser says about its own text is not proof.
     const { problem, scripts, raw } = await checkBlock(ws.id, String(req.body?.text ?? ""));
@@ -145,7 +145,7 @@ export async function scriptRoutes(app: FastifyInstance) {
         });
       }),
     );
-    await prisma.auditLog.create({ data: { workspaceId: ws.id, actor: "owner", action: "scripts.added", target: good.map((s) => s.id).join(", ").slice(0, 250) } });
+    await prisma.auditLog.create({ data: { workspaceId: ws.id, actor: req.body?.via === "script-door" ? "script-door" : "owner", action: "scripts.added", target: good.map((s) => s.id).join(", ").slice(0, 250) } });
     return reply.code(201).send({ added: good.length });
   });
 

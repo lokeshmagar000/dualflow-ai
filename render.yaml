@@ -78,6 +78,9 @@ services:
         sync: false
       - key: SESSION_SECRET
         generateValue: true
+      # Optional: scripts straight from Claude Code (docs/script-door.md). Empty = off.
+      - key: SCRIPT_DOOR_KEY
+        sync: false
       # Name shown on the public /privacy page (Google, Meta and TikTok read it).
       - key: NEXT_PUBLIC_OWNER_NAME
         value: Namaste Facts

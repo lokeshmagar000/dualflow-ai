@@ -3,6 +3,7 @@ import { test, after, before } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { prisma } from "@dualflow/db";
+import { readDoor, useDoor as openDoor, type DoorCall } from "./script-door";
 
 const skip = !process.env.DATABASE_URL && "DATABASE_URL not set";
 const text = readFileSync(new URL("../../../packages/queue/test-data/elephants.json", import.meta.url), "utf8");
@@ -75,4 +76,18 @@ test("Generate now says it when the store is on and empty", { skip }, async () =
   assert.match(r.body.message, /script list is empty/);
   await call("POST", "/scripts/switch", { on: false });
   assert.equal((await call("GET", "/auto")).body.scripts.on, false);
+});
+
+test("the script door: check saves nothing, add saves, a second add stops", { skip }, async () => {
+  await clean();
+  const door = (async (path: string, body?: object) => (await call(body ? "POST" : "GET", path, body)).body) as DoorCall;
+  assert.equal((await openDoor({ text }, door)).status, 200);
+  assert.equal(await prisma.storedScript.count({ where: { code } }), 0);
+  assert.equal((await openDoor({ text: text.replace("guests", "visitors"), add: true }, door)).status, 422, "a changed script is refused");
+  assert.equal((await openDoor({ text, add: true, evenIfClash: true }, door)).body.added, 1);
+  assert.equal((await prisma.auditLog.findFirst({ where: { target: code }, orderBy: { createdAt: "desc" } }))?.actor, "script-door");
+  assert.equal((await openDoor({ text, add: true }, door)).status, 409, "the same id waits already");
+  const list = await readDoor(door);
+  assert.deepEqual(Object.keys(list.body).sort(), ["copyList", "on", "waiting"]);
+  assert.match(String(list.body.copyList), /guests from India/);
 });

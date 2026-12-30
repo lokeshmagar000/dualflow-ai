@@ -26,6 +26,8 @@ When the list is empty, **no short is made**. The AI does not fill the gap. Home
 - Not used at night: your ideas, AI topics, the topic test, numbered series, news series.
 - Still working: the weekly full video (own AI writer), "Make video" on an idea, "Generate politics video now".
 
+Tired of copy and paste? Claude Code can send the scripts itself after your yes: [script-door.md](script-door.md).
+
 ## What is checked
 
 An **error** stops a script: a cut or changed text (the lock does not fit), a fact without a source, a number that is not in the facts, digits in a spoken line, Nepali text that is not in Nepali letters, a script that was used before.
