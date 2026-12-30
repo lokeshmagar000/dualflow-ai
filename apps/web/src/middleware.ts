@@ -22,6 +22,8 @@ export async function middleware(req: NextRequest) {
     }
     return NextResponse.next(); // a file in public/, or a normal 404
   }
+  // The script door has its own key (src/app/script-door/route.ts), so it needs no login. Only this exact address.
+  if (path === "/script-door") return NextResponse.next();
   const session = await verifySessionToken(req.cookies.get(SESSION_COOKIE)?.value);
   if (!session) return NextResponse.redirect(new URL("/login", req.url));
   return NextResponse.next();
