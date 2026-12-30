@@ -37,6 +37,17 @@ export function ScriptBody({ script, open = false }: { script: ScriptText; open?
         <div className="min-w-0">
           <p className="font-semibold">Pictures, line by line</p>
           <ol className="mt-1.5 list-decimal space-y-1.5 pl-5 text-fg2">{script.scenes.map((x, i) => <li key={i} className="break-words">{x.picture.show}</li>)}</ol>
+          {script.direction && (
+            <>
+              <p className="mt-4 font-semibold">Video idea</p>
+              <ul className="mt-1.5 list-disc space-y-1.5 pl-5 text-fg2">
+                {script.direction.idea && <li className="break-words">{script.direction.idea}</li>}
+                {script.direction.testing && <li className="break-words">This video tries: {script.direction.testing}</li>}
+                {script.direction.pace && <li>Pace: {script.direction.pace}</li>}
+                {script.direction.thumbnail && <li className="break-words">Thumbnail picture: {script.direction.thumbnail.show}</li>}
+              </ul>
+            </>
+          )}
         </div>
       </div>
     </details>

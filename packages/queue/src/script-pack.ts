@@ -17,7 +17,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkScript, lockOf, readScripts, SCRIPT_FORMAT, type StoreScript } from "./script-format";
+import { checkScript, lockOf, readScripts, SCRIPT_FORMAT, variantFromScript, type StoreScript } from "./script-format";
 
 type Claim = {
   id: string;
@@ -116,6 +116,25 @@ export function checkStoryFiles(files: StoryFiles): Checked {
   return { id: files.id, script: one?.script ?? null, built, errors: [...errors, ...checked.errors], warnings: checked.warnings };
 }
 
+/** The video idea, only when the script has one. */
+function videoIdea(s: StoreScript): string[] {
+  const d = s.direction;
+  const camera = s.scenes.flatMap((x, i) => {
+    const how = [x.picture.move, x.picture.transition && `comes in with ${x.picture.transition}`].filter(Boolean).join(", ");
+    return how ? [`${i + 1}: ${how}`] : [];
+  });
+  const lines = [
+    d?.idea && `Idea: ${d.idea}`,
+    d?.testing && `This video tries: ${d.testing}`,
+    d?.pace && `Pace after 8 seconds: ${d.pace}`,
+    s.mood && `Voice and music: ${s.mood}`,
+    `First picture: ${s.opening.show}`,
+    d?.thumbnail && `Thumbnail picture: ${d.thumbnail.show}`,
+    camera.length && `Camera: ${camera.join("; ")}`,
+  ].filter(Boolean);
+  return d || camera.length ? ["", "**Video idea**", "", ...lines.map((l) => `- ${l}`)] : [];
+}
+
 /** The page the owner reads: exactly the words that will be spoken and posted. */
 export function approvalPage(list: Checked[], notes: Record<string, string[]> = {}): string {
   const out = [`# ${list.length} script(s) for approval`, ""];
@@ -125,9 +144,10 @@ export function approvalPage(list: Checked[], notes: Record<string, string[]> = 
     if (!s) continue;
     out.push("", "| | नेपाली | English | Picture |", "| --- | --- | --- | --- |");
     s.scenes.forEach((x, i) => out.push(`| ${i + 1} | ${x.ne} | ${x.en} | ${x.picture.show} |`));
+    out.push(...videoIdea(s));
     for (const lang of ["ne", "en"] as const) {
       const t = s[lang];
-      out.push("", `**${lang.toUpperCase()} title:** ${t.title}`, "", t.description, "", `Thumbnail: ${t.thumbnail}. On screen: ${t.hookLines.join(" / ")}. Pinned comment: ${t.question}`);
+      out.push("", `**${lang.toUpperCase()} title:** ${t.title}`, "", t.description, "", `Thumbnail: ${t.thumbnail}. On screen: ${t.hookLines.join(" / ")}. Pinned comment: ${t.question}`, "", `Hashtags as posted: ${variantFromScript(s, lang).hashtags.map((h) => `#${h.replace(/^#/, "")}`).join(" ")}`);
     }
     out.push("", "**Facts**", "");
     s.facts.forEach((f, i) => out.push(`${i + 1}. ${f.claim} ${f.note} ${f.sources.map((u) => `[${new URL(u).hostname.replace(/^www\./, "")}](${u})`).join(", ")}`));
