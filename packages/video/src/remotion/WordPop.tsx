@@ -6,6 +6,7 @@
  * Nepali uses Mukta, a free Google font made for Devanagari, so joined
  * letters like "क्ष" and "र्य" are drawn correctly (Chrome does the shaping).
  */
+import { nepaliSpokenNumbers, spokenNumbers } from "@dualflow/shared";
 import { spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type { VideoCue, VideoWord } from "../types";
 
@@ -19,7 +20,23 @@ const SENTENCE_END = /[।॥.!?,;:]$/; // a group never runs past the end of a 
 
 type Page = { words: VideoWord[]; startMs: number; endMs: number };
 
-/** Split the words into small groups ("pages"). */
+const isNumberWord = (text: string) => /[0-9०-९]/.test(text) || spokenNumbers(text).length > 0 || nepaliSpokenNumbers(text).length > 0;
+
+/**
+ * How many words the number that starts at `from` has ("एक सय दश" = 3). 0 = no number starts here.
+ * Only a number of 2 or more words can be cut, so "एक" (a) or "छ" (is) on its own changes nothing.
+ */
+function numberLength(words: VideoWord[], from: number): number {
+  if (from > 0 && isNumberWord(words[from - 1]!.text) && !SENTENCE_END.test(words[from - 1]!.text)) return 0; // inside a number
+  let n = 0;
+  while (from + n < words.length && isNumberWord(words[from + n]!.text)) if (SENTENCE_END.test(words[from + n++]!.text)) break;
+  return n >= 2 ? n : 0;
+}
+
+/**
+ * Split the words into small groups ("pages"). A number stays on one page when it fits:
+ * on 29 Dec "एक सय | दश दाँत" could be read as ten teeth instead of 110.
+ */
 export function buildPages(words: VideoWord[]): Page[] {
   const pages: Page[] = [];
   let current: VideoWord[] = [];
@@ -28,6 +45,7 @@ export function buildPages(words: VideoWord[]): Page[] {
     current = [];
   };
   words.forEach((w, i) => {
+    if (current.length && current.length + numberLength(words, i) > MAX_WORDS) close();
     current.push(w);
     const next = words[i + 1];
     if (current.length >= MAX_WORDS || SENTENCE_END.test(w.text) || !next || next.startMs - w.endMs > GAP_BREAK_MS) close();

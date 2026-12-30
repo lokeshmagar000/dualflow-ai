@@ -49,6 +49,17 @@ test("word pop groups: at most 3 words, never across a sentence end", () => {
   assert.deepEqual(pages, ["नेपालको पर्यटन क्षेत्र", "बढ्दैछ।", "सगरमाथा अग्लो"]);
 });
 
+test("word pop groups: a number is not cut in two", () => {
+  const groups = (text: string) => buildPages(text.split(" ").map((t, i) => ({ text: t, startMs: i * 300, endMs: i * 300 + 250 }))).map((p) => p.words.map((x) => x.text).join(" "));
+  assert.deepEqual(groups("यसको मुखमा एक सय दश दाँत हुन्छन्।"), ["यसको मुखमा", "एक सय दश", "दाँत हुन्छन्।"]);
+  assert.deepEqual(groups("It has one hundred ten teeth."), ["It has", "one hundred ten", "teeth."]);
+  // "एक" (a) alone and a number that already fits: as before.
+  assert.deepEqual(groups("यो नेपालको एक ठूलो नदी हो।"), ["यो नेपालको एक", "ठूलो नदी हो।"]);
+  assert.deepEqual(groups("करिब पाँच हजार घर छन्।"), ["करिब पाँच हजार", "घर छन्।"]);
+  // Longer than a page: it starts on its own page, and every word is still shown.
+  assert.deepEqual(groups("उचाइ आठ हजार आठ सय मिटर छ।"), ["उचाइ", "आठ हजार आठ", "सय मिटर छ।"]);
+});
+
 test("words from cues are spread over the line", () => {
   const words = wordsFromCues([{ startMs: 0, endMs: 900, text: "one two three" }]);
   assert.deepEqual(words.map((w) => w.startMs), [0, 300, 600]);
