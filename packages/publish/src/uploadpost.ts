@@ -23,7 +23,7 @@
  * header "Authorization: Apikey <key>", POST /upload as multipart form data).
  */
 import { PublishConfigError, PublishQuotaError } from "./errors";
-import { cut, http, readJson } from "./http";
+import { cut, http, readJson, youtubeDescription } from "./http";
 import type { ChannelCheck, Lang, PlatformName, UploadInput, UploadResult, Uploader } from "./types";
 
 type Env = Record<string, string | undefined>;
@@ -257,7 +257,7 @@ export function uploadPostUploader(platform: PlatformName, language: Lang, env: 
           // YouTube does not allow "<" or ">" in titles. Max 100 characters. Shorts get #Shorts.
           const clean = input.title.replace(/[<>]/g, "");
           add("youtube_title", cut(isShort && !/#shorts/i.test(clean) ? `${clean} #Shorts` : clean, 100));
-          add("youtube_description", cut([input.description.replace(/[<>]/g, ""), tags].filter(Boolean).join("\n\n"), 5000));
+          add("youtube_description", youtubeDescription(input.description, tags));
           for (const t of input.hashtags.map((h) => h.replace(/^#/, "")).filter(Boolean).slice(0, 15)) form.append("tags[]", t);
           add("categoryId", env.YOUTUBE_CATEGORY_ID || "27");
           const privacy = (env.UPLOAD_POST_YOUTUBE_PRIVACY || "public").toLowerCase();

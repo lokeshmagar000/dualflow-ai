@@ -19,7 +19,7 @@ const research = {
     { purpose: "hook", idea: "550 ferns", visualQuery: "fern forest", mustShow: "ferns" },
     { purpose: "payoff", idea: "They are old", visualQuery: "fern close up", mustShow: "ferns" },
   ],
-  subject: "ferns", focus: "ferns of Nepal", broll: [], chapters: [], hookMoments: [],
+  subject: "ferns", focus: "ferns of Nepal", broll: [], chapters: [],
 } as unknown as Research;
 
 /** Every prompt sent to Gemini, as plain text. */

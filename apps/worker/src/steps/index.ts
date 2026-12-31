@@ -79,8 +79,8 @@ import { HALF, cropHead, cropPhoto, findHead, headShares, matchHeads, type Head,
 import { devanagariShare, wikipediaText } from "@dualflow/ai";
 import { agreeNumbers, checkShortFacts, fixDescription, fixScriptNumbers, trueCards, trueOnScreen } from "./numbers";
 import { factsOnly, keepStoryNumber, saysStoryNumber, storyNumberFor, storyNumberRule, type StoryNumber } from "./story-number";
-import { fetchFlag, findCommonsPhoto, type CommonsPhoto, type NewsCardInput, type V2NewsCard, type V2Props } from "@dualflow/video";
-import { fullVideoExtras, makeShorts, personPhotosFor, sharedPictures, type SavedClip } from "./full";
+import { fetchFlag, findCommonsPhoto, type CommonsPhoto, type NewsCardInput, type V2NewsCard } from "@dualflow/video";
+import { fullVideoExtras, personPhotosFor, sharedPictures, splitFullVideo, withChapterTimes } from "./full";
 import { licenceOf, recentPictureIds, rememberMistake, withPhotoCredits, wrongPictureIds } from "./recent-pictures";
 import { findNewsPhoto, newsPhotoCheck, isNepalTopic, namesPlace, placesOfStory, tagsNameSubject, type RightPlace, findPersonPhotos, findArticlePhoto, personNameMatches } from "@dualflow/video";
 import { clipFlowOn, capNamedRepeats, chapterPlanOn, heldTooLong, isComparisonSubject, onSubjectOn, pickScriptShape, subjectViews, fullCardsOn, headlinesFromSources, personCheckNote, personFirstOn, personGate, personRulesFor, personRulesOn, personShareAlikeOn, withoutPerson, type PersonCheck } from "@dualflow/shared";
@@ -177,7 +177,6 @@ const research: Step = async ({ storyId, run = 1 }) => {
           // FULL VIDEO V2: the person the video is about, their photo check, and the moments that become shorts.
           person: research.person ?? "",
           personCheck,
-          hookMoments: research.hookMoments ?? [],
           // PERSON SHORTS: the real headlines about the person (Google News), for the headline card.
           personHeadlines: packHeadlines(pack),
           // The web pages the research used (shown as "Source:" in politics videos).
@@ -305,7 +304,6 @@ const script: Step = async (data) => {
       focus: saved.focus ?? "",
       broll: saved.broll ?? [],
       chapters: saved.chapters ?? [],
-      hookMoments: (saved as { hookMoments?: Research["hookMoments"] }).hookMoments ?? [],
       grade: saved.grade ?? "",
       subject: saved.subject ?? "",
       heroShot: saved.heroShot ?? { query: "", mustShow: "" },
@@ -460,7 +458,6 @@ const script: Step = async (data) => {
           mentions: script.mentions,
           choices: script.choices,
           chapterTitles: script.chapterTitles,
-          shortHooks: script.shortHooks,
           commentQuestion: script.commentQuestion,
           series: ep ? { id: ep.id, episode: ep.episode, label: ep.label, playlist: ep.playlist, color: ep.color, ink: ep.ink } : null,
         } satisfies V2Text as unknown as Prisma.InputJsonValue,
@@ -652,8 +649,8 @@ const render: Step = async (data) => {
     // CINEMATIC documentary look on top of Style V2 (VIDEO_LOOK=v2 turns it off).
     const cine = v2 && cinemaOn();
     // VIDEO IDEA of a locked script (direction.ts). Null for every other story.
-    const direction = long ? null : directionOf(story.research);
-    const split = long ? splitLongShots(lineShots, 6500, 3500) : v2 ? splitLongShots(lineShots, ...paceTimes(direction?.pace)) : lineShots.map((s) => ({ ...s, extra: false }));
+    const direction = directionOf(story.research);
+    const split = long ? splitFullVideo(lineShots) : v2 ? splitLongShots(lineShots, ...paceTimes(direction?.pace)) : lineShots.map((s) => ({ ...s, extra: false }));
     // FIX LIST (2026-12-10): on V3 shorts the picture changes exactly at 4 s (with the zoom + text pop).
     const beatCut = v2 && !long && contentRules() === "v3" && retentionRulesOn() && story.topic.category !== POLITICS_CATEGORY;
     // SHORT UPGRADES (2026-12-25): a new view about every 2 seconds until 8 s, where most viewers leave.
@@ -701,13 +698,16 @@ const render: Step = async (data) => {
     // CONTENT RULES V3 (shorts, not news): the subject is on screen the whole time, and the strongest
     // picture of it (the research's "hero shot") plays under the hook on frame 1.
     const v3Research = story.research as { subject?: string; heroShot?: { query?: string; mustShow?: string } } | null;
-    const v3Render = contentRules() === "v3" && v2 && !long && story.topic.category !== POLITICS_CATEGORY;
-    const subject = v3Render ? (v3Research?.subject ?? "").trim() : "";
+    // FULL VIDEO V3 (2026-12-31): a full video has the subject, the hero shot, the thumbnail idea and the video check too. `v3Render` = shorts only.
+    const v3Subject = contentRules() === "v3" && v2 && story.topic.category !== POLITICS_CATEGORY;
+    const v3Render = v3Subject && !long;
+    const subject = v3Subject ? (v3Research?.subject ?? "").trim() : "";
     const subjectList = subject ? subjectWords(subject) : [];
     // The picture check also fails a picture where the subject is not clearly visible
     // (only when the line itself does not already name the subject).
+    // (A full video has 60-90 pictures and each line its own thing to show: there the subject only fills a gap, see anotherView.)
     const withSubject = (mustShow: string) =>
-      subject && !namesSubject(mustShow, subjectList) ? `${mustShow}. ${subject} must be clearly visible in the picture` : mustShow;
+      !long && subject && !namesSubject(mustShow, subjectList) ? `${mustShow}. ${subject} must be clearly visible in the picture` : mustShow;
     // LOCKED SCRIPT (script store): its approved picture plan decides what each photo shows (plan-pictures.ts).
     const locked = Boolean(subject) && Boolean(await scriptOfStory(story.id));
     /** Planned pictures of something else than the subject (file -> what it shows), for the video check and the report. */
@@ -721,7 +721,7 @@ const render: Step = async (data) => {
     const samePlace: RightPlace | undefined = place && { ...place, strict: true };
     const placeName = places.map((x) => x.en[0]).join(" and ");
     const findOnce = (key: string, queries: string[], mustShow: string, name: string, seconds: number, where = place) => {
-      const opts = { preferClip: preferClip(), subject: keepSubject && !key.endsWith("-own") ? subject : undefined, place: where };
+      const opts = { preferClip: preferClip(), subject: keepSubject && !key.endsWith("-own") && (!long || key.startsWith("subject-") || key === "hero") ? subject : undefined, place: where };
       return shared
         ? shared.find(key, (dir, used2) => findCheckedMedia(queries, mustShow, focus, format, dir, `m-${key}`, used2, Math.max(seconds, 4), opts), job.dir, name)
         : findCheckedMedia(queries, mustShow, focus, format, job.dir, name, used, seconds, opts);
@@ -735,7 +735,7 @@ const render: Step = async (data) => {
     const anotherView = async (name: string, seconds: number): Promise<FoundMedia | null> => {
       while (views.length) {
         const view = views[nextView % views.length]!;
-        const found = await findOnce(`subject-${nextView}`, [view], `${subject}, clearly visible as the main subject`, name, seconds);
+        const found = await findOnce(`subject-${nextView}-${view.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, [view], `${subject}, clearly visible as the main subject`, name, seconds);
         if (found) {
           console.log(`[pictures] ${language} shot ${at + 1}: another view of the subject ("${view}")`);
           nextView++;
@@ -780,7 +780,7 @@ const render: Step = async (data) => {
       if (mustShow === mustShowRaw) return found;
       return findOnce(`${key}-own`, queries, mustShowRaw, name, seconds);
     };
-    const hero = v3Render && v3Research?.heroShot?.query?.trim() ? v3Research.heroShot : null;
+    const hero = v3Subject && v3Research?.heroShot?.query?.trim() ? v3Research.heroShot : null;
     let heroUsed = false;
     // EVERY picture shows what ITS line talks about (owner's rule: hydropower line -> hydropower,
     // heritage line -> heritage, mountains -> mountains). A line split into pieces shows other views
@@ -1172,7 +1172,6 @@ const render: Step = async (data) => {
 
     const videoFile = path.join(job.dir, "video.mp4");
     const started = Date.now();
-    let fullProps: V2Props | null = null;
     /** Pictures the VIDEO CHECK took out of the video: never the thumbnail either. */
     const takenOut = new Set<string>();
     if (v2) {
@@ -1194,7 +1193,7 @@ const render: Step = async (data) => {
             })),
           )
         : null;
-      const camera = autoCamera && !long ? directCamera(autoCamera, finalShots, plan as { move?: string; transition?: string }[]) : autoCamera;
+      const camera = autoCamera ? directCamera(autoCamera, finalShots, plan as { move?: string; transition?: string }[]) : autoCamera;
       if (direction) console.log(`[video idea] ${language}: pace ${direction.pace || "normal"}${direction.thumbnail ? `, thumbnail "${direction.thumbnail.show.slice(0, 80)}"` : ""}${direction.testing ? `, tries: ${direction.testing}` : ""}`);
       // MAP ZOOM: only for a normal short about ONE known place of Nepal (the list has checked coordinates).
       const place = v3Render && !long && mapZoomOn() ? storyPlace(story.topic.title, variant.scenes.map((sc) => sc.text)) : null;
@@ -1233,7 +1232,6 @@ const render: Step = async (data) => {
         look: v3Render && !long ? lookFor(story.id) : "documentary",
       });
       if (place) console.log(`[map] ${language}: ${placeLabel(place, "en").name}, ${props.map ? `${(props.map.startMs / 1000).toFixed(1)}-${(props.map.endMs / 1000).toFixed(1)} s` : "no free time for the map"}`);
-      fullProps = props;
       if (cine) {
         // FINAL QUALITY CHECK (the 12 questions of the owner's master prompt). Weak scenes were
         // already replaced above; the report is saved with the video and printed in the log.
@@ -1287,8 +1285,8 @@ const render: Step = async (data) => {
       }
       // PHOTO DEPTH: the photos of a short move like a filmed scene (PHOTO_DEPTH=off = flat, as before).
       await renderVideoV2(long ? shown : await addPhotoDepth(shown, job), raw);
-      // VIDEO CHECK (2026-12-27; VIDEO_CHECK=off = before): the AI looks at the finished short before it can be Ready.
-      const checkMode = v3Render && visionCheckOn() && process.env.GEMINI_API_KEY ? videoCheckMode() : "off";
+      // VIDEO CHECK (2026-12-27; VIDEO_CHECK=off = before): the AI looks at the finished video before it can be Ready.
+      const checkMode = v3Subject && visionCheckOn() && process.env.GEMINI_API_KEY ? videoCheckMode() : "off";
       if (checkMode !== "off") {
         const trusted = new Set(finalMedia.filter((m) => m && (m.provider === "mine" || (person && m.provider === "commons"))).map((m) => job.url(m!.file)));
         // The clips of the subject run on under every line, on purpose, and their stills were checked. A framed photo is a person's own.
@@ -1308,6 +1306,7 @@ const render: Step = async (data) => {
               raw,
               p,
               {
+                full: long,
                 subject: subject || story.topic.title,
                 facts: ((story.research as { facts?: { claim: string }[] } | null)?.facts ?? []).map((f) => f.claim),
                 lines: variant.scenes.map((s) => ({ startMs: s.startMs ?? 0, endMs: s.endMs ?? durationMs, text: s.text })),
@@ -1325,7 +1324,7 @@ const render: Step = async (data) => {
           render: async (p) => {
             console.log(`[video check] ${language}: rendering once more without the fault`);
             // Its own file names: the first video's depth clips have other lengths.
-            await renderVideoV2(await addPhotoDepth(upgraded ? { ...p, shots: reframeHeld(p.shots) } : p, job, undefined, "again-"), raw);
+            await renderVideoV2(long ? p : await addPhotoDepth(upgraded ? { ...p, shots: reframeHeld(p.shots) } : p, job, undefined, "again-"), raw);
           },
         });
         console.log(`[video check] ${language}: ${checked.state}${checked.note ? ` · ${checked.note}` : ""}`);
@@ -1494,59 +1493,6 @@ const render: Step = async (data) => {
       await copyFile(thumbFile, path.join(process.env.VIDEO_COPY_DIR, `${name}.jpg`));
     }
 
-    // FULL VIDEO: cut 2-3 shorts out of it (same voice, pictures and cards; no AI cost).
-    let clips: SavedClip[] | null = null;
-    if (long && fullProps) {
-      try {
-        // Each short gets its own tall (9:16) thumbnail. One tall photo is found once and shared.
-        // SUBJECT RULES: every short gets its OWN photo (none of them is in the video either).
-        let shortPhoto: Media | null | undefined;
-        const shortWords = subjectOn ? [...thumbQueries, ...broll.map((b) => b.query)] : [];
-        const shortThumb = async (title: string, n: number, file: string) => {
-          if (subjectOn) {
-            shortPhoto = undefined;
-            for (let k = 0; k < Math.min(3, shortWords.length) && !shortPhoto; k++) {
-              const q = shortWords[(n - 1 + k) % shortWords.length]!;
-              const found = await findPhoto(q, true, job.dir, `thumb-photo-short-${n}`, photoIds, thumbCheck);
-              if (found) shortPhoto = toMedia(found);
-            }
-            shortPhoto ??= thumbPhoto ? toMedia(thumbPhoto) : clipFrame;
-          } else if (shortPhoto === undefined) {
-            const found = await findPhoto(thumbQuery, true, job.dir, "thumb-photo-short", photoIds, thumbCheck);
-            shortPhoto = found ? toMedia(found) : (thumbPhoto ? toMedia(thumbPhoto) : clipFrame);
-          }
-          await renderThumbnail(
-            {
-              format: "SHORT",
-              size: "shorts",
-              language,
-              headline: title || thumbHeadline,
-              style: pickThumbnailStyle({
-                headline: title || thumbHeadline,
-                seed: `${story.id}-short-${n}`,
-                topic: `${story.topic.title} ${thumbQuery}`,
-                hasPicture: Boolean(shortPhoto),
-                forced: process.env.THUMBNAIL_STYLE,
-              }),
-              media: shortPhoto,
-              brand,
-              brandTag: brandInfo.tag,
-              accent,
-              ...(thumbSeries ? { series: thumbSeries } : {}),
-              ...(subjectOn ? { safe: true } : {}),
-              ...(thumbCompact ? { compact: true } : {}),
-              ...(thumbFull ? { fullPhoto: true, textBlur: true } : {}),
-            },
-            file,
-          );
-        };
-        clips = await makeShorts({ props: fullProps, job, folder, language, research: story.research, text: variant.style as Partial<V2Text> | null, scenes: variant.scenes, thumbnail: shortThumb });
-      } catch (err) {
-        // The full video is fine: never lose it because a short failed.
-        console.warn(`[shorts] ${language}: could not make the shorts (${(err as Error).message}).`);
-      }
-    }
-
     // The picture check uses free Gemini requests: show them on the costs page.
     const visionUsed = visionRequests - visionBefore;
     if (visionUsed > 0) await recordCosts(story.workspaceId, story.id, [{ provider: "gemini-vision", units: visionUsed, unitType: "requests", usd: 0 }]);
@@ -1579,7 +1525,9 @@ const render: Step = async (data) => {
 
     // Unsplash / Wikimedia photos need a credit: one "📷 Photos: ..." line in the description.
     const photoCredits = [...media, thumbPhoto].map((m) => m?.creditLine ?? "").filter(Boolean);
-    const described = withPhotoCredits(variant.description, photoCredits, language);
+    // Full video: the chapter times go in the description, so YouTube shows the chapters.
+    const withTimes = long ? withChapterTimes(variant.description, story.research, variant.style as Partial<V2Text> | null, variant.scenes, language, durationMs) : variant.description;
+    const described = withPhotoCredits(withTimes, photoCredits, language);
     const newDescription = described !== (variant.description ?? "").trimEnd() ? described : undefined;
 
     await prisma.$transaction([
@@ -1598,7 +1546,8 @@ const render: Step = async (data) => {
           status: "READY",
           outputKey: videoKey,
           lastError: null,
-          ...(clips ? { clips: clips as unknown as Prisma.InputJsonValue } : {}),
+          // Shorts cut from an older version of this full video do not belong to the new one.
+          ...(long ? { clips: Prisma.DbNull } : {}),
           ...(newDescription !== undefined ? { description: newDescription } : {}),
         },
       }),

@@ -195,10 +195,6 @@ export const ScriptSchema = z.object({
     .array(z.string())
     .default([])
     .describe("FULL VIDEOS only (shorts: empty): one title per chapter, same order, target language, 2-5 words each"),
-  shortHooks: z
-    .array(z.string())
-    .optional()
-    .describe("FULL VIDEOS with hook moments only (otherwise empty): one on-screen hook per hook moment, same order, target language, under 8 words, the number or comparison first"),
 });
 export type Script = z.infer<typeof ScriptSchema>;
 
@@ -229,7 +225,7 @@ export const MAX_SCENE_WORDS: Record<Language, number> = { ne: 16, en: 20 };
 /** FULL VIDEO (4-5 minutes): no loop, chapters, and a question + subscribe at the end. */
 const LONG_SCRIPT_RULES = `- Scene 1 is the hook: one curious sentence under 12 words, spoken from the very first second. No greeting.
 - Scene 2 says in one sentence what the viewer will learn.
-- The FIRST scene of each chapter opens that chapter's idea with a mini-hook, so the chapter also works alone as a short.
+- The FIRST scene of each chapter opens that chapter's idea with a mini-hook (YouTube viewers jump between chapters).
   Never start a chapter with "also", "and", "secondly" or "as we said": a viewer may start watching there.
 - The LAST scene of each chapter closes its idea.
 - The "open_loop" scene promises something that comes later. The "payoff" scene gives the biggest surprise.
@@ -421,13 +417,6 @@ Under 25 seconds is too short: write ${RETENTION_LINE_WORDS[language]} words for
   const chaptersText = (research.chapters ?? []).length
     ? `\nChapters (write one chapterTitle for each, same order):\n${research.chapters.map((c, i) => `${i + 1}. scenes ${c.firstScene}-${c.lastScene}: ${c.title}`).join("\n")}\n`
     : "";
-  // FULL VIDEO V2: each hook moment becomes a short that STARTS with its hook scene.
-  const hooksText = long && (research.hookMoments ?? []).length
-    ? `\nHook moments (each becomes a short that starts with its hook scene; write one shortHook for each, same order, in the target language):\n${(research.hookMoments ?? []).map((h, i) => `${i + 1}. hook = scene ${h.hookScene} (short = scenes ${h.firstScene}-${h.lastScene}): ${h.hookText}`).join("\n")}
-The hook scenes are the FIRST thing a new viewer hears: write each one so it makes sense alone, with the person's or subject's
-NAME (never only "he", "she", "it" or "this") and the number or comparison in its first words.\n`
-    : "";
-
   return {
     system: `You are a scriptwriter for a bilingual (Nepali + English) educational video channel.
 Only use facts from the research. Never invent numbers.
@@ -490,7 +479,7 @@ ${factsText}
 
 Scenes:
 ${scenesText}
-${chaptersText}${hooksText}
+${chaptersText}
 ${LANGUAGE_REMINDER[language]}${input.avoidNumbers?.length ? `\n\nNOT CONFIRMED by any page: ${input.avoidNumbers.join(", ")}. Never use these numbers anywhere (narration, title, description, hook, cards), even if the topic or a scene has them. Use a number from the facts, or say it without one.` : ""}${input.storyNumber ? `\n\n${input.storyNumber.rule}` : ""}${input.extraNote ? `\n\n${input.extraNote}` : ""}`,
   };
 }
@@ -748,7 +737,6 @@ function normalise(script: Script, format: "SHORT" | "LONG" = "SHORT"): Script {
     people: trustedPeople(script.people ?? [], limits.people),
     chapterTitles: (script.chapterTitles ?? []).map((t) => nfc(t).trim()).filter(Boolean),
     // Not filtered: the position must match the research's hook moments.
-    shortHooks: (script.shortHooks ?? []).map((t) => nfc(t).trim()),
   };
 }
 
@@ -943,17 +931,21 @@ export function applyV3(script: Script, research: Pick<Research, "subject" | "fo
   out.description = freshDescription(out);
 
   // 5. The thumbnail repeats the title's number.
-  const titleNumbers = numbersOf(out.title);
-  if (titleNumbers.length && !thumbnailMatchesTitle(out.thumbnailHeadline, out.title)) {
-    // The hook line with the number ("100 → 752 rhinos") first, else both hook lines, else the title's numbers + topic.
-    const options = [...out.hookLines, out.hookLines.join(" "), `${titleNumbers.slice(0, 2).join(" → ")} ${out.topicChip}`.trim()];
-    const pick = options.find((o) => o && thumbnailMatchesTitle(o, out.title)) ?? options.at(-1)!;
-    out.thumbnailHeadline = pick.split(/\s+/).slice(0, 5).join(" ");
-  }
+  out.thumbnailHeadline = thumbnailForTitle(out);
 
   // 6. At most 2 number cards: the "before" and "after" (the review: too many numbers lose phone viewers).
   out.cards = out.cards.slice(0, MAX_SHORT_CARDS);
   return { script: out, hookStrong, hookScore };
+}
+
+/** The thumbnail words, or others from the script when the title's number is missing in them (shorts and full videos). */
+export function thumbnailForTitle(s: Pick<Script, "title" | "thumbnailHeadline" | "hookLines" | "topicChip">): string {
+  const titleNumbers = numbersOf(s.title);
+  if (!titleNumbers.length || thumbnailMatchesTitle(s.thumbnailHeadline, s.title)) return s.thumbnailHeadline;
+  // The hook line with the number ("100 → 752 rhinos") first, else both hook lines, else the title's numbers + topic.
+  const options = [...s.hookLines, s.hookLines.join(" "), `${titleNumbers.slice(0, 2).join(" → ")} ${s.topicChip}`.trim()];
+  const pick = options.find((o) => o && thumbnailMatchesTitle(o, s.title)) ?? options.at(-1)!;
+  return pick.split(/\s+/).slice(0, 5).join(" ");
 }
 
 const WEAK_HOOK = "the hook has no big number or comparison";
@@ -1031,6 +1023,7 @@ export async function writeScript(input: ScriptInput): Promise<{ script: Script;
     result.script = polished.script;
   } else if (!input.politics && !isMockAI() && titleRulesOn()) {
     result.script.title = bestTitle(result.script, input.research); // full videos
+    result.script.thumbnailHeadline = thumbnailForTitle(result.script);
   }
   if (result.costs.length) console.log(`Script (${input.language}): written by ${[...new Set(result.costs.map((c) => c.provider))].join(", ")} (${result.costs.length} request(s)).`);
   // News graphics only for news / politics videos, and only the ones we can trust.

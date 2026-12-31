@@ -1,6 +1,7 @@
 /**
  * FULL VIDEO: adds ONE 4-5 minute video (wide 16:9, for YouTube) to the queue, in the languages in use (Ideas page).
- * After the full video is made, the render step also cuts 2-3 shorts out of it (no extra AI cost).
+ * Only when full videos are switched on (packages/queue/src/full-switch.ts; "resume" and "remake" always work).
+ * A waiting full video script (Scripts page) goes first: then no AI writes anything. docs/full-video-v3.md
  *
  * Used by the "Pipeline" workflow ("Run workflow" -> "Full video: topic").
  *   FULL_TOPIC      the topic, e.g. "What India and Nepal agreed during PM Balen Shah's visit"
@@ -13,15 +14,16 @@
  *   FULL_LANGUAGES  "ne,en" or "ne", for this video only (empty = the choice on the Ideas page)
  *   FULL_TOPIC=resume  finish a full video whose run was stopped (no new story, no new AI writing)
  *   FULL_TOPIC=remake <story id>  make that story's videos again (Ready page "Remake" button)
- *   FULL_TOPIC=now     the "Generate now" button with "Full video" chosen: the AI picks a deep Nepal topic.
+ *   FULL_TOPIC=now     the "Generate now" button with "Full video" chosen: your next full video script, otherwise the AI picks a deep Nepal topic.
  *                      Works with Auto mode off and when this week's full video was already made.
  *   FULL_TOPIC=auto    the WEEKLY full video (Thursday night timer, owner's plan 2026-12-07):
- *                      your oldest waiting idea, otherwise the AI picks a deep Nepal topic.
+ *                      your next full video script. None waits: the AI picks a deep Nepal topic, but never
+ *                      while the night videos come from your scripts (Scripts page switched on).
  *                      At most 2 a month, two weeks apart (packages/queue/src/full-schedule.ts). It does nothing
  *                      when Auto mode is off, or when the kill switch is on.
  */
 import { prisma, Prisma } from "@dualflow/db";
-import { enqueue, fullVideoWaitsNow, inUse, readLanguages, videoLanguages } from "@dualflow/queue";
+import { enqueue, FULL_OFF, fullVideosOn, fullVideoWaitsNow, inUse, makeStoryFromScript, nextScript, readLanguages, scriptProblem, scriptStoreOn, videoLanguages } from "@dualflow/queue";
 import { JOB_NAMES, POLITICS_CATEGORY } from "@dualflow/shared";
 import { AIQuotaError, isPermanentError, RECENT_TOPICS, suggestTopic, topicNotes, type TopicSource } from "@dualflow/ai";
 import { applyDashboardAiChoice } from "./ai-choice";
@@ -80,16 +82,37 @@ export const MAX_TRIES = 2;
 
 /** Extra instructions for the AI when it picks the weekly full video's topic. */
 export const WEEKLY_FULL_BRIEF =
-  "This topic is for the WEEKLY FULL VIDEO: a 4-5 minute YouTube documentary in 4-6 chapters, " +
-  "and 2-3 shorts are cut from it. Pick a Nepal topic with enough real depth and story for that " +
+  "This topic is for a FULL VIDEO: a 4-5 minute YouTube documentary in 4-6 chapters. " +
+  "Pick a Nepal topic with enough real depth and story for that " +
   "(history, people, places, how something works), not a single quick fact. " +
   "If the topic is about one person, pick a well-known person whose English Wikipedia page has a photo " +
   "(a full video about a person is only made when real photos of them exist).";
 
+/** A story that is already made (from a script), or a topic for the AI writer, or nothing to do. */
+type Picked = { storyId: string } | { title: string; notes: string } | null;
+
+/** The story of the next full video script. Null = none waits. A script that cannot be used is set aside with the reason. */
+async function fromStore(workspaceId: string): Promise<string | null> {
+  for (;;) {
+    const row = await nextScript(workspaceId, "full");
+    if (!row) return null;
+    try {
+      const story = await makeStoryFromScript(workspaceId, row.id);
+      if (!story) continue; // another run took it a moment ago
+      console.log(`Full video from your script: "${story.title}"`);
+      return story.id;
+    } catch (err) {
+      if (!/lock does not fit/.test((err as Error).message)) throw err; // a slow database: the script stays in the list
+      await scriptProblem(row.id, (err as Error).message);
+      console.log(`::warning title=Script set aside::"${row.topic}": ${(err as Error).message}`);
+    }
+  }
+}
+
 /**
  * "auto": the weekly full video. Returns the topic title (and notes), or null when nothing should be made.
  */
-async function weeklyTopic(workspaceId: string): Promise<{ title: string; notes: string } | null> {
+async function weeklyTopic(workspaceId: string): Promise<Picked> {
   const rule = await prisma.automationRule.findFirst({ where: { workspaceId, channelId: null } });
   if (rule && !rule.enabled) {
     console.log("Auto mode is OFF (Ideas page): no weekly full video.");
@@ -115,11 +138,17 @@ async function weeklyTopic(workspaceId: string): Promise<{ title: string; notes:
     return null;
   }
   if (made > 0) console.log("This week's full video failed: trying once more with a new topic.");
+  const storyId = await fromStore(workspaceId);
+  if (storyId) return { storyId };
+  if (await scriptStoreOn(workspaceId)) {
+    console.log("No full video script is waiting (Scripts page). The AI does not fill the gap while your scripts are on.");
+    return null;
+  }
   return pickFullTopic(workspaceId);
 }
 
 /** "now" (the Generate now button): a topic for one full video, or null when one is being made already. */
-async function topicNow(workspaceId: string): Promise<{ title: string; notes: string } | null> {
+async function topicNow(workspaceId: string): Promise<Picked> {
   if (await prisma.budget.findFirst({ where: { workspaceId, paused: true } })) {
     console.log("Automation is paused (kill switch on the Costs page): no full video.");
     return null;
@@ -128,7 +157,8 @@ async function topicNow(workspaceId: string): Promise<{ title: string; notes: st
     console.log("A full video is already being made: this run finishes that one and adds no new one.");
     return null;
   }
-  return pickFullTopic(workspaceId);
+  const storyId = await fromStore(workspaceId);
+  return storyId ? { storyId } : pickFullTopic(workspaceId);
 }
 
 /** The AI picks a topic that is deep enough for a full video and was not used before. */
@@ -161,17 +191,26 @@ async function pickFullTopic(workspaceId: string): Promise<{ title: string; note
 async function main() {
   const command = (process.env.FULL_TOPIC ?? "").trim();
   if (command.toLowerCase() === "resume") return resume();
+  const remakeId = /^remake\s+([a-z0-9]{10,40})$/i.exec(command)?.[1];
+  if (remakeId) return remake(remakeId);
+  const owner = await prisma.workspace.findUnique({ where: { slug: "default" }, select: { id: true } });
+  if (!owner || !(await fullVideosOn(owner.id))) {
+    console.log(`::warning title=No full video::${FULL_OFF}`);
+    return prisma.$disconnect();
+  }
   const weekly = command.toLowerCase() === "auto";
   if (weekly || command.toLowerCase() === "now") {
     const ws = await prisma.workspace.upsert({ where: { slug: "default" }, update: {}, create: { slug: "default", name: "DualFlow" } });
     const picked = weekly ? await weeklyTopic(ws.id) : await topicNow(ws.id);
     if (!picked) return prisma.$disconnect();
+    if ("storyId" in picked) {
+      if (weekly) await prisma.auditLog.create({ data: { workspaceId: ws.id, actor: "worker", action: "full.weekly_made", target: picked.storyId } });
+      return prisma.$disconnect();
+    }
     console.log(`${weekly ? "Weekly full" : "Full"} video topic: "${picked.title}"`);
     process.env.FULL_TOPIC = picked.notes ? `${picked.title} || ${picked.notes}` : picked.title;
     if (weekly) process.env.FULL_WEEKLY = "true";
   }
-  const remakeId = /^remake\s+([a-z0-9]{10,40})$/i.exec(command)?.[1];
-  if (remakeId) return remake(remakeId);
   // "topic || notes": the GitHub form has one box, so notes can follow the topic after "||".
   const [rawTitle = "", ...noteParts] = (process.env.FULL_TOPIC ?? "").split("||");
   const title = rawTitle.trim();

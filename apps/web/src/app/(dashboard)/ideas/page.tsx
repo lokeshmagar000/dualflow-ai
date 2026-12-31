@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { api, type AutoStatus, type GrowthStatus, type PoliticsStatus, type Topic } from "@/lib/api";
 import { ApiError, Card, FoldCard, Notice, PageHeader, StatusBadge } from "@/components/ui";
-import { AutoSwitch, EnglishSwitch, GenerateNowButton } from "@/components/AutoControls";
+import { AutoSwitch, EnglishSwitch, FullSwitch, GenerateNowButton } from "@/components/AutoControls";
 import { PoliticsGenerateNow, PoliticsSeriesForm, PoliticsSwitch } from "@/components/PoliticsControls";
 import { GrowthSeriesForm, GrowthSwitch } from "@/components/SeriesControls";
 import { ActionButton } from "@/components/ActionButton";
@@ -57,7 +57,7 @@ export default async function IdeasPage() {
                 <label className="sr-only" htmlFor={`f-${t.id}`}>Length</label>
                 <select id={`f-${t.id}`} name="format" className="field w-auto">
                   <option value="short">Short</option>
-                  <option value="long">Full (4-5 min)</option>
+                  <option value="long">Full (about 5 min)</option>
                 </select>
               </ActionButton>
               <div className="basis-full">
@@ -79,7 +79,7 @@ export default async function IdeasPage() {
 
       {auto?.scripts?.on && (
         <Notice title="Short videos come from your scripts now" action={<Link href="/scripts" className="btn">Open Scripts</Link>}>
-          {auto.scripts.waiting} waiting. The ideas, numbered series and news series below are not used at night while the script list is on. &quot;Make video&quot; on an idea and the weekly full video still work, with the AI writer.
+          {auto.scripts.waiting} waiting. The ideas, numbered series and news series below are not used at night while the script list is on. &quot;Make video&quot; on an idea still works, with the AI writer. Full videos have their own scripts.
         </Notice>
       )}
 
@@ -127,12 +127,25 @@ function AutoCard({ auto }: { auto: AutoStatus }) {
         <div className="min-w-[15rem] max-w-2xl flex-1">
           <h2 className="text-[17px] font-semibold leading-6">Automatic videos</h2>
           <p className="mt-0.5 text-fg2">
-            {auto.perDay} {auto.perDay === 1 ? "story" : "stories"} every night at 1:05 and 1:35 AM Nepal time, plus at most 2 full videos a month, on a Friday morning.
+            {auto.perDay} {auto.perDay === 1 ? "story" : "stories"} every night at 1:05 and 1:35 AM Nepal time{auto.full && !auto.full.on ? "." : ", plus at most 2 full videos a month, on a Friday morning."}
           </p>
           <p className="mt-0.5 text-[13px] text-fg3">Never more than {auto.perDay} short videos a day: Generate now counts too, and deleting a video does not make room for a new one.</p>
         </div>
         <AutoSwitch enabled={auto.enabled} />
       </div>
+
+      {auto.full && (
+        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-stroke p-4 sm:px-5">
+          <div className="min-w-[15rem] max-w-2xl flex-1">
+            <h3 className="font-semibold">Full videos (about 5 minutes)</h3>
+            <p className="mt-0.5 text-[13px] text-fg3">
+              {auto.full.on ? "At most 2 a month by itself, from your full video scripts. Generate now works at any time." : "No full video is made. Scripts you add for one wait until you turn this on."}{" "}
+              {auto.full.waiting > 0 ? <>{auto.full.waiting} full video script{auto.full.waiting === 1 ? "" : "s"} waiting. <Link href="/scripts" className="link">Open Scripts</Link></> : <Link href="/scripts" className="link">Add a full video script</Link>}
+            </p>
+          </div>
+          <FullSwitch enabled={auto.full.on} />
+        </div>
+      )}
 
       {auto.languages && (
         <div className="flex flex-wrap items-center justify-between gap-4 border-t border-stroke p-4 sm:px-5">
@@ -163,7 +176,7 @@ function AutoCard({ auto }: { auto: AutoStatus }) {
             <p className="mt-0.5 text-[13px] text-fg3">First it makes your {auto.waitingIdeas} waiting idea{auto.waitingIdeas === 1 ? "" : "s"}, then AI topics.</p>
           )}
         </div>
-        <GenerateNowButton available={auto.generateNowAvailable} pipelineUrl={auto.pipelineUrl} missing={auto.missing} shortLabel={auto.scripts?.on ? "Make the next script now" : undefined} />
+        <GenerateNowButton fullOn={auto.full?.on ?? true} available={auto.generateNowAvailable} pipelineUrl={auto.pipelineUrl} missing={auto.missing} shortLabel={auto.scripts?.on ? "Make the next script now" : undefined} />
       </div>
     </section>
   );

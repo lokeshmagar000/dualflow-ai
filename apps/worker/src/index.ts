@@ -17,7 +17,7 @@ import { AIQuotaError, aiProvider, claudeCheckPictures, claudeKeySet, isBusyErro
 import { setPictureChecker } from "@dualflow/video";
 import { applyDashboardAiChoice } from "./ai-choice";
 import { VoiceConfigError } from "@dualflow/voice";
-import { claimNext, done, fail, isResting, nextRunAfter, postpone, queueCounts, rest, RESTING_MARK } from "@dualflow/queue";
+import { claimNext, done, fail, fullVideosOn, isResting, nextRunAfter, postpone, queueCounts, rest, RESTING_MARK, unfinishedFullVideos, type QueueScope } from "@dualflow/queue";
 import type { JobName } from "@dualflow/shared";
 import { steps } from "./steps";
 import { HeldError, StopError } from "./errors";
@@ -32,7 +32,18 @@ const deadline = Date.now() + Number(process.env.WORKER_MAX_MINUTES ?? 45) * 60_
  * and makes one language at a time. On 25 Dec 2026 a normal run (95 minutes, two at a time) took them, was stopped twice
  * in the middle, and the waiting full video also kept the night's two shorts from being made.
  */
-const scope = { skipFull: /^(off|false|0|no)$/i.test(process.env.FULL_VIDEO_STEPS ?? "") };
+const scope: QueueScope = { skipFull: /^(off|false|0|no)$/i.test(process.env.FULL_VIDEO_STEPS ?? "") };
+/**
+ * While full videos are switched off, a run on GitHub does not continue a full video that was stopped in the middle:
+ * only "resume" does (FULL_VIDEO_COMMAND = what was asked for). Making a finished one again always works.
+ */
+async function leaveStopped(): Promise<string[]> {
+  const command = (process.env.FULL_VIDEO_COMMAND ?? "").trim().toLowerCase();
+  if (!once || scope.skipFull || command === "resume") return [];
+  const ws = await prisma.workspace.findUnique({ where: { slug: "default" }, select: { id: true } });
+  if (!ws || (await fullVideosOn(ws.id))) return [];
+  return (await unfinishedFullVideos(ws.id)).filter((id) => command !== `remake ${id}`.toLowerCase());
+}
 /** In "once" mode, wait for a retry only if it is due within this time. */
 const WAIT_FOR_RETRY_MS = 3 * 60_000;
 const POLL_MS = 2_000;
@@ -141,6 +152,8 @@ async function main() {
   // Picture check: free Gemini first (it found good pictures before); Claude only when Gemini does not answer.
   // (In the first Claude run, Claude Haiku said "no" to every picture, so every scene got a plain background.)
   if (aiProvider() !== "mock" && claudeKeySet()) setPictureChecker(claudeCheckPictures, false);
+  scope.skipStories = await leaveStopped();
+  if (scope.skipStories.length) console.log(`Full videos are switched off: ${scope.skipStories.length} stopped full video(s) wait.`);
   console.log(`Worker started (mode: ${once ? "once" : "forever"}, ${concurrency} at a time${scope.skipFull ? ", full videos wait for their own run" : ""})`);
   await Promise.all(Array.from({ length: concurrency }, () => lane()));
   const left = await queueCounts();

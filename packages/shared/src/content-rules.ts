@@ -339,6 +339,15 @@ export function stripLabels(text: string): string {
 const CREDIT_LINE =
   /^\s*(?:[📷🎵🎶🎬🎞🎥🔗]|(?:photos?|videos?|music|audio|footage|clips?|credits?|sources?|images?|pictures?)\b\s*(?:by\b|:)|स्रोत\s*:|फोटो\s*:|भिडियो\s*:|संगीत\s*:)/iu;
 
+/** What stands over the chapter times of a full video (written by the worker, steps/full.ts). */
+export const CHAPTERS_HEAD: Record<Language, string> = { ne: "भिडियोका भागहरू:", en: "Chapters:" };
+const CHAPTER_LIST = new RegExp(`(?:^|\\n)[ \\t]*((?:${Object.values(CHAPTERS_HEAD).join("|")})[ \\t]*(?:\\n[ \\t]*[0-9०-९]{1,2}(?::[0-9०-९]{2}){1,2} [^\\n]+)+)`, "u");
+
+/** The chapter list of a full video's description, whole, or "". It never counts as lines of the short description. */
+export function chapterList(description: string | null | undefined): string {
+  return CHAPTER_LIST.exec(description ?? "")?.[1]?.trim() ?? "";
+}
+
 /** Most lines a "light" description keeps (V3 writes 3: hook, key fact, question). */
 export const SHORT_DESCRIPTION_LINES = 3;
 
@@ -347,7 +356,7 @@ export const SHORT_DESCRIPTION_LINES = 3;
  * at most SHORT_DESCRIPTION_LINES lines.
  */
 export function shortDescription(description: string | null | undefined): string {
-  return stripLabels(description ?? "")
+  return stripLabels((description ?? "").replace(CHAPTER_LIST, "\n"))
     .split("\n")
     .map((l) => l.trim())
     .filter((l) => l !== "" && !CREDIT_LINE.test(l) && !l.startsWith(FOLLOW_MARK) && !/^(#\S+\s*)+$/u.test(l))
@@ -880,7 +889,7 @@ export function descriptionBody(
     const fact = lines.find((l) => l !== question) ?? "";
     return [fact, question, followText(opts), credit].filter(Boolean).join("\n\n");
   }
-  return [shortDescription(v.description), followText(opts), credit].filter(Boolean).join("\n\n");
+  return [shortDescription(v.description), chapterList(v.description), followText(opts), credit].filter(Boolean).join("\n\n");
 }
 
 /** The hashtags on one line ("#a #b #c"): 5 (postHashtags). SOCIAL_TAGS=off: at most 3 on a short (fix list). */

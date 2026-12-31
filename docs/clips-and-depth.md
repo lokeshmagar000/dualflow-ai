@@ -38,7 +38,7 @@ The one-horned rhino of Chitwan is a different animal.
 
 ## Not in full videos
 
-Full videos (4-5 min) keep flat photos: 60 or more photos would take many extra minutes. They do use the clip list. The shorts cut from them keep today's thumbnail.
+Full videos (4-5 min) keep flat photos: 60 or more photos would take many extra minutes. They do use the clip list.
 
 ## Fixed after the test video of 25 Dec
 

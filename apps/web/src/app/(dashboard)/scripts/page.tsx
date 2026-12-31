@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { api, type ScriptStore, type StoredScriptRow } from "@/lib/api";
 import { ApiError, Card, FoldCard, Notice, PageHeader, StatusBadge } from "@/components/ui";
+import { FullSwitch } from "@/components/AutoControls";
 import { ActionButton } from "@/components/ActionButton";
 import { CopyButton } from "@/components/CopyButton";
 import { GithubKeyNotice } from "@/components/GithubKeyNotice";
 import { ScriptBody } from "@/components/ScriptBody";
+import { VideoBadge } from "@/components/VideoBadge";
 import { ScriptPaste } from "@/components/ScriptPaste";
 import { nepalTime } from "@/components/UploadStatus";
 import { changeScript, makeScript, setStore, startRun } from "./actions";
@@ -19,7 +21,9 @@ export default async function ScriptsPage() {
   } catch (e) {
     return (<><PageHeader title="Scripts" /><ApiError error={e} /></>);
   }
-  const { on, waiting, problems, making, used, perDay } = store;
+  const { on, fullOn = false, problems, making, used, perDay } = store;
+  const waiting = store.waiting.filter((s) => s.video !== "full");
+  const full = store.waiting.filter((s) => s.video === "full");
   const days = Math.floor(waiting.length / Math.max(1, perDay));
 
   return (
@@ -31,20 +35,27 @@ export default async function ScriptsPage() {
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="min-w-[15rem] max-w-2xl flex-1">
-            <h2 className="text-[17px] font-semibold leading-6">Night videos from these scripts: <span className={on ? "text-ok" : "text-fg3"}>{on ? "on" : "off"}</span></h2>
+            <h2 className="text-[17px] font-semibold leading-6">Night shorts from these scripts: <span className={on ? "text-ok" : "text-fg3"}>{on ? "on" : "off"}</span></h2>
             <p className="mt-0.5 text-fg2">
               {on
-                ? `Every night the next ${perDay} scripts become videos. When the list is empty, no short is made.`
+                ? `Every night the next ${perDay} short scripts become videos. When the list is empty, no short is made.`
                 : "Off: the AI still picks the topics and writes the scripts at night. You can make one script now to see how it looks."}
             </p>
           </div>
           <ActionButton action={setStore} fields={{ on: on ? "false" : "true" }} label={on ? "Turn off" : "Turn on"} pendingLabel="Saving…" className={on ? "btn" : "btn btn-primary"} />
         </div>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-4 border-t border-stroke pt-4">
+          <div className="min-w-[15rem] max-w-2xl flex-1">
+            <h2 className="text-[17px] font-semibold leading-6">Full videos (about 5 minutes)</h2>
+            <p className="mt-0.5 text-fg2">{fullOn ? "At most 2 a month are made by themselves, from the full video scripts below. Make now works at any time." : "Off: no full video is made. Its scripts can be added and wait here."}</p>
+          </div>
+          <FullSwitch enabled={fullOn} />
+        </div>
       </Card>
 
       {on && waiting.length < 3 && (
         <div className="mt-4">
-          <Notice tone={waiting.length ? "warn" : "bad"} title={waiting.length ? `Only ${waiting.length} left` : "No script left"}>
+          <Notice tone={waiting.length ? "warn" : "bad"} title={waiting.length ? `Only ${waiting.length} short script${waiting.length === 1 ? "" : "s"} left` : "No short script left"}>
             {waiting.length ? "Write the next batch in Claude Code, so no night is missed." : "No short video is made until you add a new script."}
           </Notice>
         </div>
@@ -54,7 +65,7 @@ export default async function ScriptsPage() {
         <ol className="space-y-4">
           <Step n={1}>
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="min-w-0 flex-1 basis-60">Copy the topic list and paste it in Claude Code, so it writes nothing twice.</p>
+              <p className="min-w-0 flex-1 basis-60">Copy the topic list and paste it in Claude Code, so it writes nothing twice. Short scripts and full video scripts both go in the box below: each one goes to its own list.</p>
               <CopyButton text={store.copyList} label="Copy topic list" />
             </div>
           </Step>
@@ -75,10 +86,16 @@ export default async function ScriptsPage() {
         </Card>
       )}
 
-      <Card className="mt-4" title={`Waiting (${waiting.length})`} action={waiting.length > 0 ? <span className="text-fg3">{days < 1 ? "Less than a day" : `About ${days} day${days === 1 ? "" : "s"}`} at {perDay} a day</span> : undefined}>
+      <Card className="mt-4" title={`Short scripts waiting (${waiting.length})`} action={waiting.length > 0 ? <span className="text-fg3">{days < 1 ? "Less than a day" : `About ${days} day${days === 1 ? "" : "s"}`} at {perDay} a day</span> : undefined}>
         {waiting.length === 0
           ? <p className="text-fg2">Scripts you add wait here. The oldest goes first.</p>
           : <ul className="divide-y divide-stroke">{waiting.map((s, i) => <Row key={s.id} s={s} kind="waiting" first={i === 0} />)}</ul>}
+      </Card>
+
+      <Card className="mt-4" title={`Full video scripts waiting (${full.length})`} action={fullOn ? undefined : <span className="text-fg3">Full videos are off</span>}>
+        {full.length === 0
+          ? <p className="text-fg2">Scripts for a video of about 5 minutes wait here. They never take the place of a short.</p>
+          : <ul className="divide-y divide-stroke">{full.map((s, i) => <Row key={s.id} s={s} kind="waiting" first={i === 0} off={!fullOn} />)}</ul>}
       </Card>
 
       {used.length > 0 && (
@@ -101,27 +118,27 @@ function Step({ n, children }: { n: number; children: React.ReactNode }) {
   );
 }
 
-type RowProps = { s: StoredScriptRow; kind: "waiting" | "making" | "problem" | "used"; first?: boolean; /** making: a GitHub run has picked it up */ started?: boolean };
+type RowProps = { s: StoredScriptRow; kind: "waiting" | "making" | "problem" | "used"; first?: boolean; /** making: a GitHub run has picked it up */ started?: boolean; /** full videos are switched off: it cannot be made now */ off?: boolean };
 
-function Row({ s, kind, first = false, started = false }: RowProps) {
+function Row({ s, kind, first = false, started = false, off = false }: RowProps) {
   const button = (what: string, label: string, className = "btn btn-sm") => <ActionButton action={changeScript} fields={{ id: s.id, what }} label={label} className={className} />;
   return (
     <li className="py-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1 basis-60">
-          <p className="break-words font-semibold">{s.storyId ? <Link href={`/content/${s.storyId}`} className="link">{s.topic}</Link> : s.topic}</p>
+          <p className="break-words font-semibold"><VideoBadge video={s.video} />{s.storyId ? <Link href={`/content/${s.storyId}`} className="link">{s.topic}</Link> : s.topic}</p>
           <p className="text-[13px] text-fg3">
             {first ? "Next, " : ""}{s.kind.replace("-", " ")}, {s.usedAt ? `used ${nepalTime(s.usedAt)}` : `added ${nepalTime(s.addedAt)}`}
           </p>
-          {kind === "making" && <p className={`mt-1 text-[14px] ${started ? "text-fg2" : "text-warn"}`}>{started ? "Voice and video are being made. Usually ready 15-20 minutes after the start." : "Waiting for GitHub to start. Just pressed Make now? Give it 2-3 minutes, then reload."}</p>}
+          {kind === "making" && <p className={`mt-1 text-[14px] ${started ? "text-fg2" : "text-warn"}`}>{started ? `Voice and video are being made. Usually ready ${s.video === "full" ? "1 to 3 hours" : "15-20 minutes"} after the start.` : "Waiting for GitHub to start. Just pressed Make now? Give it 2-3 minutes, then reload."}</p>}
           {kind === "problem" && <p className="mt-1 break-words text-[14px] text-bad">{s.problem ?? s.storyError ?? "The videos could not be made."}</p>}
         </div>
         <div className="flex flex-wrap items-start gap-2">
           {kind === "waiting" && !first && button("next", "Make next")}
           {kind === "problem" && !s.storyId && button("again", "Try again")}
           {kind === "problem" && s.storyId && <Link href={`/content/${s.storyId}`} className="btn btn-sm">Open and retry</Link>}
-          {kind === "waiting" && <ActionButton action={makeScript} fields={{ id: s.id }} label="Make now" pendingLabel="Starting…" className="btn btn-sm" showOk />}
-          {kind === "making" && !started && <ActionButton action={startRun} label="Start" pendingLabel="Starting…" className="btn btn-sm" showOk />}
+          {kind === "waiting" && !off && <ActionButton action={makeScript} fields={{ id: s.id }} label="Make now" pendingLabel="Starting…" className="btn btn-sm" showOk />}
+          {kind === "making" && !started && s.video !== "full" && <ActionButton action={startRun} label="Start" pendingLabel="Starting…" className="btn btn-sm" showOk />}
           {!s.usedAt && button("remove", "Remove", "btn btn-sm btn-danger")}
           {kind === "used" && s.storyStatus && <StatusBadge status={s.storyStatus} />}
         </div>

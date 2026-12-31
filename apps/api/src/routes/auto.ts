@@ -17,7 +17,7 @@ import { githubKey, githubRepo, githubRunConfigured, latestPipelineRuns, pipelin
 import { getDefaultWorkspace } from "../workspace";
 import { backupTick, startOfLocalDay } from "../backup-timer";
 import { currentQuotaDayStart, geminiCounted, nextQuotaReset } from "@dualflow/ai";
-import { languagesText, scriptStoreOn, setEnglishVideos, STORE_ORDER, videoLanguages, waitingScripts } from "@dualflow/queue";
+import { FULL_OFF, fullVideosOn, languagesText, makeStoryFromScript, nextScript, scriptStoreOn, setEnglishVideos, setFullVideos, STORE_ORDER, videoLanguages, waitingFor, waitingScripts } from "@dualflow/queue";
 import { GEMINI_REQUESTS_PER_STORY } from "@dualflow/shared";
 import { readSettings } from "./ai-settings";
 import { FULL_STARTED, makeStory, startStoryRun } from "./stories";
@@ -63,6 +63,7 @@ export async function dailyLimitBlocks(workspaceId: string, now = new Date()): P
  * ONE waiting run, so a full video waiting behind another run could be thrown away by the next one.
  */
 export async function fullVideoBlocks(workspaceId: string): Promise<string | null> {
+  if (!(await fullVideosOn(workspaceId))) return FULL_OFF;
   const making = await prisma.story.findFirst({ where: { workspaceId, format: "LONG", status: "GENERATING" }, select: { topic: { select: { title: true } } } });
   if (making) return `Not started: the full video "${making.topic.title}" is still being made. Start the next one when it is ready.`;
   // GitHub does not answer? Then just try: starting the run will say what is wrong.
@@ -96,7 +97,7 @@ async function autoRule(workspaceId: string) {
 export async function autoRoutes(app: FastifyInstance) {
   app.get("/auto", async () => {
     const ws = await getDefaultWorkspace();
-    const [rule, paused, aiTopics, waitingIdeas, storeOn, scriptsLeft, nextScripts, github, languages] = await Promise.all([
+    const [rule, paused, aiTopics, waitingIdeas, storeOn, scriptsLeft, nextScripts, github, languages, fullOn, fullLeft, nextFull] = await Promise.all([
       autoRule(ws.id),
       prisma.budget.findFirst({ where: { workspaceId: ws.id, paused: true } }),
       prisma.topic.findMany({
@@ -108,13 +109,17 @@ export async function autoRoutes(app: FastifyInstance) {
       prisma.topic.count({ where: { workspaceId: ws.id, status: { in: ["NEW", "ACCEPTED"] }, source: { notIn: ["UPLOAD", "DIRECTOR"] } } }),
       scriptStoreOn(ws.id),
       waitingScripts(ws.id),
-      prisma.storedScript.findMany({ where: { workspaceId: ws.id, status: "WAITING" }, orderBy: STORE_ORDER, take: Number(process.env.AUTO_STORIES_PER_DAY ?? 2), select: { topic: true } }),
+      prisma.storedScript.findMany({ where: waitingFor(ws.id, "short"), orderBy: STORE_ORDER, take: Number(process.env.AUTO_STORIES_PER_DAY ?? 2), select: { topic: true } }),
       githubKey(),
       videoLanguages(ws.id),
+      fullVideosOn(ws.id),
+      waitingScripts(ws.id, "full"),
+      nextScript(ws.id, "full"),
     ]);
     return {
       enabled: rule ? rule.enabled : true,
       languages, // ["ne"] = English is on hold
+      full: { on: fullOn, waiting: fullLeft, next: nextFull?.topic ?? null }, // FULL VIDEO SWITCH and the full video scripts
       paused: Boolean(paused), // the kill switch on the Costs page stops everything
       perDay: Number(process.env.AUTO_STORIES_PER_DAY ?? 2),
       nextRuns: nextRuns().map((d) => d.toISOString()),
@@ -150,6 +155,15 @@ export async function autoRoutes(app: FastifyInstance) {
     return { languages };
   });
 
+  app.post<{ Body: { on?: boolean } | null }>("/auto/full", async (req, reply) => {
+    const on = req.body?.on;
+    if (typeof on !== "boolean") return reply.code(400).send({ error: "Say on: true or on: false." });
+    const ws = await getDefaultWorkspace();
+    await setFullVideos(ws.id, on);
+    await prisma.auditLog.create({ data: { workspaceId: ws.id, actor: "owner", action: on ? "full.on" : "full.off" } });
+    return { on };
+  });
+
   // Called by /healthz and by opening dashboard pages. Never fails the caller.
   app.post("/auto/tick", async (req) => {
     try {
@@ -176,7 +190,20 @@ export async function autoRoutes(app: FastifyInstance) {
     if (blocked) return reply.code(409).send({ started: false, message: blocked });
     await prisma.auditLog.create({ data: { workspaceId: ws.id, actor: "owner", action: full ? "auto.generate_now_full" : "auto.generate_now" } });
     if (full) {
-      // Your own waiting idea first (oldest first, like the short videos), with its "My pictures".
+      // Your next full video script first: no AI writes anything.
+      const script = await nextScript(ws.id, "full");
+      if (script) {
+        let story: Awaited<ReturnType<typeof makeStoryFromScript>>;
+        try {
+          story = await makeStoryFromScript(ws.id, script.id, "owner");
+        } catch (err) {
+          return reply.code(409).send({ started: false, message: (err as Error).message });
+        }
+        if (!story) return reply.code(409).send({ started: false, message: "This script was taken a moment ago. Reload the page." });
+        const run = await startStoryRun("LONG", req.log);
+        return run.started ? { ...run, message: `${FULL_STARTED} From your script "${story.title}".` } : reply.code(409).send(run);
+      }
+      // Then your own waiting idea (oldest first, like the short videos), with its "My pictures".
       const idea = await prisma.topic.findFirst({
         where: { workspaceId: ws.id, status: { in: ["NEW", "ACCEPTED"] }, source: { notIn: ["UPLOAD", "DIRECTOR"] } },
         orderBy: { createdAt: "asc" },

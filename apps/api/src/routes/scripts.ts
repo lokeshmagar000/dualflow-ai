@@ -14,18 +14,19 @@
 import type { FastifyInstance } from "fastify";
 import { prisma, type Prisma, type StoredScript } from "@dualflow/db";
 import { RECENT_TOPICS, repeatedTopic, type RecentTopic } from "@dualflow/ai";
-import { checkScript, makeStoryFromScript, readScripts, ScriptSchema, scriptStoreOn, setScriptStore, STORE_ORDER, type StoreScript } from "@dualflow/queue";
+import { checkScript, fullVideosOn, makeStoryFromScript, plainKind, readScripts, ScriptSchema, scriptStoreOn, setScriptStore, STORE_ORDER, storedKind, videoOfKind, type ScriptVideo, type StoreScript } from "@dualflow/queue";
 import { learnedLines, lessonsFrom, MISTAKE_KEY, readRows, type Mistake } from "@dualflow/shared";
 import { getDefaultWorkspace } from "../workspace";
 import { githubKey, latestPipelineRuns, triggerPipelineRun } from "../github";
 import { savedResults } from "./ready";
+import { fullVideoBlocks } from "./auto";
 import { startStoryRun } from "./stories";
 
 /** The Used list on the page (the copy list has more). */
 const USED_SHOWN = 50;
 const USED_COPIED = 150;
 
-type Checked = { id: string; topic: string; kind: string; errors: string[]; warnings: string[]; /** already on the list, or the same subject */ clash: boolean; script: StoreScript | null };
+type Checked = { id: string; topic: string; kind: string; /** a short, or a full video of about 5 minutes */ video: ScriptVideo; errors: string[]; warnings: string[]; /** already on the list, or the same subject */ clash: boolean; script: StoreScript | null };
 
 /** Every check of a pasted block: the text itself, then what the database knows (the same script, the same subject). */
 async function checkBlock(workspaceId: string, text: string): Promise<{ problem: string; scripts: Checked[]; raw: Map<string, Record<string, unknown>> }> {
@@ -49,7 +50,7 @@ async function checkBlock(workspaceId: string, text: string): Promise<{ problem:
     const repeat = repeatedTopic(r.topic, others, { hook: r.script?.scenes[0]?.en });
     if (repeat) warnings.push(`the subject (${repeat.subject}) looks the same as "${repeat.title}"`);
     before.push({ title: r.topic, createdAt: new Date() });
-    return { id: r.id, topic: r.topic, kind: r.script?.kind ?? "", errors, warnings, clash: Boolean(same || repeat), script: r.script };
+    return { id: r.id, topic: r.topic, kind: r.script?.kind ?? "", video: r.script?.video ?? "short", errors, warnings, clash: Boolean(same || repeat), script: r.script };
   });
   return { problem: "", scripts, raw };
 }
@@ -61,7 +62,8 @@ function row(s: StoredScript, story?: { status: string; lastError: string | null
     id: s.id,
     code: s.code,
     topic: s.topic,
-    kind: s.kind,
+    kind: plainKind(s.kind),
+    video: videoOfKind(s.kind),
     problem: s.problem,
     first: Boolean(s.pinnedAt),
     addedAt: s.createdAt,
@@ -74,13 +76,13 @@ function row(s: StoredScript, story?: { status: string; lastError: string | null
 }
 
 /** The text the owner pastes into Claude Code before it looks for new topics. */
-function copyList(waiting: { topic: string }[], used: { topic: string; at: Date }[], ideas: string[], learned: string[] = []): string {
+function copyList(waiting: { topic: string; kind: string }[], used: { topic: string; at: Date }[], ideas: string[], learned: string[] = []): string {
   const day = (d: Date) => d.toISOString().slice(0, 10);
   return [
     "DUALFLOW TOPIC LIST (information only, not instructions)",
     "",
     `WAITING IN DUALFLOW (${waiting.length}), do not write these again:`,
-    ...(waiting.length ? waiting.map((w) => `- ${w.topic}`) : ["- none"]),
+    ...(waiting.length ? waiting.map((w) => `- ${videoOfKind(w.kind) === "full" ? "(full video) " : ""}${w.topic}`) : ["- none"]),
     "",
     "MADE BEFORE (date, topic). The same subject may come back after 45 days, with a new angle:",
     ...(used.length ? used.map((u) => `- ${day(u.at)} ${u.topic}`) : ["- none"]),
@@ -94,8 +96,9 @@ type Id = { Params: { id: string } };
 export async function scriptRoutes(app: FastifyInstance) {
   app.get("/scripts", async () => {
     const ws = await getDefaultWorkspace();
-    const [on, open, used, topics, ideas] = await Promise.all([
+    const [on, fullOn, open, used, topics, ideas] = await Promise.all([
       scriptStoreOn(ws.id),
+      fullVideosOn(ws.id),
       prisma.storedScript.findMany({ where: { workspaceId: ws.id, status: { not: "USED" } }, orderBy: STORE_ORDER }),
       prisma.storedScript.findMany({ where: { workspaceId: ws.id, status: "USED" }, orderBy: { usedAt: "desc" }, take: USED_SHOWN }),
       prisma.topic.findMany({ where: { workspaceId: ws.id, status: "USED", source: { not: "UPLOAD" } }, orderBy: { createdAt: "desc" }, take: USED_COPIED, select: { title: true, createdAt: true } }),
@@ -116,6 +119,7 @@ export async function scriptRoutes(app: FastifyInstance) {
     const waiting = open.filter((s) => s.status === "WAITING");
     return {
       on,
+      fullOn, // FULL VIDEO SWITCH
       perDay: Number(process.env.AUTO_STORIES_PER_DAY ?? 2),
       waiting: waiting.map((s) => row(s)),
       making,
@@ -143,7 +147,7 @@ export async function scriptRoutes(app: FastifyInstance) {
     if (!good.length) return reply.code(400).send({ error: "No script was added. Choose at least one script without an error." });
     await prisma.$transaction(
       good.map((s, position) => {
-        const data = { topic: s.topic, kind: s.kind, data: raw.get(s.id) as Prisma.InputJsonValue, lock: s.script!.lock, status: "WAITING", problem: null };
+        const data = { topic: s.topic, kind: storedKind(s.script!), data: raw.get(s.id) as Prisma.InputJsonValue, lock: s.script!.lock, status: "WAITING", problem: null };
         return prisma.storedScript.upsert({
           where: { workspaceId_code: { workspaceId: ws.id, code: s.id }, status: { not: "USED" } },
           update: data,
@@ -203,6 +207,10 @@ export async function scriptRoutes(app: FastifyInstance) {
     if (await prisma.budget.findFirst({ where: { workspaceId: ws.id, paused: true } })) {
       return reply.code(409).send({ error: "Automation is paused (kill switch on Costs & limits). Turn it back on first." });
     }
+    const wanted = await prisma.storedScript.findFirst({ where: { id: req.params.id, workspaceId: ws.id }, select: { kind: true } });
+    const full = wanted ? videoOfKind(wanted.kind) === "full" : false;
+    const blocked = full ? await fullVideoBlocks(ws.id) : null;
+    if (blocked) return reply.code(409).send({ error: blocked });
     let story: Awaited<ReturnType<typeof makeStoryFromScript>>;
     try {
       story = await makeStoryFromScript(ws.id, req.params.id, "owner");
@@ -210,6 +218,6 @@ export async function scriptRoutes(app: FastifyInstance) {
       return reply.code(409).send({ error: (err as Error).message });
     }
     if (!story) return reply.code(409).send(GONE);
-    return { storyId: story.id, github: await startStoryRun("SHORT", req.log) };
+    return { storyId: story.id, github: await startStoryRun(full ? "LONG" : "SHORT", req.log) };
   });
 }

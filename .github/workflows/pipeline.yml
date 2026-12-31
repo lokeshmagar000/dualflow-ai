@@ -15,8 +15,8 @@
 #     Nepal it starts "Night video 1/2 (backup timer)" here if that video is still missing.
 #     A catch-up run at 2:15 PM Nepal (just after the free Gemini limit resets) finishes
 #     videos that had to wait for the limit. It adds no new story.
-#   - Thursday 9:50 PM Nepal, at most TWICE A MONTH: the FULL VIDEO (4-5 min, 16:9) + 2-3 shorts
-#     cut from it, ready on Friday morning (full_video=auto: the AI picks a deep Nepal topic).
+#   - Thursday 9:50 PM Nepal, at most TWICE A MONTH: the FULL VIDEO (about 5 min, 16:9), ready on
+#     Friday morning (full_video=auto: your next full video script). Only when full videos are switched ON in the dashboard.
 #     If GitHub skips it, the dashboard's backup timer starts it on Friday 2-6 AM Nepal.
 #     It does not count toward the 2 short videos a day.
 #   - by the dashboard's backup timer ("Continue a rested video"), any time of day, when a video
@@ -78,7 +78,7 @@ on:
         type: string
         default: ""
       full_video:
-        description: "FULL VIDEO (4-5 min, wide 16:9) + 2-3 shorts cut from it: the topic (notes may follow after ||). Write now = the AI picks the topic, resume = finish a full video that was stopped"
+        description: "FULL VIDEO (about 5 min, wide 16:9; only when switched on in the dashboard): the topic (notes may follow after ||). Write now = your next full video script, or the AI picks the topic, resume = finish a full video that was stopped"
         type: string
         default: ""
       full_sources:
@@ -104,7 +104,7 @@ permissions:
 jobs:
   run:
     runs-on: ubuntu-latest
-    # A full 4-5 minute video (2 languages + 6 shorts) renders for 1-2 hours. A normal run makes
+    # A full 4-5 minute video renders for 1-2 hours. A normal run makes
     # one story (~35 min), or two when a night run catches up a skipped one (~60-70 min).
     timeout-minutes: ${{ (inputs.full_video || github.event.schedule == '5 16 * * 4') && 300 || 95 }}
     env:
@@ -246,6 +246,8 @@ jobs:
       WORKER_MAX_MINUTES: ${{ (inputs.full_video || github.event.schedule == '5 16 * * 4') && '270' || '80' }}
       # A normal run leaves the steps of a full video for its own run ("Full video - resume", started by the backup timer).
       FULL_VIDEO_STEPS: ${{ (inputs.full_video || inputs.remake_latest || inputs.redo_nepali || github.event.schedule == '5 16 * * 4') && 'on' || 'off' }}
+      # While full videos are switched off, only "resume" continues a stopped one.
+      FULL_VIDEO_COMMAND: ${{ inputs.full_video }}
       # A full video's render job runs long: never take it for a crashed job (see packages/queue).
       QUEUE_LOCK_MINUTES: ${{ (inputs.full_video || github.event.schedule == '5 16 * * 4') && '280' || '20' }}
       # Uploads to social channels (see docs/social-setup.md). Off until PUBLISH_ENABLED=true.
@@ -347,7 +349,7 @@ jobs:
         run: pnpm --filter @dualflow/worker demo-story
         env:
           DEMO_TOPIC: ${{ inputs.topic }}
-      # Full video (4-5 minutes) + 2-3 shorts cut from it.
+      # Full video (about 5 minutes).
       - name: Add the full video
         if: inputs.full_video || github.event.schedule == '5 16 * * 4'
         run: pnpm --filter @dualflow/worker full-video

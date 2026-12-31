@@ -2,9 +2,8 @@
  * FULL VIDEO V2 (owner, 2026-12-14): "a video about a person must SHOW that person, and a short
  * cut from the full video must start with a hook, not a plain chapter cut".
  *
- * Two switches (GitHub Actions variables), both ON by default:
+ * A switch (GitHub Actions variable), ON by default:
  *   PERSON_RULES=off  -> person videos work as before (no photo check, research may run without web search)
- *   HOOK_SHORTS=off   -> shorts from a full video are whole chapters again (the old way)
  * And two settings:
  *   PERSON_NO_PHOTO=stop (default) | go   what to do when no free photo of the person exists
  *   PERSON_SHARE_ALIKE=on                 also use CC BY-SA photos of the person (default off)
@@ -15,10 +14,6 @@ const off = (v: string | undefined) => /^(off|no|false|0)$/i.test((v ?? "").trim
 
 export function personRulesOn(env: Env = envOf()): boolean {
   return !off(env.PERSON_RULES);
-}
-
-export function hookShortsOn(env: Env = envOf()): boolean {
-  return !off(env.HOOK_SHORTS);
 }
 
 /** CC BY-SA photos of the person: off until the owner says yes (share-alike licence risk). */

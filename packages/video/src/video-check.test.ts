@@ -148,3 +148,22 @@ test("locked script: the judge reads the approved plan, and says what it sees fi
   assert.match(text, /"seen"/);
   assert.match(text, /skull/);
 });
+
+test("a part without an answer never ends as ok", async () => {
+  const look = (faults: VideoFault[], partial: boolean) => Object.assign([...faults], { partial });
+  const run = (answers: ReturnType<typeof look>[], trusted = false) => checkAndFix({ props: props(), mode: "fix", look: async () => answers.shift() ?? null, render: async () => {}, trusted: () => trusted });
+  assert.equal((await run([look([fault("wrong_picture", 5000)], true)], true)).state, "unchecked"); // the only fault was on a trusted picture
+  assert.equal((await run([look([], false)])).state, "ok");
+  const fixed = await run([look([fault("wrong_picture", 5000)], false), look([], true)]);
+  assert.equal(fixed.state, "fixed");
+  assert.match(fixed.note, /not checked/);
+});
+
+test("a full video is looked at all over its 5 minutes, in groups of 16 frames", () => {
+  const shots = Array.from({ length: 75 }, (_, i) => shot(i, i * 4000, (i + 1) * 4000));
+  const cards = Array.from({ length: 8 }, (_, i) => ({ startMs: 20_000 + i * 30_000, endMs: 23_000 + i * 30_000, big: "1", small: "x" }));
+  const times = checkTimes(props({ wide: true, durationMs: 300_000, shots, cards, beat: null, payoffPop: null }));
+  assert.equal(times.length, 48);
+  for (const c of cards) assert.ok(times.some((t) => t >= c.startMs && t < c.endMs), `card at ${c.startMs}`);
+  for (let from = 0; from < 300_000; from += 30_000) assert.ok(times.some((t) => t >= from && t < from + 30_000), `${from}`);
+});

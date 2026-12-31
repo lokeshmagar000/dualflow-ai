@@ -46,6 +46,25 @@ export async function readJson<T = any>(res: Response): Promise<T> {
   }
 }
 
+/** Cut a text to `max` BYTES (YouTube counts a description so; one Nepali letter is 3 bytes). */
+export function cutBytes(text: string, max: number): string {
+  if (Buffer.byteLength(text) <= max) return text;
+  let out = "";
+  let size = 3; // the "…"
+  for (const letter of text) {
+    size += Buffer.byteLength(letter);
+    if (size > max) break;
+    out += letter;
+  }
+  return `${out}…`;
+}
+
+/** YouTube's description: at most 5000 bytes. The text gives way, the hashtags stay. */
+export function youtubeDescription(text: string, hashtags: string): string {
+  const room = 5000 - (hashtags ? Buffer.byteLength(hashtags) + 2 : 0);
+  return [cutBytes(text.replace(/[<>]/g, ""), room), hashtags].filter(Boolean).join("\n\n");
+}
+
 /** Cut a text to `max` characters without breaking a letter (works for Nepali too). */
 export function cut(text: string, max: number): string {
   const chars = Array.from(text);

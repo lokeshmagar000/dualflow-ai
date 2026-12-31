@@ -15,7 +15,7 @@
  * YOUTUBE_AI_LABEL: "true" (default) tells YouTube the video uses AI (voice and script).
  */
 import { nextPacificMidnight, PublishConfigError, PublishQuotaError } from "./errors";
-import { cut, http, readJson } from "./http";
+import { cut, http, readJson, youtubeDescription } from "./http";
 import type { ChannelCheck, Lang, UploadInput, UploadResult, Uploader } from "./types";
 
 type Env = Record<string, string | undefined>;
@@ -87,7 +87,7 @@ export function youtubeUploader(language: Lang, env: Env = process.env): Uploade
       // YouTube does not allow "<" or ">" in titles. Titles: max 100 characters.
       const cleanTitle = input.title.replace(/[<>]/g, "");
       const title = cut(isShort && !/#shorts/i.test(cleanTitle) ? `${cleanTitle} #Shorts` : cleanTitle, 100);
-      const description = cut([input.description.replace(/[<>]/g, ""), hashLine].filter(Boolean).join("\n\n"), 5000);
+      const description = youtubeDescription(input.description, hashLine);
 
       const meta = {
         snippet: {

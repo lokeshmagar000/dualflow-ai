@@ -9,7 +9,7 @@ Generate now just adds **one more** video when you want it. The AI picks a new t
 ## Short or full video
 
 - **Short video**: about 15 to 20 minutes. Counts toward the 2 videos a day.
-- **Full video**: 4-5 minutes plus 2-3 shorts cut from it, about 1 to 4 hours. It takes your oldest waiting idea
+- **Full video**: about 5 minutes, ready in about 1 to 3 hours, only when full videos are switched on ([full-video-v3.md](full-video-v3.md)). Your next full video script goes first. Without one it takes your oldest waiting idea
   (with its pictures), otherwise the AI picks the topic. One at a time, and only when GitHub is not making another video.
   It can use up the free Gemini limit, so that night's shorts may come late or not at all.
 

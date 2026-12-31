@@ -26,6 +26,8 @@ const RETRY_BASE_MS = 10_000;
 /** `skipFull` = leave the steps of FULL VIDEOS (story format LONG) alone. */
 export interface QueueScope {
   skipFull?: boolean;
+  /** Leave the steps of these stories alone. */
+  skipStories?: string[];
 }
 
 /** Story ids of full videos that still have steps in the queue (almost always 0 or 1). */
@@ -40,10 +42,18 @@ export async function fullVideosInQueue(): Promise<string[]> {
   return full.map((s) => s.id);
 }
 
-/** The filter for one scope: nothing, or "not a step of a full video". */
+/** Full videos that were stopped before their first video was ready. They wait while full videos are switched off. */
+export async function unfinishedFullVideos(workspaceId: string): Promise<string[]> {
+  const stories = await prisma.story.findMany({
+    where: { workspaceId, format: "LONG", variants: { some: { status: "GENERATING", outputKey: null } } },
+    select: { id: true },
+  });
+  return stories.map((s) => s.id);
+}
+
+/** The filter for one scope: nothing, or "not a step of these full videos". */
 async function scopeFilter(scope: QueueScope): Promise<{ storyId?: { notIn: string[] } }> {
-  if (!scope.skipFull) return {};
-  const ids = await fullVideosInQueue();
+  const ids = [...(scope.skipStories ?? []), ...(scope.skipFull ? await fullVideosInQueue() : [])];
   return ids.length ? { storyId: { notIn: ids } } : {};
 }
 
@@ -91,6 +101,7 @@ export async function claimNext(scope: QueueScope = {}): Promise<PipelineJob | n
   const notFull = scope.skipFull
     ? Prisma.sql`AND NOT EXISTS (SELECT 1 FROM "Story" s WHERE s."id" = "PipelineJob"."storyId" AND s."format" = 'LONG')`
     : Prisma.empty;
+  const notThese = scope.skipStories?.length ? Prisma.sql`AND "storyId" NOT IN (${Prisma.join(scope.skipStories)})` : Prisma.empty;
   // 2) Take one ready job in a single SQL statement, so it is safe with many workers.
   const rows = await prisma.$queryRaw<PipelineJob[]>`
     UPDATE "PipelineJob"
@@ -100,7 +111,7 @@ export async function claimNext(scope: QueueScope = {}): Promise<PipelineJob | n
            "updatedAt" = now()
      WHERE "id" = (
        SELECT "id" FROM "PipelineJob"
-        WHERE "status" = 'QUEUED' AND "runAfter" <= now() ${notFull}
+        WHERE "status" = 'QUEUED' AND "runAfter" <= now() ${notFull} ${notThese}
         ORDER BY "runAfter" ASC, "createdAt" ASC
         LIMIT 1
         FOR UPDATE SKIP LOCKED
@@ -204,3 +215,4 @@ export * from "./script-format";
 export * from "./script-store";
 export * from "./languages";
 export * from "./full-schedule";
+export * from "./full-switch";

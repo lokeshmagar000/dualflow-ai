@@ -202,7 +202,7 @@ function TonightCard({ auto, paused }: { auto: AutoStatus | null; paused: boolea
       {auto && !paused && (
         <div className="mt-4">
           {auto.generateNowAvailable
-            ? <GenerateNowButton available className="btn w-full" label="Generate a video now" shortLabel={auto.scripts?.on ? "Make the next script now" : undefined} />
+            ? <GenerateNowButton available fullOn={auto.full?.on ?? true} className="btn w-full" label="Generate a video now" shortLabel={auto.scripts?.on ? "Make the next script now" : undefined} />
             : <Link href="/ideas" className="btn w-full">Generate a video now</Link>}
         </div>
       )}

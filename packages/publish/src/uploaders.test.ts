@@ -4,6 +4,7 @@
  */
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { youtubeDescription } from "./http";
 import { chunkPlan, choosePrivacy, configuredChannels, tiktokCreator, getUploader, missingSettings, modeFor, PublishConfigError, PublishQuotaError } from "./index";
 
 type Call = { url: string; method: string; headers: Record<string, string>; body: any };
@@ -212,4 +213,11 @@ test("Instagram Login (no Facebook Page): graph.instagram.com, fresh token, save
   assert.deepEqual(saved, ["instagram:en:NEW"]);
   assert.ok(calls.filter((c) => !c.url.includes("refresh_access_token")).every((c) => !c.url.includes("graph.facebook.com")));
   assert.equal(calls.find((c) => c.url.includes("rupload"))!.headers.authorization, "OAuth NEW");
+});
+
+test("YouTube description: at most 5000 bytes in Nepali, and the hashtags stay", () => {
+  const out = youtubeDescription("नेपाल ".repeat(600), "#नेपाल #tag");
+  assert.ok(Buffer.byteLength(out) <= 5000);
+  assert.ok(out.endsWith("…\n\n#नेपाल #tag"));
+  assert.equal(youtubeDescription("a < b", ""), "a  b");
 });

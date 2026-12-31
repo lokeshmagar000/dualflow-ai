@@ -139,11 +139,15 @@ function videoIdea(s: StoreScript): string[] {
 export function approvalPage(list: Checked[], notes: Record<string, string[]> = {}): string {
   const out = [`# ${list.length} script(s) for approval`, ""];
   for (const { id, script: s, errors, warnings } of list) {
-    out.push(`## ${s?.topic ?? id}`, "", errors.length ? "**STOPPED: this script can not be used yet.**" : "**Passed.**", "");
+    out.push(`## ${s?.video === "full" ? "FULL VIDEO: " : ""}${s?.topic ?? id}`, "", errors.length ? "**STOPPED: this script can not be used yet.**" : "**Passed.**", "");
     for (const p of [...errors.map((e) => `STOP: ${e}`), ...(notes[id] ?? []), ...warnings]) out.push(`- ${p}`);
     if (!s) continue;
     out.push("", "| | नेपाली | English | Picture |", "| --- | --- | --- | --- |");
     s.scenes.forEach((x, i) => out.push(`| ${i + 1} | ${x.ne} | ${x.en} | ${x.picture.show} |`));
+    if (s.video === "full") {
+      out.push("", "**Chapters**", "", ...s.chapters.map((c) => `- Scene ${c.scene}: ${c.ne} / ${c.en}`));
+      if (s.graphics.length) out.push("", "**Graphics**", "", ...s.graphics.map((g) => `- Scene ${g.scene}, ${g.kind}: ${g.ne.title}. ${g.ne.labels.map((l, i) => [l, g.values[i]].filter(Boolean).join(" ")).join(g.kind === "trip" ? " -> " : ", ")}`));
+    }
     out.push(...videoIdea(s));
     for (const lang of ["ne", "en"] as const) {
       const t = s[lang];

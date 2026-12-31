@@ -6,6 +6,13 @@ export function ScriptBody({ script, open = false }: { script: ScriptText; open?
   return (
     <details open={open} className="mt-2">
       <summary className="cursor-pointer select-none text-fg3 hover:text-fg1">Read the script</summary>
+      {script.video === "full" && script.chapters && (
+        <div className="mt-3 text-[14px]">
+          <p className="font-semibold">Full video: {script.scenes.length} lines, {script.chapters.length} chapters</p>
+          <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-fg2">{script.chapters.map((c) => <li key={c.scene} className="break-words">{c.ne} (from line {c.scene})</li>)}</ol>
+          {Boolean(script.graphics?.length) && <p className="mt-1 text-fg3">Drawn on screen: {script.graphics!.map((g) => `${g.ne.title} (line ${g.scene})`).join(", ")}</p>}
+        </div>
+      )}
       <div className="mt-3 grid gap-5 md:grid-cols-2">
         {(["ne", "en"] as const).map((lang) => (
           <div key={lang} lang={lang} className="min-w-0">

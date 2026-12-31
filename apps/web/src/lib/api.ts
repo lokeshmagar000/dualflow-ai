@@ -448,6 +448,8 @@ export interface AutoStatus {
   missing?: string[]; // which settings are missing, e.g. ["GITHUB_DISPATCH_TOKEN"]
   /** SCRIPT STORE: on = the shorts come only from the Scripts page. Older API: missing. */
   scripts?: { on: boolean; waiting: number; /** Topics of the next scripts, as many as one night makes. */ next?: string[] };
+  /** FULL VIDEO SWITCH and its waiting scripts. Older API: missing. */
+  full?: { on: boolean; waiting: number; next: string | null };
   github?: GithubKey;
   waitingIdeas: number;
   aiTopics: { id: string; title: string; createdAt: string; storyId: string | null; storyStatus: string | null }[];
@@ -456,6 +458,11 @@ export interface AutoStatus {
 /* ---------- Scripts page ---------- */
 /** One finished script (the parts the page shows; the full shape is in packages/queue/src/script-format.ts). */
 export interface ScriptText {
+  /** "full" = a full video of about 5 minutes. Missing = a short. */
+  video?: "short" | "full";
+  /** Full video: its parts, and what is drawn on screen. */
+  chapters?: { scene: number; ne: string; en: string }[];
+  graphics?: { scene: number; kind: string; ne: { title: string } }[];
   subject: string;
   facts: { claim: string; sources: string[]; note: string }[];
   scenes: { ne: string; en: string; picture: { show: string; move?: string; transition?: string } }[];
@@ -470,6 +477,7 @@ export interface CheckedScript {
   id: string;
   topic: string;
   kind: string;
+  video?: "short" | "full";
   errors: string[]; // it can not be added
   warnings: string[]; // look at it first
   script: ScriptText | null;
@@ -478,6 +486,7 @@ export interface StoredScriptRow {
   id: string;
   topic: string;
   kind: string;
+  video?: "short" | "full";
   problem: string | null;
   first: boolean; // you pressed "Make next"
   addedAt: string;
@@ -490,6 +499,8 @@ export interface StoredScriptRow {
 /** GET /scripts */
 export interface ScriptStore {
   on: boolean;
+  /** FULL VIDEO SWITCH */
+  fullOn?: boolean;
   perDay: number;
   waiting: StoredScriptRow[];
   problems: StoredScriptRow[];

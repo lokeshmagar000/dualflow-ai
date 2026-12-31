@@ -33,8 +33,10 @@ export type VideoFault = { atMs: number; kind: FaultKind; why: string };
 
 /** Frames in one request: enough for every picture of a short. */
 export const CHECK_FRAMES = 16;
-/** At most this many frames for moments with big text: the others look at the pictures. */
-const TEXT_FRAMES = 4;
+/** A full video (about 5 minutes) is looked at in 3 requests of 16 frames. */
+export const CHECK_FRAMES_FULL = 3 * CHECK_FRAMES;
+/** At most this share of the frames is for moments with big text: the others look at the pictures. */
+const TEXT_SHARE = 1 / 4;
 
 type Timed = { startMs: number; endMs: number };
 const middle = (t: Timed) => Math.round((t.startMs + t.endMs) / 2);
@@ -58,7 +60,7 @@ function extraTexts(p: V2Props): (Timed & { without: (q: V2Props) => V2Props })[
 }
 
 /** The moments to look at: frame 1, each big text, then the pictures not seen yet (the first ones first: most viewers leave there). */
-export function checkTimes(p: V2Props, max = CHECK_FRAMES): number[] {
+export function checkTimes(p: V2Props, max = p.wide ? CHECK_FRAMES_FULL : CHECK_FRAMES): number[] {
   const last = Math.max(0, p.durationMs - 100);
   const times = [Math.min(400, last)];
   const add = (ms: number) => {
@@ -68,7 +70,7 @@ export function checkTimes(p: V2Props, max = CHECK_FRAMES): number[] {
   // Both choices and "VS" are on screen: the last thing a viewer sees.
   if (p.versus) add(Math.round((p.versus.sides[1].atMs + p.durationMs) / 2) + 200);
   const texts = extraTexts(p).filter((t) => t.startMs !== p.versus?.startMs).sort((a, b) => a.startMs - b.startMs);
-  for (const t of texts.slice(0, TEXT_FRAMES)) add(middle(t));
+  for (const t of texts.slice(0, max * TEXT_SHARE)) add(middle(t));
   const srcAt = (t: number) => p.shots.find((s) => t >= s.startMs && t < s.endMs)?.media?.src;
   // A picture is looked at once, also when it comes back in a second view.
   const srcs = new Set(times.map(srcAt));
@@ -87,19 +89,21 @@ export function checkTimes(p: V2Props, max = CHECK_FRAMES): number[] {
   return times.sort((a, b) => a - b);
 }
 
-/** Small pictures of the finished video. 540 px wide is enough to read every caption. */
-export async function videoFrames(file: string, times: number[], dir: string): Promise<{ atMs: number; base64: string }[]> {
+/** Small pictures of the finished video. 540 px wide is enough to read every caption of a tall short; a wide video needs 960. */
+export async function videoFrames(file: string, times: number[], dir: string, width = 540): Promise<{ atMs: number; base64: string }[]> {
   await mkdir(dir, { recursive: true });
   const out: { atMs: number; base64: string }[] = [];
   for (const [i, atMs] of times.entries()) {
     const jpg = path.join(dir, `look-${i}.jpg`);
-    await promisify(execFile)("ffmpeg", ["-v", "error", "-y", "-ss", (atMs / 1000).toFixed(3), "-i", file, "-frames:v", "1", "-vf", "scale=540:-2", "-q:v", "4", jpg], { timeout: 60_000 });
+    await promisify(execFile)("ffmpeg", ["-v", "error", "-y", "-ss", (atMs / 1000).toFixed(3), "-i", file, "-frames:v", "1", "-vf", `scale=${width}:-2`, "-q:v", "4", jpg], { timeout: 60_000 });
     out.push({ atMs, base64: (await readFile(jpg)).toString("base64") });
   }
   return out;
 }
 
 export type LookAt = {
+  /** A full video of about 5 minutes. */
+  full?: boolean;
   /** What the video is about ("one-horned rhino", or the topic's title). */
   subject: string;
   /** The checked facts: a number on screen that says something else is wrong. */
@@ -122,12 +126,12 @@ export function lookInstructions(about: LookAt, times: number[]): string {
   const said = times
     .map((t, i) => `Frame ${i + 1} (${(t / 1000).toFixed(1)} s): "${about.lines.find((l) => t >= l.startMs && t < l.endMs)?.text ?? ""}"${cutIn(t)}`)
     .join("\n");
-  return `These are ${times.length} frames of one finished short video, in order. It is about: ${about.subject}.
+  return `These are ${times.length} frames of one finished ${about.full ? "5-minute" : "short"} video, in order. It is about: ${about.subject}.
 What the narrator says at each frame:
 ${said}
 
 The checked facts:
-${about.facts.slice(0, 12).map((f) => `- ${f}`).join("\n") || "- (none)"}
+${about.facts.slice(0, about.full ? 40 : 12).map((f) => `- ${f}`).join("\n") || "- (none)"}
 
 First look at each frame by itself and write in "seen" what its PHOTO really shows, in 3 to 8 plain words, before you think of the
 narrator (for example "three brown horses on a meadow", "a bottle with a skull on it"). Name the animal you SEE, not the one you expect.
@@ -222,16 +226,35 @@ async function askGemini(frames: { base64: string }[], instructions: string, sle
   throw new Error(last || "no answer");
 }
 
+/** `partial` = a part of the video got no answer, so "no fault" does not mean "ok". */
+export type SeenFaults = VideoFault[] & { partial?: boolean };
+
 /** Look at the finished video. Null = it could not be checked (never a reason to lose the video). */
-export async function lookAtVideo(file: string, props: V2Props, about: LookAt, dir: string, sleep = realSleep): Promise<VideoFault[] | null> {
+export async function lookAtVideo(file: string, props: V2Props, about: LookAt, dir: string, sleep = realSleep): Promise<SeenFaults | null> {
   try {
-    const times = checkTimes(props);
-    const frames = await videoFrames(file, times, dir);
-    const answer = await askGemini(frames, lookInstructions(about, times), sleep);
-    const seen = (answer as { seen?: unknown } | null)?.seen;
-    // In the night log, so a wrong "ok" can be understood later.
-    if (Array.isArray(seen)) console.log(`[video check] saw: ${seen.map((s: { frame?: unknown; shows?: unknown }) => `${((times[Number(s?.frame) - 1] ?? 0) / 1000).toFixed(1)} s ${String(s?.shows ?? "").replace(/\s+/g, " ").slice(0, 60)}`).join(" | ")}`);
-    return readFaults(answer, times);
+    const all = checkTimes(props);
+    const frames = await videoFrames(file, all, dir, props.wide ? 960 : undefined);
+    const faults: VideoFault[] = [];
+    let answered = 0;
+    let problem = "";
+    for (let from = 0; from < all.length; from += CHECK_FRAMES) {
+      const times = all.slice(from, from + CHECK_FRAMES);
+      try {
+        const answer = await askGemini(frames.slice(from, from + CHECK_FRAMES), lookInstructions(about, times), sleep);
+        const seen = (answer as { seen?: unknown } | null)?.seen;
+        // In the night log, so a wrong "ok" can be understood later.
+        if (Array.isArray(seen)) console.log(`[video check] saw: ${seen.map((s: { frame?: unknown; shows?: unknown }) => `${((times[Number(s?.frame) - 1] ?? 0) / 1000).toFixed(1)} s ${String(s?.shows ?? "").replace(/\s+/g, " ").slice(0, 60)}`).join(" | ")}`);
+        faults.push(...readFaults(answer, times));
+        answered++;
+      } catch (err) {
+        problem = (err as Error).message;
+      }
+    }
+    const asked = Math.ceil(all.length / CHECK_FRAMES);
+    // A part nobody looked at is not "ok": without a fault in the other parts the video counts as not checked.
+    if (answered < asked && !faults.length) throw new Error(`${answered} of ${asked} parts answered: ${problem}`);
+    if (answered < asked) console.warn(`[video check] ${answered} of ${asked} parts answered (${problem.slice(0, 120)})`);
+    return Object.assign(faults, answered < asked ? { partial: true } : {});
   } catch (err) {
     console.warn(`[video check] not checked (${(err as Error).message.split("\n")[0]!.slice(0, 160)})`);
     return null;
@@ -322,23 +345,27 @@ export type VideoCheckResult = {
 export async function checkAndFix(opts: {
   props: V2Props;
   mode: Exclude<VideoCheckMode, "off">;
-  look: (props: V2Props) => Promise<VideoFault[] | null>;
+  look: (props: V2Props) => Promise<SeenFaults | null>;
   render: (props: V2Props) => Promise<void>;
   /** Pictures nobody has to judge: your own ones, and the checked photos of a person (an AI cannot know who it is). */
   trusted?: (src: string) => boolean;
 }): Promise<VideoCheckResult> {
   const { props, mode, render } = opts;
-  const look = async (p: V2Props) =>
-    (await opts.look(p))?.filter((f) => f.kind !== "wrong_picture" || !opts.trusted?.(pictureAt(p, f.atMs) ?? "")) ?? null;
-  const found = await look(props);
+  const look = async (p: V2Props) => {
+    const seen = await opts.look(p);
+    const faults = seen?.filter((f) => f.kind !== "wrong_picture" || !opts.trusted?.(pictureAt(p, f.atMs) ?? "")) ?? null;
+    return { faults, partial: Boolean(seen?.partial) };
+  };
+  const PARTLY = "a part of the video was not checked: look at it yourself before you post";
+  const { faults: found, partial } = await look(props);
   if (!found) return { state: "unchecked", note: "the AI did not answer: look at it yourself before you post", props };
-  if (!found.length) return { state: "ok", note: "", props };
+  if (!found.length) return partial ? { state: "unchecked", note: PARTLY, props } : { state: "ok", note: "", props };
   if (mode === "warn") return { state: "warn", note: faultText(found), props };
   const fixed = withoutFaults(props, found);
   // Nothing to take out: ask once more, so one wrong answer of the AI never holds a video back.
   if (fixed) await render(fixed);
   const now = fixed ?? props;
-  const left = await look(now);
+  const { faults: left, partial: leftPartial } = await look(now);
   if (!left) {
     return fixed
       ? { state: "fixed", note: `taken out: ${faultText(found)}. The new video was not checked again`, props: now }
@@ -347,5 +374,6 @@ export async function checkAndFix(opts: {
   // Without a fix only a fault that BOTH looks saw counts.
   const real = fixed ? left : left.filter((f) => found.some((x) => x.kind === f.kind && x.atMs === f.atMs));
   if (real.length) return { state: "held", note: faultText(real), props: now };
-  return fixed ? { state: "fixed", note: `taken out: ${faultText(found)}`, props: now } : { state: "ok", note: "", props: now };
+  if (fixed) return { state: "fixed", note: `taken out: ${faultText(found)}${leftPartial ? `. After that, ${PARTLY}` : ""}`, props: now };
+  return leftPartial ? { state: "unchecked", note: PARTLY, props: now } : { state: "ok", note: "", props: now };
 }

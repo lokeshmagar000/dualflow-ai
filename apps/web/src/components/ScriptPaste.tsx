@@ -7,6 +7,7 @@ import { useActionState, useEffect, useState } from "react";
 import { addScripts, checkScripts, type CheckState } from "@/app/(dashboard)/scripts/actions";
 import type { ActionResult, CheckedScript } from "@/lib/api";
 import { ScriptBody } from "./ScriptBody";
+import { VideoBadge } from "./VideoBadge";
 
 export function ScriptPaste() {
   const [checked, check, checking] = useActionState<CheckState, FormData>(checkScripts, {});
@@ -21,7 +22,7 @@ export function ScriptPaste() {
   return (
     <div>
       <form action={check}>
-        <label htmlFor="script-block" className="mb-1.5 block text-fg2">Paste the block that Claude Code gives you (up to 5-6 scripts at a time).</label>
+        <label htmlFor="script-block" className="mb-1.5 block text-fg2">Paste the block that Claude Code gives you (up to 5-6 scripts at a time). A full video script goes in here too.</label>
         <textarea id="script-block" name="text" value={text} onChange={(e) => setText(e.target.value)} rows={5} spellCheck={false}
           className="field h-auto w-full py-2 font-mono text-[13px]" placeholder='{ "format": "dualflow-scripts/1", ...' />
         <div className="mt-2 flex flex-wrap items-center gap-3">
@@ -52,7 +53,7 @@ function CheckedRow({ s }: { s: CheckedScript }) {
     <li className="rounded-2xl border border-stroke p-3.5">
       <label className="flex items-start gap-3">
         {bad ? <span className="badge mt-0.5 bg-bad-tint text-bad">Can not be added</span> : <input type="checkbox" name="ids" value={s.id} defaultChecked className="mt-1 h-5 w-5 shrink-0 accent-[var(--ink)]" />}
-        <span className="min-w-0 flex-1 break-words font-semibold">{s.topic}</span>
+        <span className="min-w-0 flex-1 break-words font-semibold">{!bad || s.video === "full" ? <VideoBadge video={s.video} /> : null}{s.topic}</span>
       </label>
       <Points list={s.errors} className="text-bad" />
       <Points list={s.warnings} className="text-warn" title="Look at this first:" />

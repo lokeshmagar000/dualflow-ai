@@ -182,7 +182,7 @@ async function write(answers: (string[] | null)[], mayAskLonger: boolean) {
       title: "355 tigers in Nepal", description: "Tigers", hashtags: ["tiger"], thumbnailHeadline: "355 TIGERS", titleOptions: [], hookOptions: [],
       scenes: lines.map((text, i) => ({ order: i + 1, text, parts: [] })),
       hookLines: ["355 tigers"], hookHighlight: 0, topicChip: "Tigers", emphasis: [], cards: [], followText: "", commentQuestion: "", popText: "", payoffText: "",
-      newsCards: [], people: [], chapterTitles: [], shortHooks: [],
+      newsCards: [], people: [], chapterTitles: [],
     };
     return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(answer) }] } }] }));
   }) as typeof fetch;

@@ -1,7 +1,6 @@
-# Full video V2: real photos of the person + hook-first shorts
+# Full video V2: real photos of the person
 
-Owner's request (2026-12-14): a full video about a person must SHOW that person, and a short cut
-from the full video must start with a hook, not a plain chapter cut.
+Owner's request (2026-12-14): a full video about a person must SHOW that person.
 
 ## Step 1: real photos of the person (switch `PERSON_RULES=off` = before)
 
@@ -20,15 +19,9 @@ from the full video must start with a hook, not a plain chapter cut.
    photos, taking turns). The person's name is removed from every stock search.
 5. Licences: CC BY, CC0, public domain. CC BY-SA only with `PERSON_SHARE_ALIKE=on`.
 
-## Step 2: hook-first shorts (switch `HOOK_SHORTS=off` = whole chapters)
+## Step 2: removed
 
-1. The research marks 3-5 **hook moments**: the strongest line (a number, record or comparison) and
-   the scenes around it.
-2. The script writes each short's hook text in its own language (`shortHooks`).
-3. Each short plays the **hook line first**, then the rest of the moment in order (15-45 s).
-   The voice pieces are joined with a 20 ms fade (no click).
-4. The "Full video on our channel" pill comes in the last 3.5 seconds (not in the middle).
-5. Older stories without hook moments still get whole-chapter shorts.
+Shorts cut from the full video were taken out on 2026-12-31 (owner). See [full-video-v3.md](full-video-v3.md).
 
 ## Step 3: documentary graphics in full videos (switch `FULL_CARDS=off` = none)
 
@@ -56,6 +49,3 @@ politics news cards, but without the news look (no red news bar, no news music):
    - A new line is kept only if it passes the same check. If not, the old line stays and the QC still reports it.
    - Number cards whose number is not in the facts are dropped.
    - The log shows `[numbers] ne: 3 line(s) had a number not in the facts; fixed 3`.
-
-## Not done yet
-- A spoken name line at the start of a short (the AI is asked to name the person in the hook line instead).

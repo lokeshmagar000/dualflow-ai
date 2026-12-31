@@ -77,7 +77,7 @@ export async function makeScript(_prev: ActionResult, formData: FormData): Promi
   refresh();
   revalidatePath("/content");
   if (!github.started) return { message: github.message };
-  return { ok: true, message: "Started. Ready in about 15-20 minutes." };
+  return { ok: true, message: github.message.includes("full video") ? github.message : "Started. Ready in about 15-20 minutes." };
 }
 
 /** "Start" under "Being made": GitHub did not start the first time (for example an expired key). */
