@@ -731,6 +731,8 @@ ${placeRule(opts.place)}`
 - FAIL any "cut-out" picture: an object alone on a plain or single-colour background (white, black,
   green screen, blue screen, grey, any flat colour or simple gradient), 3D renders on a plain background,
   clip-art, icons, and slides of text. These look cheap in a video.
+- FAIL a skull, a poison sign, blood, a dead animal or another frightening or disgusting picture, unless the line itself is about it
+  (a bottle with a skull on it is NOT cooking oil).
 - FAIL pictures with AI-made or fake-looking faces, and any picture that pretends to show a specific,
   named real person who is not really in it.
 - Prefer real places, real people and real life with depth and movement.

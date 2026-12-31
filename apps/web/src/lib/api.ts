@@ -306,6 +306,11 @@ export interface BulkUploadItem {
 }
 
 /* ---------- Ready to upload page ---------- */
+export interface PlatformCheck {
+  score: number;
+  total: number;
+  items: { key: string; label: string; ok: boolean; note: string; paused?: boolean }[];
+}
 export interface ReadyVariant {
   id: string;
   language: "ne" | "en";
@@ -333,7 +338,11 @@ export interface ReadyVariant {
   seriesLabel?: string | null;
   playlist?: string | null;
   /** Facebook check (shorts only; missing on an older API): frame 1 text with the sound off + clean caption. */
-  facebook?: { score: number; total: number; items: { key: string; label: string; ok: boolean; note: string }[] } | null;
+  facebook?: PlatformCheck | null;
+  /** YouTube check (shorts only; missing on an older API). */
+  youtube?: PlatformCheck | null;
+  /** The numbers you typed in after posting. */
+  results?: { platform: "youtube" | "facebook"; views: number; typed: number }[];
   /** Where this video was sent (Upload buttons or Auto upload). */
   publications?: { status: string; postUrl: string | null; error: string | null; scheduledAt: string | null; channel: { name: string; platform: string } }[];
 }
@@ -362,6 +371,8 @@ export interface ReadyPage {
   page: number;
   pageSize: number;
   videoCount: number; // video files "Download all" puts in the zip
+  /** Learning: how many videos have numbers, and what they say. Older API: missing. */
+  learned?: { videos: Record<string, number>; lessons: string[] };
   /** Numbers of the whole tab, without filters (for the filter buttons). Older API: missing. */
   tab?: {
     total: number;

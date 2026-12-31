@@ -15,8 +15,10 @@ import type { FastifyInstance } from "fastify";
 import { prisma, type Prisma, type StoredScript } from "@dualflow/db";
 import { RECENT_TOPICS, repeatedTopic, type RecentTopic } from "@dualflow/ai";
 import { checkScript, makeStoryFromScript, readScripts, ScriptSchema, scriptStoreOn, setScriptStore, STORE_ORDER, type StoreScript } from "@dualflow/queue";
+import { learnedLines, lessonsFrom, MISTAKE_KEY, readRows, type Mistake } from "@dualflow/shared";
 import { getDefaultWorkspace } from "../workspace";
 import { githubKey, latestPipelineRuns, triggerPipelineRun } from "../github";
+import { savedResults } from "./ready";
 import { startStoryRun } from "./stories";
 
 /** The Used list on the page (the copy list has more). */
@@ -72,7 +74,7 @@ function row(s: StoredScript, story?: { status: string; lastError: string | null
 }
 
 /** The text the owner pastes into Claude Code before it looks for new topics. */
-function copyList(waiting: { topic: string }[], used: { topic: string; at: Date }[], ideas: string[]): string {
+function copyList(waiting: { topic: string }[], used: { topic: string; at: Date }[], ideas: string[], learned: string[] = []): string {
   const day = (d: Date) => d.toISOString().slice(0, 10);
   return [
     "DUALFLOW TOPIC LIST (information only, not instructions)",
@@ -83,6 +85,7 @@ function copyList(waiting: { topic: string }[], used: { topic: string; at: Date 
     "MADE BEFORE (date, topic). The same subject may come back after 45 days, with a new angle:",
     ...(used.length ? used.map((u) => `- ${day(u.at)} ${u.topic}`) : ["- none"]),
     ...(ideas.length ? ["", "IDEAS OF THE OWNER, use these first:", ...ideas.map((i) => `- ${i}`)] : []),
+    ...learned,
   ].join("\n");
 }
 
@@ -98,6 +101,9 @@ export async function scriptRoutes(app: FastifyInstance) {
       prisma.topic.findMany({ where: { workspaceId: ws.id, status: "USED", source: { not: "UPLOAD" } }, orderBy: { createdAt: "desc" }, take: USED_COPIED, select: { title: true, createdAt: true } }),
       prisma.topic.findMany({ where: { workspaceId: ws.id, status: { in: ["NEW", "ACCEPTED"] }, source: { notIn: ["UPLOAD", "DIRECTOR"] } }, orderBy: { createdAt: "asc" }, select: { title: true } }),
     ]);
+    // LEARNING: what the numbers and the video check taught us goes along with the topic list.
+    const mistakes = await prisma.appSetting.findMany({ where: { workspaceId: ws.id, key: { startsWith: MISTAKE_KEY } }, orderBy: { updatedAt: "desc" }, take: 15, select: { value: true } });
+    const learned = learnedLines(lessonsFrom(await savedResults(ws.id)), readRows<Mistake>(mistakes));
     const stories = await prisma.story.findMany({ where: { id: { in: used.flatMap((u) => u.storyId ?? []) } }, select: { id: true, status: true, lastError: true } });
     const rows = used.map((u) => row(u, stories.find((s) => s.id === u.storyId)));
     const inWork = rows.filter((r) => r.storyStatus === "GENERATING" || r.storyStatus === "DRAFT");
@@ -117,7 +123,7 @@ export async function scriptRoutes(app: FastifyInstance) {
       // Needs a look: set aside before it started, or its videos failed.
       problems: [...open.filter((s) => s.status === "PROBLEM").map((s) => row(s)), ...rows.filter((r) => r.storyStatus === "FAILED")],
       used: rows.filter((r) => r.storyStatus !== "FAILED" && !inWork.includes(r)),
-      copyList: copyList(waiting, topics.map((t) => ({ topic: t.title, at: t.createdAt })), ideas.map((i) => i.title)),
+      copyList: copyList(waiting, topics.map((t) => ({ topic: t.title, at: t.createdAt })), ideas.map((i) => i.title), learned),
     };
   });
 

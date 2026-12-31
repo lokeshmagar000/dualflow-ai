@@ -134,6 +134,8 @@ export function hasComparison(text: string): boolean {
 /** Openers that make people swipe away. */
 const SLOW_OPENERS = /^\s*(namaste|hello|hi|welcome|today|in this video|did you know|have you ever|let'?s|so,|नमस्ते|नमस्कार|आज|के तपाईंलाई थाहा|के तपाईलाई थाहा|यो भिडियोमा)/i;
 
+export const isSlowOpener = (text: string): boolean => SLOW_OPENERS.test(text);
+
 /** Plain words of a text (letters and digits of any script), lower case. */
 export function wordsOf(text: string): string[] {
   return text.normalize("NFC").toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
@@ -793,11 +795,19 @@ function followText(opts: { language?: Language; env?: Env }): string {
   return opts.language && socialTagsOn(opts.env) ? followLine(opts.language) : "";
 }
 
-/** True when a description line only repeats the title (V3 descriptions started with the hook = the title). */
+/** New words a line needs to say something of its own, even when it also has the title's words in it. */
+const OWN_WORDS = 6;
+
+/**
+ * True when a description line only repeats the title (V3 descriptions started with the hook = the title).
+ * A line that also tells something new is no repeat: the approved description of the yak cheese video had the words of its
+ * short title in it and was dropped whole from the posted text (2026-12-31).
+ */
 export function repeatsTitle(line: string, title: string): boolean {
   const tw = [...new Set(wordsOf(title).filter((w) => !STOP.has(w)))];
   if (!tw.length) return false;
   const lw = new Set(wordsOf(line));
+  if ([...lw].filter((w) => !STOP.has(w) && !tw.includes(w)).length >= OWN_WORDS) return false;
   return tw.filter((w) => lw.has(w)).length / tw.length >= 0.7;
 }
 

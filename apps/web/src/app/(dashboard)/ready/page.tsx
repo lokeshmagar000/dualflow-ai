@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { api, type ReadyPage as ReadyData, type ReadyStory, type ReadyVariant } from "@/lib/api";
+import { api, type PlatformCheck, type ReadyPage as ReadyData, type ReadyStory, type ReadyVariant } from "@/lib/api";
 import { clockText, dayKey, lengthText, longDay, shortDay } from "@/lib/nepal-time";
 import { ApiError, EmptyState, LangBadge, nepaliFirst, Notice, PageHeader, Tabs } from "@/components/ui";
 import { LanguageLanes, TextLine, TopicCard, VideoPreview } from "@/components/ReadyTopic";
@@ -9,11 +9,11 @@ import { nepalTime } from "@/components/UploadStatus";
 import { DeleteStoryButton } from "@/components/DeleteStoryButton";
 import { ActionButton } from "@/components/ActionButton";
 import { IconCheck, IconChevronLeft, IconChevronRight, IconDownload, IconOpen, IconUpload } from "@/components/icons";
-import { setUploaded, uploadAll } from "./actions";
+import { saveResult, setUploaded, uploadAll } from "./actions";
 import { UploadButtons } from "@/components/UploadButtons";
 import { MyPictures } from "@/components/MyPictures";
 import { ShortsPinnedComment } from "@/components/SeriesControls";
-import { descriptionText, LONG_LINK_PLACEHOLDER, pinnedComment } from "@dualflow/shared";
+import { descriptionText, LONG_LINK_PLACEHOLDER, MIN_VIDEOS, pinnedComment } from "@dualflow/shared";
 
 /**
  * Ready to upload: every finished topic, one short line each, grouped by the day it was made.
@@ -101,6 +101,8 @@ export default async function ReadyPage({ searchParams }: { searchParams: Promis
           </>
         ) : undefined}
       />
+
+      {show === "uploaded" && data.learned && <Learned learned={data.learned} />}
 
       {!canUpload && stories.length > 0 && (
         <Notice tone="info" title="Want an Upload button here?">
@@ -370,7 +372,8 @@ function VideoLane({ v, canUpload, platforms, wide, madeAt }: { v: ReadyVariant;
                 Post at {postAtText(v.postAt, madeAt)}
               </span>
             )}
-            {v.facebook && <FacebookCheck check={v.facebook} />}
+            {v.facebook && <CheckScore name="Facebook" check={v.facebook} />}
+            {v.youtube && <CheckScore name="YouTube" check={v.youtube} />}
           </div>
           <div>
             <TextLine label="Title" text={v.title ?? ""} lang={v.language} big />
@@ -399,6 +402,8 @@ function VideoLane({ v, canUpload, platforms, wide, madeAt }: { v: ReadyVariant;
       </div>
 
       {hasVideo && (v.clips?.length ?? 0) > 0 && <Shorts v={v} langName={langName} />}
+
+      {v.manualUploadedAt && !wide && v.results && <ResultForms v={v} />}
 
       {(v.publications?.length ?? 0) > 0 && <SentTo pubs={v.publications!} />}
     </div>
@@ -445,23 +450,63 @@ function Shorts({ v, langName }: { v: ReadyVariant; langName: string }) {
 }
 
 /**
- * FACEBOOK CHECK: Facebook viewers often scroll with the sound off, so frame 1 text and a clean
- * caption decide if they stop. Green when all is good; otherwise press it to see what to fix.
+ * FACEBOOK CHECK and YOUTUBE CHECK: the text and the length before you post. Green when all is good; otherwise press it to
+ * see what to fix. It finds faults, it does not promise views.
  */
-function FacebookCheck({ check }: { check: NonNullable<ReadyVariant["facebook"]> }) {
+function CheckScore({ name, check }: { name: string; check: PlatformCheck }) {
   const bad = check.items.filter((i) => !i.ok);
-  const score = `Facebook check ${check.score}/${check.total}`;
-  if (bad.length === 0) return <span className="ml-auto text-[13px] font-semibold text-ok">{score}</span>;
+  const score = `${name} check ${check.score}/${check.total}`;
+  if (bad.length === 0) return <span className="text-[13px] font-semibold text-ok">{score}</span>;
   return (
-    <details className="ml-auto open:ml-0 open:basis-full">
-      <summary className="cursor-pointer list-none text-[13px] font-semibold text-warn hover:underline [&::-webkit-details-marker]:hidden">{score}, see why</summary>
+    <details className="open:basis-full">
+      <summary className={`cursor-pointer list-none text-[13px] font-semibold hover:underline [&::-webkit-details-marker]:hidden ${check.score === check.total ? "text-ok" : "text-warn"}`}>{score}, see why</summary>
       <ul className="mt-2 list-disc space-y-1 rounded-xl bg-warn-tint py-2.5 pl-7 pr-3 text-[13px] text-fg2">
         {bad.map((i) => (
           <li key={i.key}>
-            <b>{i.label}</b>: <span className="break-words">{i.note}</span>
+            <b>{i.label}</b>: <span className="break-words">{i.note}{i.paused ? " (does not count: our own videos did better without it)" : ""}</span>
           </li>
         ))}
       </ul>
+    </details>
+  );
+}
+
+const RESULT_FIELDS = [
+  { platform: "youtube", name: "YouTube", typed: "Stayed to watch %" },
+  { platform: "facebook", name: "Facebook", typed: "Average watch time (s)" },
+] as const;
+
+/** LEARNING: about 7 days after posting, type in two numbers per platform. */
+function ResultForms({ v }: { v: ReadyVariant }) {
+  const input = "min-h-9 rounded-lg border border-stroke bg-transparent px-2 text-sm";
+  return (
+    <details className="mt-4 border-t border-stroke pt-3" open={false}>
+      <summary className="cursor-pointer text-sm font-semibold">Numbers after 7 days{v.results?.length ? ` (${v.results.length} of 2 saved)` : ""}</summary>
+      <div className="mt-3 space-y-3">
+        {RESULT_FIELDS.map((f) => {
+          const old = v.results?.find((r) => r.platform === f.platform);
+          return (
+            <ActionButton key={f.platform} action={saveResult} fields={{ variantId: v.id, platform: f.platform }} label="Save numbers" pendingLabel="Saving…" className="btn btn-sm" showOk>
+              <span className="w-20 text-sm font-semibold">{f.name}</span>
+              <input name="views" required inputMode="numeric" defaultValue={old?.views} placeholder="Views" aria-label={`${f.name} views`} className={`${input} w-24`} />
+              <input name="typed" required inputMode="decimal" defaultValue={old?.typed} placeholder={f.typed} aria-label={`${f.name}: ${f.typed}`} title={f.typed} className={`${input} w-44`} />
+            </ActionButton>
+          );
+        })}
+      </div>
+    </details>
+  );
+}
+
+/** What the numbers say so far, on the Uploaded tab. */
+function Learned({ learned }: { learned: NonNullable<ReadyData["learned"]> }) {
+  return (
+    <details className="mb-4 rounded-xl border border-stroke px-4 py-3">
+      <summary className="cursor-pointer text-sm font-semibold">What our videos taught us</summary>
+      <p className="mt-2 text-[13px] text-fg3">
+        Videos with numbers: YouTube {learned.videos.youtube ?? 0}, Facebook {learned.videos.facebook ?? 0}. A platform needs {MIN_VIDEOS} before anything is said. These are hints, not proof.
+      </p>
+      {learned.lessons.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">{learned.lessons.map((l) => <li key={l}>{l}</li>)}</ul>}
     </details>
   );
 }
