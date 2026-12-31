@@ -61,3 +61,37 @@ test("a script that was changed in the database makes no story", { skip }, async
   await assert.rejects(makeStoryFromScript(ws, bad.id), /lock does not fit/);
   assert.equal((await prisma.storedScript.findUniqueOrThrow({ where: { id: bad.id } })).status, "WAITING");
 });
+
+/** Another connection holds the script's row, so taking the script has to wait: a slow database. */
+async function whileRowIsHeld<T>(id: string, ms: number, work: () => Promise<T>): Promise<T> {
+  let held!: () => void;
+  const isHeld = new Promise<void>((r) => (held = r));
+  const holder = prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "StoredScript" WHERE id = ${id} FOR UPDATE`;
+    held();
+    await new Promise((r) => setTimeout(r, ms));
+  }, { timeout: ms + 5_000 });
+  await isHeld;
+  const [result] = await Promise.all([work(), holder]);
+  return result;
+}
+
+test("a database that needs more than 5 seconds still makes the story", { skip }, async () => {
+  const slow = await add("slow");
+  assert.ok(await whileRowIsHeld(slow.id, 5_500, () => makeStoryFromScript(ws, slow.id)));
+  assert.equal((await prisma.storedScript.findUniqueOrThrow({ where: { id: slow.id } })).status, "USED");
+});
+
+test("a database that is far too slow leaves the script waiting, says so in plain words, and the next try makes one story", { skip }, async () => {
+  const row = await add("too-slow");
+  const stories = () => prisma.story.count({ where: { workspaceId: ws } });
+  const before = await stories();
+  await whileRowIsHeld(row.id, 900, () =>
+    assert.rejects(makeStoryFromScript(ws, row.id, "owner", { maxWait: 2_000, timeout: 300 }), (err: Error) => /too slow to start this script/.test(err.message) && !/invocation/.test(err.message)),
+  );
+  const after = await prisma.storedScript.findUniqueOrThrow({ where: { id: row.id } });
+  assert.deepEqual([after.status, after.storyId, await stories()], ["WAITING", null, before]);
+  assert.ok(await makeStoryFromScript(ws, row.id));
+  assert.equal(await makeStoryFromScript(ws, row.id), null);
+  assert.equal(await stories(), before + 1);
+});
