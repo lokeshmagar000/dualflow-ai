@@ -3,13 +3,13 @@ import { prisma } from "@dualflow/db";
 import { createStorySchema, JOB_NAMES } from "@dualflow/shared";
 import { buildCues, type WordTiming } from "@dualflow/voice";
 import { contentTypeFor, deleteFile, downloadUrlFor, fileExists, listFiles, readFile } from "@dualflow/storage";
-import { videoLanguages } from "@dualflow/queue";
+import { FULL_OFF, fullVideosOn, videoLanguages } from "@dualflow/queue";
 import { enqueue } from "../queue";
 import { triggerQuietly } from "../github";
 import { getDefaultWorkspace } from "../workspace";
 
 /** What a page says after a full video was started. */
-export const FULL_STARTED = "Started. The full video (4-5 minutes) and its 2-3 shorts are ready in about 1 to 4 hours, on Ready to upload.";
+export const FULL_STARTED = "Started. The full video (about 5 minutes) is ready in about 1 to 3 hours, on Ready to upload.";
 
 /**
  * Start GitHub for one story. A full video has its own long run (full_video=resume, up to 300 minutes):
@@ -183,6 +183,7 @@ export async function storyRoutes(app: FastifyInstance) {
     const ws = await getDefaultWorkspace();
     const story = await prisma.story.findFirst({ where: { id: req.params.id, workspaceId: ws.id } });
     if (!story) return reply.code(404).send({ error: "Story not found" });
+    if (story.format === "LONG" && !(await fullVideosOn(ws.id))) return reply.code(409).send({ error: FULL_OFF });
 
     // A new "run" number gives every job a new id, so finished jobs from
     // the last run don't block the new ones.
@@ -213,6 +214,8 @@ export async function storyRoutes(app: FastifyInstance) {
     // Check the kill switch before starting paid work.
     const paused = await prisma.budget.findFirst({ where: { workspaceId: ws.id, paused: true } });
     if (paused) return reply.code(409).send({ error: "Automation is paused" });
+
+    if (parsed.data.format === "long" && !(await fullVideosOn(ws.id))) return reply.code(409).send({ error: FULL_OFF });
 
     const story = await makeStory(ws.id, topic.id, parsed.data.format === "long" ? "LONG" : "SHORT");
     const github = await startStoryRun(story.format, req.log); // free plan: start a GitHub Actions run now

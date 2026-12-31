@@ -13,7 +13,7 @@
  */
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { compareValue, followLine, LANGUAGES, numbersIn, nepaliSpokenNumbers, postHashtags, postTextDigits, RETENTION_MAX_WORDS, RETENTION_MIN_WORDS, socialTagsOn, spokenNumbers, spokenWordCount, TITLE_MAX, titleLength, unsupportedNumbers, type Language } from "@dualflow/shared";
+import { compareValue, followLine, LANGUAGES, nepaliDigits, numbersIn, nepaliSpokenNumbers, postHashtags, postTextDigits, RETENTION_MAX_WORDS, RETENTION_MIN_WORDS, socialTagsOn, spokenNumbers, spokenWordCount, TITLE_MAX, titleLength, unsupportedNumbers, type Language } from "@dualflow/shared";
 
 export const SCRIPT_FORMAT = "dualflow-scripts/1";
 /** More than this in one paste is most likely a mistake. */
@@ -33,7 +33,8 @@ const Picture = z.object({
 });
 
 const Scene = z.object({
-  purpose: z.enum(["hook", "point", "example", "open_loop", "payoff", "loop_back"]),
+  /** call_to_action: only the last lines of a full video (the question, "subscribe"). */
+  purpose: z.enum(["hook", "point", "example", "open_loop", "payoff", "loop_back", "call_to_action"]),
   ne: text(3, 400),
   en: text(3, 400),
   /** Which facts this line says (1 = the first one). Empty for a line that claims nothing. */
@@ -55,14 +56,14 @@ const Scene = z.object({
 
 const OneLanguage = z.object({
   title: text(5, 90),
-  description: text(20, 1500),
+  description: text(20, 3000),
   hashtags: z.array(text(2, 50)).min(2).max(10),
   thumbnail: text(2, 60),
   hookLines: z.array(text(2, 40)).min(1).max(2),
   hookHighlight: z.number().int().min(0).max(1).default(0),
   topicChip: text(2, 40),
   /** Key words copied from the lines, one word each. */
-  emphasis: z.array(text(1, 40)).max(16).default([]),
+  emphasis: z.array(text(1, 40)).max(60).default([]),
   popText: optional(40),
   payoffText: optional(40),
   followText: optional(60),
@@ -90,7 +91,32 @@ const Direction = z
 const Kind = z.enum(["person", "animal", "place", "thing"]);
 const Choice = z.object({ word: text(1, 40), label: text(1, 24) });
 
+/**
+ * FULL VIDEO (docs/full-video-v3.md): a script with `video: "full"` becomes one wide video of about 5 minutes. It has chapters
+ * and may have graphics. A script without `video` is a short, so every script locked before stays as it was.
+ */
+export const FULL_SCENES = { min: 24, max: 80 } as const;
+const SHORT_LIMITS = { scenes: 10, facts: 20, extraPictures: 12, cards: 3, emphasis: 16, description: 1500 } as const;
+/** Shorter or longer than this is told: the plan is about 5 minutes. */
+const FULL_SECONDS = { min: 225, max: 510 } as const;
+/** Spoken words a second, from the checked lengths of our shorts. */
+const WORDS_A_SECOND: Record<Language, number> = { ne: RETENTION_MAX_WORDS.ne / 30, en: RETENTION_MAX_WORDS.en / 30 };
+
+const Chapter = z.object({ /** its first scene */ scene: z.number().int().min(2), ne: text(2, 60), en: text(2, 60) });
+const GraphicText = z.object({ title: text(2, 60), labels: z.array(text(1, 40)).min(2).max(4) });
+const Graphic = z.object({
+  scene: z.number().int().min(2),
+  /** compare: 2-3 bars. timeline: 2-4 years. trip: from one place to another (2 labels, no values). */
+  kind: z.enum(["compare", "timeline", "trip"]),
+  /** In digits, one for each label, and in the facts: "8849 m", "1997". */
+  values: z.array(text(1, 20)).max(4).default([]),
+  ne: GraphicText,
+  en: GraphicText,
+});
+
 export const ScriptSchema = z.object({
+  /** "full" = a full video. Left out = a short. */
+  video: z.enum(["short", "full"]).optional(),
   id: z.string().trim().regex(/^[a-z0-9][a-z0-9-]{2,59}$/, "small letters, numbers and - only"),
   /** What sort of story it is, to compare views later. */
   kind: z.enum(["animal", "place", "person", "culture", "history", "money", "daily-life", "science", "other"]),
@@ -103,19 +129,40 @@ export const ScriptSchema = z.object({
   person: optional(80),
   mood: z.enum(["", "mystery", "pride", "wonder", "calm", "tension", "sad"]).default(""),
   grade: z.enum(["", "wildlife", "ocean", "mountain", "sky", "history", "culture", "city", "science"]).default(""),
-  facts: z.array(z.object({ claim: text(10, 700), sources: z.array(webAddress).max(8), note: optional(600) })).min(1).max(20),
+  facts: z.array(z.object({ claim: text(10, 700), sources: z.array(webAddress).max(8), note: optional(600) })).min(1).max(40),
   opening: Picture,
   direction: Direction.optional(),
-  scenes: z.array(Scene).min(4).max(10),
-  extraPictures: z.array(Picture).max(12).default([]),
+  scenes: z.array(Scene).min(4).max(FULL_SCENES.max),
+  /** Full video: its parts. */
+  chapters: z.array(Chapter).max(9).default([]),
+  /** Full video: drawn on screen while the line is spoken. */
+  graphics: z.array(Graphic).max(8).default([]),
+  extraPictures: z.array(Picture).max(16).default([]),
   /** Other real things a line names: their picture shows on the word. */
   mentions: z.array(z.object({ scene: z.number().int().min(1), ne: text(1, 40), en: text(1, 40), name: text(2, 80), kind: Kind })).max(4).default([]),
   /** Only when the last line asks to choose between two real things. */
   choices: z.array(z.object({ ne: Choice, en: Choice, name: text(2, 80), kind: Kind })).max(2).default([]),
-  cards: z.array(z.object({ scene: z.number().int().min(1), kind: z.enum(["number", "year", "date", "time"]), big: text(1, 20), ne: text(1, 40), en: text(1, 40) })).max(3).default([]),
+  cards: z.array(z.object({ scene: z.number().int().min(1), kind: z.enum(["number", "year", "date", "time"]), big: text(1, 20), ne: text(1, 40), en: text(1, 40) })).max(8).default([]),
   ne: OneLanguage,
   en: OneLanguage,
   lock: z.string().trim().regex(/^[0-9a-f]{16}$/, "is missing or not complete"),
+}).superRefine((s, ctx) => {
+  const say = (path: string, message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path], message });
+  if (s.video === "full") {
+    if (s.scenes.length < FULL_SCENES.min) say("scenes", `a full video needs ${FULL_SCENES.min} to ${FULL_SCENES.max} scenes`);
+    return;
+  }
+  const most = (path: "scenes" | "facts" | "extraPictures" | "cards", max: number) => s[path].length > max && say(path, `a short has at most ${max}`);
+  most("scenes", SHORT_LIMITS.scenes);
+  most("facts", SHORT_LIMITS.facts);
+  most("extraPictures", SHORT_LIMITS.extraPictures);
+  most("cards", SHORT_LIMITS.cards);
+  for (const language of LANGUAGES) {
+    if (s[language].emphasis.length > SHORT_LIMITS.emphasis) say(language, `emphasis: a short has at most ${SHORT_LIMITS.emphasis}`);
+    if (s[language].description.length > SHORT_LIMITS.description) say(language, `description: a short has at most ${SHORT_LIMITS.description} letters`);
+  }
+  if (s.chapters.length || s.graphics.length) say("chapters", 'chapters and graphics are only for a full video ("video": "full")');
+  if (s.scenes.some((x) => x.purpose === "call_to_action")) say("scenes", "call_to_action is only for a full video");
 });
 export type StoreScript = z.infer<typeof ScriptSchema>;
 
@@ -238,9 +285,13 @@ export function checkScript(s: StoreScript): { errors: string[]; warnings: strin
     if (t.hookHighlight >= t.hookLines.length) errors.push(`${name}: hookHighlight points to a hook line that is not there`);
     const lines = s.scenes.map((x) => x[language]);
     const words = spokenWordCount(lines);
+    if (s.video === "full") {
+      const seconds = Math.round(words / WORDS_A_SECOND[language]);
+      if (seconds < FULL_SECONDS.min || seconds > FULL_SECONDS.max) warnings.push(`${name}: ${words} words, about ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} minutes (the plan is about 5)`);
+    }
     // The voice's own speed is brought to 25-30 s later, so only a clear miss is told.
-    if (words > RETENTION_MAX_WORDS[language] * 1.15) warnings.push(`${name}: ${words} words, probably over 30 seconds`);
-    if (words < RETENTION_MIN_WORDS[language] * 0.85) warnings.push(`${name}: ${words} words, probably under 25 seconds`);
+    else if (words > RETENTION_MAX_WORDS[language] * 1.15) warnings.push(`${name}: ${words} words, probably over 30 seconds`);
+    else if (words < RETENTION_MIN_WORDS[language] * 0.85) warnings.push(`${name}: ${words} words, probably under 25 seconds`);
     const missing = t.emphasis.filter((w) => !lines.some((l) => l.includes(w)));
     if (missing.length) warnings.push(`${name}: these key words are not in the lines and will not be marked: ${missing.join(", ")}`);
     for (const m of s.mentions) if (!s.scenes[m.scene - 1]?.[language].includes(m[language])) errors.push(`${name}: "${m[language]}" (mentions) is not said in scene ${m.scene}`);
@@ -248,6 +299,7 @@ export function checkScript(s: StoreScript): { errors: string[]; warnings: strin
       errors.push(`${name}: choices need exactly 2 things that the last question names`);
     }
   }
+  if (s.video === "full") checkFull(s, claims, errors, warnings);
   const cardScenes = s.cards.map((c) => c.scene);
   if (new Set(cardScenes).size !== cardScenes.length) errors.push("two number cards on one scene");
   for (const c of s.cards) {
@@ -258,6 +310,49 @@ export function checkScript(s: StoreScript): { errors: string[]; warnings: strin
     if (small || unsupportedNumbers([], claims, [c.big]).length) errors.push(`the card "${c.big}" is not in the facts`);
   }
   return { errors: [...new Set(errors)], warnings: [...new Set(warnings)] };
+}
+
+/** What only a full video has: chapters, graphics, and pictures that must not repeat over 5 minutes. */
+function checkFull(s: StoreScript, claims: string[], errors: string[], warnings: string[]): void {
+  const last = s.scenes.length;
+  if (s.chapters.length < 3) errors.push("a full video needs at least 3 chapters (YouTube shows none below 3)");
+  s.chapters.forEach((c, i) => {
+    const end = (s.chapters[i + 1]?.scene ?? last + 1) - 1;
+    if (c.scene > last) errors.push(`chapter ${i + 1} starts at scene ${c.scene}, which is not there`);
+    else if (end - c.scene + 1 < 3) errors.push(`chapter ${i + 1} has fewer than 3 scenes, or the chapters are not in order`);
+    if (nepaliShare(c.ne) < 0.5) errors.push(`chapter ${i + 1}: the Nepali title is not in Nepali letters`);
+  });
+  if (s.choices.length) errors.push("choices work only in a short");
+  if (s.mentions.length) warnings.push("mentions are not used in a full video: give the thing its own scene and picture");
+  const cards = new Set(s.cards.map((c) => c.scene));
+  const taken = new Set<number>();
+  s.graphics.forEach((g, i) => {
+    const e = (m: string) => errors.push(`graphic ${i + 1} (${g.kind}): ${m}`);
+    if (g.scene > last) e(`points to scene ${g.scene}, which is not there`);
+    if (cards.has(g.scene) || taken.has(g.scene)) e(`scene ${g.scene} already has a card or a graphic`);
+    taken.add(g.scene);
+    const want = g.kind === "trip" ? 0 : g.ne.labels.length;
+    if (g.ne.labels.length !== g.en.labels.length || g.values.length !== want) e(g.kind === "trip" ? "needs 2 labels and no values" : "needs one value for each label, in both languages");
+    if (g.kind === "trip" && g.ne.labels.length !== 2) e("needs exactly 2 places");
+    if (g.kind === "compare" && g.ne.labels.length > 3) e("has at most 3 bars");
+    for (const v of g.values) {
+      const value = compareValue(v);
+      if (value === null) e(`"${v}" is not a number`);
+      else if (!claims.some((x) => [...numbersIn(x), ...spokenNumbers(x)].some((n) => Number(n) === value))) e(`${v} is not in the facts`);
+    }
+    for (const language of LANGUAGES) {
+      const wrong = unsupportedNumbers([g[language].title, ...g[language].labels], claims);
+      if (wrong.length) e(`${wrong.join(", ")} is not in the facts`);
+    }
+  });
+  const search = s.scenes.map((x) => x.picture.search.toLowerCase());
+  search.forEach((q, i) => {
+    if (i && q === search[i - 1]) warnings.push(`scene ${i + 1} searches the same picture as the scene before`);
+  });
+  for (const q of new Set(search)) {
+    const times = search.filter((x) => x === q).length;
+    if (times > 2) warnings.push(`the picture search "${q}" is used ${times} times: a viewer sees the same thing again`);
+  }
 }
 
 /* ---------------------------------------------------------------- script -> story */
@@ -295,9 +390,8 @@ export function researchFromScript(s: StoreScript) {
       grade: s.grade,
       mood: s.mood,
       direction: s.direction ?? null,
-      chapters: [],
+      chapters: s.chapters.map((c, i) => ({ title: c.en, firstScene: c.scene, lastScene: (s.chapters[i + 1]?.scene ?? s.scenes.length + 1) - 1 })),
       person: s.person,
-      hookMoments: [],
       personHeadlines: [],
       sources: [...new Set(s.facts.flatMap((f) => f.sources))].slice(0, 12).map((url) => ({ url, title: new URL(url).hostname.replace(/^www\./, "") })),
       factsChecked: false,
@@ -306,6 +400,7 @@ export function researchFromScript(s: StoreScript) {
   };
 }
 
+const SUBSCRIBE: Record<Language, string> = { ne: "थप जान्न सब्स्क्राइब गर्नुहोस्", en: "Subscribe for more" };
 const FOLLOW: Record<Language, string> = { ne: "थप तथ्यका लागि फलो गर्नुहोस्", en: "Follow for more facts" };
 
 /** What the script step saves for one language. The spoken lines are copied letter for letter. */
@@ -329,17 +424,21 @@ export function variantFromScript(s: StoreScript, language: Language) {
       topicChip: t.topicChip,
       emphasis: t.emphasis.filter((w) => lines.some((l) => l.includes(w))),
       cards: s.cards.map((c) => ({ order: c.scene, kind: c.kind, big: c.big, small: c[language] })),
-      followText: t.followText || FOLLOW[language],
+      followText: t.followText || (s.video === "full" ? SUBSCRIBE : FOLLOW)[language],
       popText: t.popText,
       payoffText: t.payoffText,
       previousEpisode: null,
-      newsCards: [],
+      newsCards: s.graphics.map((g) => {
+        const t = g[language];
+        const trip = g.kind === "trip";
+        const shown = (v: string) => (language === "ne" ? nepaliDigits(v) : v);
+        return { order: g.scene, kind: g.kind, title: t.title, by: "", date: "", from: trip ? t.labels[0]! : "", to: trip ? t.labels[1]! : "", countries: [], person: "", points: g.values.map((v, i) => ({ when: shown(v), label: t.labels[i]! })) };
+      }),
       people: [],
       mentions: s.mentions.map((m) => ({ order: m.scene, word: m[language].split(/\s+/)[0]!, name: m.name, kind: m.kind })),
       // The side of the screen follows the order in which the voice says them.
       choices: s.choices.map((c) => ({ ...c[language], name: c.name, kind: c.kind })).sort((a, b) => last.indexOf(a.word) - last.indexOf(b.word)),
-      chapterTitles: [],
-      shortHooks: [],
+      chapterTitles: s.chapters.map((c) => c[language]),
       commentQuestion: t.question,
       series: null,
     },

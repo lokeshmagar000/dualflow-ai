@@ -204,3 +204,4 @@ export * from "./script-format";
 export * from "./script-store";
 export * from "./languages";
 export * from "./full-schedule";
+export * from "./full-switch";

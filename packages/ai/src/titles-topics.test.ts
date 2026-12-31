@@ -59,7 +59,7 @@ const research = {
   summary: "Nepal has 550 ferns.",
   facts: [{ claim: "Nepal has 550 ferns", sourceUrl: "" }],
   visualPlan: [{ purpose: "hook", idea: "550 ferns", visualQuery: "fern forest", mustShow: "ferns" }],
-  subject: "ferns", focus: "ferns of Nepal", broll: [], chapters: [], hookMoments: [],
+  subject: "ferns", focus: "ferns of Nepal", broll: [], chapters: [],
 } as unknown as Research;
 
 test("bestTitle: hashtags and labels are removed; TITLE_RULES=v1 keeps the AI's own title", () => {

@@ -11,7 +11,7 @@ import { claudeCost, type CostLine } from "./cost";
 import { isMockAI, mockResearch } from "./mock";
 import { claudeKeySet, geminiKeySet, withGeminiBackup } from "./provider";
 import { askGemini, askGeminiJson, type GeminiResult } from "./gemini";
-import { chapterPlanOn, contentRules, fullResearchStrict, hookShortsOn, NEUTRAL_RULES, onSubjectOn, personRulesOn, personShortsOn, pivotAndEndingRules, retentionRulesOn, shortFactsOn, subjectRulesOn, videoStyle } from "@dualflow/shared";
+import { chapterPlanOn, contentRules, fullResearchStrict, NEUTRAL_RULES, onSubjectOn, personRulesOn, personShortsOn, pivotAndEndingRules, retentionRulesOn, shortFactsOn, subjectRulesOn, videoStyle } from "@dualflow/shared";
 import { fetchPersonPack, fetchTopicPack, personPackNotes, type PersonPack } from "./person-facts";
 import { fetchShortPack, shortPackNotes, usedPages, withRealLinks, type ShortPack } from "./short-facts";
 import { subjectPlanRules } from "./subject-prompts";
@@ -159,17 +159,6 @@ export const ResearchSchema = z.object({
     .describe(
       "Only when the whole video is about ONE real, named person (a climber, a leader, an artist...): their full name EXACTLY as the title of their English Wikipedia article, e.g. 'Kami Rita'. Empty string for every other video",
     ),
-  hookMoments: z
-    .array(
-      z.object({
-        hookScene: z.number().int().describe("The scene whose sentence is the strongest surprise: a number, a record or a comparison that makes people stop scrolling"),
-        firstScene: z.number().int().describe("First scene of the short around it (the context that explains the hook)"),
-        lastScene: z.number().int().describe("Last scene of that short: the payoff that answers the hook"),
-        hookText: z.string().describe("The on-screen hook for this short, under 8 English words, number or comparison first, e.g. '32 times on top of Everest'"),
-      }),
-    )
-    .optional()
-    .describe("FULL VIDEOS only (shorts: empty): 3-5 moments that each become a short. Each short starts with its hook scene, then plays the rest in order"),
 });
 export type Research = z.infer<typeof ResearchSchema>;
 
@@ -354,15 +343,14 @@ ${
 
 /**
  * FULL VIDEO (4-5 minutes, wide 16:9 for YouTube): the same picture rules, a longer story shape,
- * and CHAPTERS. Each chapter is one complete idea of 35-60 seconds, so it can also be cut out
- * of the full video as a short later (no new AI writing needed).
+ * and CHAPTERS. Each chapter is one complete idea of 35-60 seconds; YouTube shows them under the video.
  */
 const LONG_PLAN_RULES = `How to build the visual plan for a FULL VIDEO (4-5 minutes, about 600-700 spoken English words):
 - 45-60 scenes. Each scene is ONE spoken idea: one or two short sentences, about 4-6 seconds of speech.
 - Scene 1 (purpose "hook"): ONE curious sentence under 12 words that the video answers. No greeting, no "in this video".
 - Scene 2 (purpose "point"): in one sentence, what the viewer will learn ("Here is what was agreed, and why it matters").
-- Then 4-6 CHAPTERS ("chapters" list). Each chapter is 6-11 scenes (35-60 seconds) and is ONE complete idea that would
-  make sense on its own as a short: its first scene opens the idea with a mini-hook, its last scene closes it.
+- Then 4-6 CHAPTERS ("chapters" list). Each chapter is 6-11 scenes (35-60 seconds) and is ONE complete idea:
+  its first scene opens the idea with a mini-hook, its last scene closes it and makes the viewer want the next one.
   Give each chapter a 2-5 word title.
 - Inside chapters use purposes "point" and "example"; the most surprising fact of the whole video is purpose "payoff".
 - One scene in the first half (purpose "open_loop") promises something that comes later ("And the biggest number is still to come.").
@@ -404,15 +392,6 @@ A SHORT ABOUT ONE REAL PERSON (a hero / legend story; viewers connect with a FAC
   people. The other scenes show their WORK and WORLD (their village, the route, ridges, rope teams, camps).
 - Use the person's LATEST record as of today, with its date (the newest dated headline). Never an old count.
 - The facts list keeps every number the short will say, each with its sourceUrl.`;
-
-/** FULL VIDEO V2 (HOOK_SHORTS=off removes it): the moments that become shorts, each starting with its hook. */
-const HOOK_MOMENT_RULES = `
-HOOK MOMENTS ("hookMoments", 3-5 of them; each becomes a vertical short cut from this video):
-- hookScene = a scene INSIDE a chapter whose sentence alone makes people stop scrolling: the number, record or comparison
-  comes in its first words. It must NAME the person or subject (never only "he", "she", "it", "this").
-- firstScene..lastScene = 5-8 scenes (25-40 seconds) of ONE chapter around the hook that make sense on their own and END on
-  the payoff that answers the hook. The hook scene is inside that range. The short plays the hook scene first, then the rest in order.
-- Never the same hook scene twice. "hookText" = that hook for the screen, under 8 words, number first.`;
 
 /**
  * FULL VIDEO V2 step 4 (CHAPTER_PLAN=off removes it): each chapter is planned like a documentary
@@ -534,7 +513,7 @@ function planPrompt(input: ResearchInput, notes: string) {
   const news = input.politics ? `\n${long ? LONG_NEWS_RULES : NEWS_STORY_RULES(input.politics.seriesName)}` : "";
   const subjectRules = subjectRulesOn() ? SUBJECT_PICTURE_RULES : "";
   // FULL VIDEO V2: person photos + hook moments (not for news full videos: their pictures follow the news rules).
-  const v2Long = long && !input.politics ? `${personRulesOn() ? PERSON_PLAN_RULES : ""}${hookShortsOn() ? HOOK_MOMENT_RULES : ""}${chapterPlanOn() ? `${CHAPTER_VISUAL_RULES}${FULL_STORY_PLAN_RULES}` : ""}` : "";
+  const v2Long = long && !input.politics ? `${personRulesOn() ? PERSON_PLAN_RULES : ""}${chapterPlanOn() ? `${CHAPTER_VISUAL_RULES}${FULL_STORY_PLAN_RULES}` : ""}` : "";
   // PERSON SHORTS: the same person rules for a short (PERSON_SHORTS=off = before).
   const personShort = !long && !input.politics && personShortsOn() ? PERSON_SHORT_RULES : "";
   return `Topic: "${input.title}". Video format: ${input.format === "SHORT" ? (videoStyle() === "v2" ? (retentionShort(input) ? "vertical short, 25-30 seconds" : "vertical short, 30-45 seconds") : "vertical short, about 60 seconds") : "FULL VIDEO, 4-5 minutes, wide 16:9 for YouTube"}.

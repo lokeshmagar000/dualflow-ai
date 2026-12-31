@@ -4,11 +4,12 @@
  * useActionState shows "Saving…" / "Starting…" while waiting, then the server's answer.
  */
 import { useActionState, useState } from "react";
-import { generateNow, setAutoMode, setEnglish, type AutoState } from "@/app/(dashboard)/ideas/auto-actions";
+import { generateNow, setAutoMode, setEnglish, setFull, type AutoState } from "@/app/(dashboard)/ideas/auto-actions";
 import { IconBolt } from "./icons";
 
 export const AutoSwitch = ({ enabled }: { enabled: boolean }) => <Switch enabled={enabled} save={setAutoMode} on="Auto mode is on" off="Auto mode is off" />;
 export const EnglishSwitch = ({ enabled }: { enabled: boolean }) => <Switch enabled={enabled} save={setEnglish} on="English is on" off="English is on hold" />;
+export const FullSwitch = ({ enabled }: { enabled: boolean }) => <Switch enabled={enabled} save={setFull} on="Full videos are on" off="Full videos are off" />;
 
 function Switch({ enabled, save, on, off }: { enabled: boolean; save: typeof setAutoMode; on: string; off: string }) {
   const [state, action, pending] = useActionState<AutoState, FormData>(save, {});
@@ -38,13 +39,13 @@ const LENGTHS = [
   {
     id: "full",
     label: "Full video",
-    hint: "4-5 minutes plus 2-3 shorts, ready in about 1 to 4 hours. It can use up the free Gemini limit, and then tonight's shorts come late or not at all.",
+    hint: "About 5 minutes, ready in about 1 to 3 hours. Your next full video script goes first. Without one the AI writes it: that can use up the free Gemini limit, and then tonight's shorts come late or not at all.",
   },
 ] as const;
 
-type GenerateNowProps = { available: boolean; pipelineUrl?: string; missing?: string[]; className?: string; label?: string; /** Another text while "Short video" is chosen (the script list makes the shorts). */ shortLabel?: string };
+type GenerateNowProps = { available: boolean; pipelineUrl?: string; missing?: string[]; className?: string; label?: string; /** Another text while "Short video" is chosen (the script list makes the shorts). */ shortLabel?: string; /** false = full videos are switched off. */ fullOn?: boolean };
 
-export function GenerateNowButton({ available, pipelineUrl, missing, className = "btn btn-primary", label = "Generate now", shortLabel }: GenerateNowProps) {
+export function GenerateNowButton({ available, pipelineUrl, missing, className = "btn btn-primary", label = "Generate now", shortLabel, fullOn = true }: GenerateNowProps) {
   const [state, action, pending] = useActionState<AutoState, FormData>(generateNow, {});
   const [length, setLength] = useState<(typeof LENGTHS)[number]["id"]>("short");
   if (!available) {
@@ -78,7 +79,8 @@ export function GenerateNowButton({ available, pipelineUrl, missing, className =
         ))}
       </fieldset>
       <p className="text-[13px] text-fg3">{LENGTHS.find((l) => l.id === length)!.hint}</p>
-      <button disabled={pending} className={className}>
+      {length === "full" && !fullOn && <p className="text-[13px] text-warn">Full videos are switched off. Turn them on first (Ideas &amp; auto mode, or Scripts).</p>}
+      <button disabled={pending || (length === "full" && !fullOn)} className={className}>
         <IconBolt className="h-4 w-4" /> {pending ? "Starting…" : (length === "short" && shortLabel) || label}
       </button>
       {state.message && <span role="status" className={`max-w-sm text-xs ${state.ok ? "text-ok" : "text-bad"}`}>{state.message}</span>}

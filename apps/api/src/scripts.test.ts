@@ -78,6 +78,29 @@ test("Generate now says it when the store is on and empty", { skip }, async () =
   assert.equal((await call("GET", "/auto")).body.scripts.on, false);
 });
 
+test("full videos: off by default, and off means nothing starts", { skip }, async () => {
+  await prisma.appSetting.deleteMany({ where: { key: "video.full" } });
+  assert.equal((await call("GET", "/auto")).body.full.on, false);
+  assert.equal((await call("POST", "/auto/full", {})).status, 400);
+  await prisma.storedScript.updateMany({ where: { code }, data: { status: "WAITING" } });
+  const ws = await prisma.workspace.findFirstOrThrow({ where: { slug: "default" } });
+  const raw = JSON.parse(text).scripts[0];
+  const row = await prisma.storedScript.create({ data: { workspaceId: ws.id, code: "full-test", topic: "Full test", kind: "full-animal", data: raw, lock: raw.lock } });
+  const page = (await call("GET", "/scripts")).body;
+  assert.equal(page.fullOn, false);
+  const shown = page.waiting.find((w: { code: string }) => w.code === "full-test");
+  assert.deepEqual([shown.video, shown.kind], ["full", "animal"]);
+  assert.match(page.copyList, /\(full video\) Full test/);
+  const r = await call("POST", `/scripts/${row.id}/make`, {});
+  assert.equal(r.status, 409);
+  assert.match(r.body.error, /switched off/);
+  assert.equal((await prisma.storedScript.findUniqueOrThrow({ where: { id: row.id } })).status, "WAITING");
+  assert.deepEqual((await call("POST", "/auto/full", { on: true })).body, { on: true });
+  assert.equal((await call("GET", "/auto")).body.full.on, true);
+  await prisma.storedScript.delete({ where: { id: row.id } });
+  await prisma.appSetting.deleteMany({ where: { key: "video.full" } });
+});
+
 test("the script door: check saves nothing, add saves, a second add stops", { skip }, async () => {
   await clean();
   const door = (async (path: string, body?: object) => (await call(body ? "POST" : "GET", path, body)).body) as DoorCall;

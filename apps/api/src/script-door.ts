@@ -3,7 +3,7 @@
  * straight to the Scripts page, without copy and paste.
  *
  * It has its own key (SCRIPT_DOOR_KEY). With that key you can only:
- *   - read the topic list and if the night switch is on,
+ *   - read the topic list and if the night switch and the full video switch are on,
  *   - check a block of scripts,
  *   - add a block to the Waiting list.
  * It can not start a video, publish, delete, turn the switch, or read anything else.
@@ -19,7 +19,7 @@ export type DoorAnswer = { status: number; body: Record<string, unknown> };
 /** Calls the API of DualFlow (the dashboard gives its own `api()` here). */
 export type DoorCall = <T>(path: string, body?: object) => Promise<T>;
 
-type Checked = { id: string; topic: string; errors: string[]; warnings: string[]; clash: boolean };
+type Checked = { id: string; topic: string; video?: string; errors: string[]; warnings: string[]; clash: boolean };
 
 /** null = the key is right. Otherwise the answer to send back. */
 export function doorClosed(authorization: string | null, expected: string | undefined): DoorAnswer | null {
@@ -32,8 +32,9 @@ export function doorClosed(authorization: string | null, expected: string | unde
 }
 
 export async function readDoor(call: DoorCall): Promise<DoorAnswer> {
-  const { on, waiting, copyList } = await call<{ on: boolean; waiting: unknown[]; copyList: string }>("/scripts");
-  return { status: 200, body: { on, waiting: waiting.length, copyList } };
+  const { on, fullOn, waiting, copyList } = await call<{ on: boolean; fullOn?: boolean; waiting: { video?: string }[]; copyList: string }>("/scripts");
+  const full = waiting.filter((s) => s.video === "full").length;
+  return { status: 200, body: { on, waiting: waiting.length - full, full: { on: Boolean(fullOn), waiting: full }, copyList } };
 }
 
 /**
@@ -48,7 +49,7 @@ export async function useDoor(input: unknown, call: DoorCall): Promise<DoorAnswe
 
   const checked = await call<{ problem: string; scripts: Checked[] }>("/scripts/check", { text });
   if (checked.problem) return { status: 422, body: { error: checked.problem, added: 0 } };
-  const scripts = checked.scripts.map(({ id, topic, errors, warnings, clash }) => ({ id, topic, errors, warnings, clash }));
+  const scripts = checked.scripts.map(({ id, topic, video, errors, warnings, clash }) => ({ id, topic, video: video ?? "short", errors, warnings, clash }));
   if (!scripts.length) return { status: 422, body: { error: "There is no script in this block", added: 0 } };
   if (scripts.some((s) => s.errors.length)) return { status: 422, body: { error: "A script has an error. Nothing was added.", added: 0, scripts } };
   if (add !== true) return { status: 200, body: { added: 0, scripts } };

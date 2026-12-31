@@ -29,7 +29,7 @@
  * and it never adds extra videos: the run itself still checks the daily limit and the Auto switch.
  */
 import { prisma, shortStoriesMadeSince } from "@dualflow/db";
-import { fullVideoWaitsNow, fullVideosInQueue, RESTING_MARK, scriptStoreOn, waitingScripts } from "@dualflow/queue";
+import { fullVideosOn, fullVideoWaitsNow, fullVideosInQueue, RESTING_MARK, scriptStoreOn, waitingScripts } from "@dualflow/queue";
 import { githubRunConfigured, latestPipelineRuns, triggerPipelineRun } from "./github";
 
 /**
@@ -136,6 +136,7 @@ async function fullResumeTick(now: Date): Promise<TickResult> {
   const story = await prisma.story.findUnique({ where: { id: ready.storyId }, select: { workspaceId: true } });
   if (!story) return { started: false, reason: "full video has no story" };
   if (await prisma.budget.findFirst({ where: { workspaceId: story.workspaceId, paused: true } })) return { started: false, reason: "kill switch on" };
+  if (!(await fullVideosOn(story.workspaceId))) return { started: false, reason: "full videos are switched off" };
   const recent = await prisma.auditLog.findFirst({
     where: { workspaceId: story.workspaceId, action: FULL_RESUME_ACTION, createdAt: { gte: new Date(now.getTime() - FULL_RESUME_COOLDOWN_HOURS * 3_600_000) } },
   });
@@ -201,7 +202,7 @@ async function nightTick(now: Date): Promise<TickResult> {
 
   // SCRIPT STORE on and empty: a run would make nothing, so do not start one again and again.
   if ((await scriptStoreOn(ws.id)) && !(await waitingScripts(ws.id))) {
-    if (weeklyFullWindow(timeZone, now)) return weeklyFullTick(ws.id, now); // the weekly full video does not use the store
+    if (weeklyFullWindow(timeZone, now)) return weeklyFullTick(ws.id, now); // full videos have their own scripts
     return { started: false, reason: "the script list is empty" };
   }
 
@@ -228,6 +229,7 @@ async function nightTick(now: Date): Promise<TickResult> {
  */
 async function weeklyFullTick(workspaceId: string, now: Date): Promise<TickResult> {
   if ((process.env.WEEKLY_FULL_VIDEO ?? "on").toLowerCase() === "off") return { started: false, reason: "weekly full video is off" };
+  if (!(await fullVideosOn(workspaceId))) return { started: false, reason: "full videos are switched off" };
   const since = new Date(now.getTime() - 3 * 24 * 60 * 60_000);
   // A full video that FAILED (18 Dec 2026: research stopped) does not count, so this backup can try again.
   // The backup itself starts at most once a week, and the worker allows at most 2 tries a week.

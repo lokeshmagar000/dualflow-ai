@@ -24,9 +24,13 @@ When the list is empty, **no short is made**. The AI does not fill the gap. Home
 ## While the switch is on
 
 - Not used at night: your ideas, AI topics, the topic test, numbered series, news series.
-- Still working: the weekly full video (own AI writer), "Make video" on an idea, "Generate politics video now".
+- Still working: "Make video" on an idea, "Generate politics video now".
 
 Tired of copy and paste? Claude Code can send the scripts itself after your yes: [script-door.md](script-door.md).
+
+## Full videos
+
+The same page takes scripts for a video of about 5 minutes. They have their own list, badge and switch: [full-video-v3.md](full-video-v3.md).
 
 ## What is checked
 

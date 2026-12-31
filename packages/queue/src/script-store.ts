@@ -13,6 +13,20 @@ import { enqueue } from "./index";
 import { videoLanguages } from "./languages";
 import { lockOf, ScriptSchema, type StoreScript } from "./script-format";
 
+/**
+ * SHORT OR FULL VIDEO: the `kind` column of a full video's script starts with "full-" ("full-history"), so the two lists are
+ * told apart without a change of the table, and a script from before this day is a short.
+ */
+const FULL_KIND = "full-";
+export type ScriptVideo = "short" | "full";
+export const videoOfKind = (kind: string): ScriptVideo => (kind.startsWith(FULL_KIND) ? "full" : "short");
+export const storedKind = (s: Pick<StoreScript, "kind" | "video">) => (s.video === "full" ? `${FULL_KIND}${s.kind}` : s.kind);
+/** "full-history" -> "history", for the page. */
+export const plainKind = (kind: string) => (videoOfKind(kind) === "full" ? kind.slice(FULL_KIND.length) : kind);
+const onlyFor = (video: ScriptVideo) => (video === "full" ? { kind: { startsWith: FULL_KIND } } : { NOT: { kind: { startsWith: FULL_KIND } } });
+/** The waiting scripts of one sort. A short never takes the place of a full video, or the other way round. */
+export const waitingFor = (workspaceId: string, video: ScriptVideo) => ({ workspaceId, status: "WAITING", ...onlyFor(video) }) satisfies Prisma.StoredScriptWhereInput;
+
 /** Marks the topics that came from the store. */
 export const SCRIPT_STORE_CATEGORY = "script-store";
 const SWITCH = "scripts.store";
@@ -38,9 +52,9 @@ export const STORE_ORDER = [
   { position: "asc" },
 ] satisfies Prisma.StoredScriptOrderByWithRelationInput[];
 
-export const waitingScripts = (workspaceId: string) => prisma.storedScript.count({ where: { workspaceId, status: "WAITING" } });
+export const waitingScripts = (workspaceId: string, video: ScriptVideo = "short") => prisma.storedScript.count({ where: waitingFor(workspaceId, video) });
 
-export const nextScript = (workspaceId: string) => prisma.storedScript.findFirst({ where: { workspaceId, status: "WAITING" }, orderBy: STORE_ORDER });
+export const nextScript = (workspaceId: string, video: ScriptVideo = "short") => prisma.storedScript.findFirst({ where: waitingFor(workspaceId, video), orderBy: STORE_ORDER });
 
 /** The saved script, or an error in plain words when it is not exactly what was approved. */
 export function openScript(row: Pick<StoredScript, "code" | "data" | "lock">): StoreScript {
@@ -79,7 +93,7 @@ export async function makeStoryFromScript(workspaceId: string, scriptId: string,
       data: { workspaceId, title: script.topic, source: "MANUAL", status: "USED", category: SCRIPT_STORE_CATEGORY, series: script.kind },
     });
     const made = await tx.story.create({
-      data: { workspaceId, topicId: topic.id, format: "SHORT", status: "GENERATING", variants: { create: languages.map((language) => ({ language })) } },
+      data: { workspaceId, topicId: topic.id, format: script.video === "full" ? "LONG" : "SHORT", status: "GENERATING", variants: { create: languages.map((language) => ({ language })) } },
     });
     await tx.storedScript.update({ where: { id: row.id }, data: { storyId: made.id } });
     return made;
@@ -90,7 +104,8 @@ export async function makeStoryFromScript(workspaceId: string, scriptId: string,
     throw new Error("The database was too slow to start this script. Reload the Scripts page. If the script is still waiting there, try again in a minute.");
   });
   if (!story) return null;
-  await recordStoryMade(workspaceId, story.id, actor);
+  // Only shorts count toward the videos of the day.
+  if (script.video !== "full") await recordStoryMade(workspaceId, story.id, actor);
   await enqueue(JOB_NAMES.research, { storyId: story.id, run: story.run });
   return { id: story.id, title: script.topic };
 }

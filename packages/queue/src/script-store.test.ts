@@ -3,7 +3,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { prisma, shortStoriesMadeSince, type Prisma } from "@dualflow/db";
-import { inUse, makeStoryFromScript, nextScript, readLanguages, readScripts, scriptProblem, scriptStoreOn, setEnglishVideos, setScriptStore, videoLanguages, waitingScripts } from "./index";
+import { fullVideosOn, inUse, makeStoryFromScript, nextScript, readLanguages, readScripts, scriptProblem, scriptStoreOn, setEnglishVideos, setFullVideos, setScriptStore, videoLanguages, waitingScripts } from "./index";
 
 const skip = !process.env.DATABASE_URL && "DATABASE_URL not set";
 const raw = readScripts(readFileSync(new URL("../test-data/elephants.json", import.meta.url), "utf8")).scripts[0]!.raw;
@@ -114,4 +114,24 @@ test("a database that is far too slow leaves the script waiting, says so in plai
   assert.ok(await makeStoryFromScript(ws, row.id));
   assert.equal(await makeStoryFromScript(ws, row.id), null);
   assert.equal(await stories(), before + 1);
+});
+
+test("full videos are off until they are turned on", { skip }, async () => {
+  assert.equal(await fullVideosOn(ws), false);
+  await setFullVideos(ws, true);
+  assert.equal(await fullVideosOn(ws), true);
+  await setFullVideos(ws, false);
+  assert.equal(await fullVideosOn(ws), false);
+});
+
+test("a full video script never takes the place of a short, and the other way round", { skip }, async () => {
+  await prisma.storedScript.deleteMany({ where: { workspaceId: ws, status: "WAITING" } });
+  const full = await add("full-one", { kind: "full-history", pinnedAt: new Date() });
+  assert.equal(await nextScript(ws), null);
+  assert.equal(await waitingScripts(ws), 0);
+  const short = await add("short-one");
+  assert.equal((await nextScript(ws))?.id, short.id);
+  assert.equal((await nextScript(ws, "full"))?.id, full.id);
+  assert.deepEqual([await waitingScripts(ws), await waitingScripts(ws, "full")], [1, 1]);
+  await prisma.storedScript.deleteMany({ where: { workspaceId: ws, status: "WAITING" } });
 });

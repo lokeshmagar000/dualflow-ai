@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { checkScript, lockOf, readScripts, researchFromScript, variantFromScript, type StoreScript } from "./script-format";
+import { checkScript, lockOf, readScripts, researchFromScript, ScriptSchema, variantFromScript, type StoreScript } from "./script-format";
 import { approvalPage, buildScript, spokenText } from "./script-pack";
 
 const BLOCK = readFileSync(new URL("../test-data/elephants.json", import.meta.url), "utf8");
@@ -121,4 +121,51 @@ test("the approval page shows the video idea and the hashtags that are really po
   assert.match(page, /\*\*Video idea\*\*[\s\S]*Slow and quiet[\s\S]*Pace after 8 seconds: calm/);
   assert.match(page, /Hashtags as posted: #/);
   assert.doesNotMatch(approvalPage([{ id: "x", script: script(), built: {}, errors: [], warnings: [] }]), /Video idea/);
+});
+
+/** A full video made from the elephant script: its lines again and again, only the length and the parts matter here. */
+function fullScript(change: (s: Record<string, any>) => void = () => {}): StoreScript {
+  const s = structuredClone(script()) as Record<string, any>;
+  const middle = s.scenes.slice(1, -1);
+  s.video = "full";
+  s.scenes = [s.scenes[0], ...Array.from({ length: 40 }, (_, i) => ({ ...middle[i % middle.length], purpose: "point", picture: { ...middle[i % middle.length].picture, search: `elephant view ${i}` } })), { ...s.scenes.at(-1), purpose: "call_to_action" }];
+  s.cards = [];
+  s.mentions = [];
+  s.choices = [];
+  s.chapters = [
+    { scene: 3, ne: "कति छन्", en: "How many" },
+    { scene: 15, ne: "कहाँ छन्", en: "Where they live" },
+    { scene: 30, ne: "किन आउँछन्", en: "Why they come" },
+  ];
+  s.graphics = [{ scene: 5, kind: "trip", ne: { title: "यात्रा", labels: ["भारत", "नेपाल"] }, en: { title: "The trip", labels: ["India", "Nepal"] } }];
+  change(s);
+  return ScriptSchema.parse(s);
+}
+
+test("full video: chapters, graphics and its own length; a short stays as it was", () => {
+  const s = fullScript();
+  assert.deepEqual(checkScript(s).errors, []);
+  assert.ok(!checkScript(s).warnings.some((w) => /too long|too short/.test(w)), checkScript(s).warnings.join("\n"));
+  const { research, visualPlan } = researchFromScript(s);
+  assert.equal(visualPlan.length, 42);
+  assert.deepEqual((research as { chapters: unknown[] }).chapters.at(-1), { title: "Why they come", firstScene: 30, lastScene: 42 });
+  const v = variantFromScript(s, "ne");
+  const style = v.style as { chapterTitles: string[]; newsCards: { kind: string; from: string; to: string }[]; followText: string };
+  assert.deepEqual(style.chapterTitles, ["कति छन्", "कहाँ छन्", "किन आउँछन्"]);
+  assert.deepEqual([style.newsCards[0]!.from, style.newsCards[0]!.to], ["भारत", "नेपाल"]);
+  assert.match(style.followText, /सब्स्क्राइब/);
+  assert.equal(script().video, undefined);
+});
+
+test("full video: what is refused", () => {
+  const errors = (change: (s: Record<string, any>) => void) => checkScript(fullScript(change)).errors.join("\n");
+  assert.match(errors((s) => s.chapters.pop()), /at least 3 chapters/);
+  assert.match(errors((s) => (s.chapters[1].scene = 4)), /fewer than 3 scenes/);
+  assert.match(errors((s) => (s.chapters[2].scene = 80)), /scene 80, which is not there/);
+  const bars = (value: string) => (s: Record<string, any>) => (s.graphics = [{ scene: 6, kind: "compare", values: [value, value], ne: { title: "तुलना", labels: ["क", "ख"] }, en: { title: "Compare", labels: ["A", "B"] } }]);
+  assert.match(errors(bars("987654")), /987654 is not in the facts/);
+  assert.match(errors((s) => (s.graphics.push(s.graphics[0]))), /already has a card or a graphic/);
+  // Too few scenes for a full video, or the parts of a full video in a short: not read at all.
+  assert.throws(() => fullScript((s) => (s.scenes = s.scenes.slice(0, 12))), /24 to 80 scenes/);
+  assert.throws(() => fullScript((s) => delete s.video), /at most 10/);
 });

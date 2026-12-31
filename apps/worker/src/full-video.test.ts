@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readLanguages } from "@dualflow/queue";
 import { parseSources } from "./full-video";
-import { chaptersFor, fullVideoExtras, hookFromTitle } from "./steps/full";
+import { chaptersFor, fullVideoExtras } from "./steps/full";
 
 test("full video: news sources from the form box (url | paper | headline | date), bad lines skipped", () => {
   const s = parseSources("https://a.com/x | The Tribune | 19 outcomes | 2026-11-24 ;; not a link ;; https://www.b.org/y");
@@ -26,9 +26,4 @@ test("full video: chapter titles in the video's language; a Nepali video never s
   assert.equal(extras.wide, true);
   assert.deepEqual(extras.chapters, [{ order: 3, title: "के भयो" }]);
   assert.equal(extras.follow?.atMs, 50_000);
-});
-
-test("full video: a short's hook from its chapter title", () => {
-  assert.deepEqual(hookFromTitle("What was signed"), ["What was signed"]);
-  assert.deepEqual(hookFromTitle("Why it matters for Nepal"), ["Why it matters", "for Nepal"]);
 });

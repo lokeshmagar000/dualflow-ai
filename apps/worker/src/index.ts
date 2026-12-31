@@ -17,7 +17,7 @@ import { AIQuotaError, aiProvider, claudeCheckPictures, claudeKeySet, isBusyErro
 import { setPictureChecker } from "@dualflow/video";
 import { applyDashboardAiChoice } from "./ai-choice";
 import { VoiceConfigError } from "@dualflow/voice";
-import { claimNext, done, fail, isResting, nextRunAfter, postpone, queueCounts, rest, RESTING_MARK } from "@dualflow/queue";
+import { claimNext, done, fail, fullVideosOn, isResting, nextRunAfter, postpone, queueCounts, rest, RESTING_MARK } from "@dualflow/queue";
 import type { JobName } from "@dualflow/shared";
 import { steps } from "./steps";
 import { HeldError, StopError } from "./errors";
@@ -33,6 +33,12 @@ const deadline = Date.now() + Number(process.env.WORKER_MAX_MINUTES ?? 45) * 60_
  * in the middle, and the waiting full video also kept the night's two shorts from being made.
  */
 const scope = { skipFull: /^(off|false|0|no)$/i.test(process.env.FULL_VIDEO_STEPS ?? "") };
+/** The Thursday timer (FULL_VIDEO_TIMER=on) does not continue a stopped full video while full videos are switched off. */
+async function timerIsOff(): Promise<boolean> {
+  if (process.env.FULL_VIDEO_TIMER !== "on") return false;
+  const ws = await prisma.workspace.findUnique({ where: { slug: "default" }, select: { id: true } });
+  return !ws || !(await fullVideosOn(ws.id));
+}
 /** In "once" mode, wait for a retry only if it is due within this time. */
 const WAIT_FOR_RETRY_MS = 3 * 60_000;
 const POLL_MS = 2_000;
@@ -141,6 +147,7 @@ async function main() {
   // Picture check: free Gemini first (it found good pictures before); Claude only when Gemini does not answer.
   // (In the first Claude run, Claude Haiku said "no" to every picture, so every scene got a plain background.)
   if (aiProvider() !== "mock" && claudeKeySet()) setPictureChecker(claudeCheckPictures, false);
+  if (await timerIsOff()) scope.skipFull = true;
   console.log(`Worker started (mode: ${once ? "once" : "forever"}, ${concurrency} at a time${scope.skipFull ? ", full videos wait for their own run" : ""})`);
   await Promise.all(Array.from({ length: concurrency }, () => lane()));
   const left = await queueCounts();
