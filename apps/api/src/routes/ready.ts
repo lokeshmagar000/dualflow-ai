@@ -19,7 +19,7 @@ import type { FastifyInstance } from "fastify";
 import archiver from "archiver";
 import { prisma, type Prisma } from "@dualflow/db";
 import { contentTypeFor, downloadUrlFor, fileExists, fileSize, readFile, readStream, storageDriver, storageLabel, storageProblem } from "@dualflow/storage";
-import { captionText, contentRules, descriptionText, titleText, requiredCredits, sourceLines, sourceLinks, sourcesLine, sourceNames, videoTextFile, type FactSource, shortDescription, facebookCheck, GROWTH_CATEGORY, growthSeries, pinnedComment, postAtFor, seriesLabel, seriesPlaylist, slotOfDay, textDigits, postTextDigits, type Language } from "@dualflow/shared";
+import { captionText, contentRules, descriptionText, titleText, requiredCredits, sourceLines, sourceLinks, sourcesLine, sourceNames, videoTextFile, type FactSource, shortDescription, GROWTH_CATEGORY, lessonsFrom, lessonText, pausedChecks, platformChecks, readRows, RESULT_KEY, RESULT_PLATFORMS, resultKey, whatItHad, type PlatformCheckInput, type ResultPlatform, type VideoResult, growthSeries, pinnedComment, postAtFor, seriesLabel, seriesPlaylist, slotOfDay, textDigits, postTextDigits, type Language } from "@dualflow/shared";
 import { HELD_MARK, personCheckNote, type PersonCheck, POLITICS_CATEGORY, politicsSeries, sourceName, THUMBNAIL_SIZE_NAMES, thumbnailKeyFor, type ThumbnailSizeName } from "@dualflow/shared";
 import { getDefaultWorkspace } from "../workspace";
 import { countTopics, filterTopics, pageOfTopic, readFilter } from "../ready-filter";
@@ -243,6 +243,7 @@ export async function readyRoutes(app: FastifyInstance) {
             manualUploadedAt: true,
             clips: true,
             style: true, // the comment question (growth plan)
+            scenes: { select: { text: true }, orderBy: { order: "asc" }, take: 1 }, // the first spoken line (YouTube check)
             thumbnails: { select: { storageKey: true, sizes: true }, orderBy: { createdAt: "desc" }, take: 1 },
             subtitles: { select: { id: true }, take: 1 },
             // Where this video was sent with the Upload buttons (or by Auto upload).
@@ -252,6 +253,11 @@ export async function readyRoutes(app: FastifyInstance) {
       },
       orderBy: { createdAt: "desc" },
     });
+
+    // LEARNING: the numbers the owner typed in, and what they say about our check points.
+    const results = await savedResults(ws.id);
+    const lessons = lessonsFrom(results);
+    const paused = pausedChecks(lessons);
 
     // "Post at": the day's 1st short goes in the morning slot, the 2nd in the evening slot.
     // Look at every short made on the days of this page, so the order is right across tabs and pages.
@@ -290,14 +296,15 @@ export async function readyRoutes(app: FastifyInstance) {
         // VIDEO CHECK: one language was held back (its reason), the other one is here.
         heldNote: s.lastError?.startsWith(HELD_MARK) ? s.lastError : null,
         variants: await Promise.all(
-          s.variants.map(async ({ thumbnails, clips, style, ...v }) => readyTextDigits({
+          s.variants.map(async ({ thumbnails, clips, style, scenes, ...v }) => readyTextDigits({
             ...v,
             ...growthFor({ language: v.language as Language, format: s.format, createdAt: s.createdAt, topic, style, slot: slotOfDay(s.createdAt, dayList) }),
             // Full video: its shorts (title and length only; the download asks for the file).
             clips: clipsOf(clips).map((c, i) => ({ n: i + 1, title: c.title, durationSec: c.durationSec, hasThumb: Boolean(c.thumbKey) })),
-            // FACEBOOK CHECK: frame 1 text with the sound off + clean caption (shorts only; a full video's
+            // FACEBOOK CHECK + YOUTUBE CHECK: the text and the length before posting (shorts only; a full video's
             // Reels are its cut shorts, which start mid-story).
-            facebook: s.format === "LONG" ? null : facebookCheck({ language: v.language as Language, hookLines: hookLinesOf(style), title: v.title, description: v.description, hashtags: v.hashtags }),
+            ...(s.format === "LONG" ? { facebook: null, youtube: null } : platformChecks(checkInput({ ...v, style, scenes }), paused)),
+            results: results.filter((r) => r.variantId === v.id).map(({ platform, views, typed }) => ({ platform, views, typed })),
             thumbnails: thumbnails.map(() => ({ id: "latest" })),
             thumbnailUrl: thumbnails[0] && v.outputKey ? await downloadUrlFor(thumbnails[0].storageKey, { inline: true }) : null,
             // SOURCES part of the one text file: names only (default) or credit/source lines + links (SOURCE_LINKS=on).
@@ -310,7 +317,7 @@ export async function readyRoutes(app: FastifyInstance) {
         };
       }),
     );
-    return { stories: withPictures, total, page, pageSize: PAGE_SIZE, videoCount: Math.min(videoCount, ZIP_MAX_VIDEOS), tab: countTopics(index) };
+    return { stories: withPictures, total, page, pageSize: PAGE_SIZE, videoCount: Math.min(videoCount, ZIP_MAX_VIDEOS), tab: countTopics(index), learned: { videos: Object.fromEntries(RESULT_PLATFORMS.map((p) => [p, results.filter((r) => r.platform === p).length])), lessons: lessons.map(lessonText) } };
   });
 
   /**
@@ -489,6 +496,31 @@ export async function readyRoutes(app: FastifyInstance) {
     },
   );
 
+  /** LEARNING: the numbers of a posted short, typed in by the owner about 7 days later. Typing them again replaces them. */
+  app.post<{ Params: { id: string }; Body: { platform?: string; views?: unknown; typed?: unknown } | null }>("/variants/:id/result", async (req, reply) => {
+    const ws = await getDefaultWorkspace();
+    const platform = RESULT_PLATFORMS.find((p) => p === req.body?.platform) as ResultPlatform | undefined;
+    const views = numberOf(req.body?.views);
+    const typed = numberOf(req.body?.typed); // YouTube: "Stayed to watch" %. Facebook: average watch time in seconds.
+    if (!platform) return reply.code(400).send({ error: "Choose YouTube or Facebook" });
+    if (views === null || views < 0 || !Number.isInteger(views)) return reply.code(400).send({ error: "Views must be a whole number" });
+    if (typed === null || (platform === "youtube" && typed > 100)) return reply.code(400).send({ error: platform === "youtube" ? "Stayed to watch must be a percent from 0 to 100" : "The average watch time must be a number of seconds" });
+    const v = await prisma.variant.findFirst({
+      where: { id: req.params.id, story: { workspaceId: ws.id, format: "SHORT" } },
+      select: { id: true, language: true, title: true, description: true, hashtags: true, durationSec: true, style: true, scenes: { select: { text: true }, orderBy: { order: "asc" }, take: 1 } },
+    });
+    if (!v) return reply.code(404).send({ error: "Video not found" });
+    if (platform === "facebook" && !v.durationSec) return reply.code(409).send({ error: "The length of this video is not known" });
+    const held = platform === "facebook" ? Math.round((typed / v.durationSec!) * 100) : typed;
+    // Over 100% is real (people watch a short twice), but not this much.
+    if (held > 300) return reply.code(400).send({ error: `${typed} seconds is too long for this video. Is it the total watch time?` });
+    const result: VideoResult = { variantId: v.id, platform, language: v.language as Language, title: v.title ?? "", at: new Date().toISOString(), views, held, typed, had: whatItHad(checkInput(v)) };
+    const key = resultKey(platform, v.id);
+    const value = JSON.stringify(result);
+    await prisma.appSetting.upsert({ where: { workspaceId_key: { workspaceId: ws.id, key } }, update: { value }, create: { workspaceId: ws.id, key, value } });
+    return { ok: true };
+  });
+
   app.post<{ Params: { id: string }; Body: { uploaded?: boolean } }>("/variants/:id/uploaded", async (req, reply) => {
     const ws = await getDefaultWorkspace();
     const variant = await prisma.variant.findFirst({ where: { id: req.params.id, story: { workspaceId: ws.id } } });
@@ -504,6 +536,21 @@ export async function readyRoutes(app: FastifyInstance) {
     });
     return updated;
   });
+}
+
+/** "1,234" and "१२३४" are fine too. Null = not a number. */
+export function numberOf(value: unknown): number | null {
+  const text = String(value ?? "").replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x0966)).replace(/[,%\s]/g, "");
+  return /^\d+(\.\d+)?$/.test(text) ? Number(text) : null;
+}
+
+export async function savedResults(workspaceId: string): Promise<VideoResult[]> {
+  return readRows<VideoResult>(await prisma.appSetting.findMany({ where: { workspaceId, key: { startsWith: RESULT_KEY } }, select: { value: true } }));
+}
+
+/** A saved short as the platform checks want it. */
+function checkInput(v: { language: string; style: unknown; scenes: { text: string }[]; title: string | null; description: string | null; hashtags: string[]; durationSec: number | null }): PlatformCheckInput {
+  return { language: v.language as Language, hookLines: hookLinesOf(v.style), firstLine: v.scenes[0]?.text, title: v.title, description: v.description, hashtags: v.hashtags, durationSec: v.durationSec };
 }
 
 /** Put one file into the zip and wait until it is fully written (so only one file is open at a time). */

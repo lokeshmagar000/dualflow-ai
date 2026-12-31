@@ -134,6 +134,8 @@ export function hasComparison(text: string): boolean {
 /** Openers that make people swipe away. */
 const SLOW_OPENERS = /^\s*(namaste|hello|hi|welcome|today|in this video|did you know|have you ever|let'?s|so,|नमस्ते|नमस्कार|आज|के तपाईंलाई थाहा|के तपाईलाई थाहा|यो भिडियोमा)/i;
 
+export const isSlowOpener = (text: string): boolean => SLOW_OPENERS.test(text);
+
 /** Plain words of a text (letters and digits of any script), lower case. */
 export function wordsOf(text: string): string[] {
   return text.normalize("NFC").toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);

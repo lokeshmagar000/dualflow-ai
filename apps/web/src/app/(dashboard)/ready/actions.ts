@@ -15,6 +15,18 @@ export async function setUploaded(_prev: ActionResult, formData: FormData): Prom
   return { ok: true };
 }
 
+/** The numbers of a posted video ("Save numbers"). */
+export async function saveResult(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const { variantId, platform, views, typed } = Object.fromEntries(formData) as Record<string, string>;
+  try {
+    await api(`/variants/${encodeURIComponent(variantId ?? "")}/result`, { method: "POST", body: JSON.stringify({ platform, views, typed }) });
+  } catch (e) {
+    return { message: problemText(e) };
+  }
+  revalidatePath("/ready");
+  return { ok: true, message: "Saved" };
+}
+
 /** "Upload to my channels": send this video to the channels of its language, now. */
 export async function uploadVideo(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   const variantId = String(formData.get("variantId"));

@@ -81,7 +81,7 @@ import { agreeNumbers, checkShortFacts, fixDescription, fixScriptNumbers, trueCa
 import { factsOnly, keepStoryNumber, saysStoryNumber, storyNumberFor, storyNumberRule, type StoryNumber } from "./story-number";
 import { fetchFlag, findCommonsPhoto, type CommonsPhoto, type NewsCardInput, type V2NewsCard, type V2Props } from "@dualflow/video";
 import { fullVideoExtras, makeShorts, personPhotosFor, sharedPictures, type SavedClip } from "./full";
-import { licenceOf, recentPictureIds, withPhotoCredits } from "./recent-pictures";
+import { licenceOf, recentPictureIds, rememberMistake, withPhotoCredits, wrongPictureIds } from "./recent-pictures";
 import { findNewsPhoto, newsPhotoCheck, isNepalTopic, namesPlace, placesOfStory, tagsNameSubject, type RightPlace, findPersonPhotos, findArticlePhoto, personNameMatches } from "@dualflow/video";
 import { clipFlowOn, capNamedRepeats, chapterPlanOn, heldTooLong, isComparisonSubject, onSubjectOn, pickScriptShape, subjectViews, fullCardsOn, headlinesFromSources, personCheckNote, personFirstOn, personGate, personRulesFor, personRulesOn, personShareAlikeOn, withoutPerson, type PersonCheck } from "@dualflow/shared";
 import { HeldError, StopError } from "../errors";
@@ -661,6 +661,8 @@ const render: Step = async (data) => {
     let nextBroll = 0;
     // No repeats: pictures used by other videos in the last 30 days are skipped (NO_REPEAT_DAYS).
     const recent = await recentPictureIds(story.workspaceId, story.id);
+    // LEARNING: a picture that was wrong in an earlier video never comes back.
+    for (const id of await wrongPictureIds(story.workspaceId)) recent.add(id);
     const used = new Set<number>(recent);
     const media: (FoundMedia | null)[] = [];
     // What the whole video is about: the picture check uses it to be strict
@@ -1320,6 +1322,19 @@ const render: Step = async (data) => {
         console.log(`[video check] ${language}: ${checked.state}${checked.note ? ` · ${checked.note}` : ""}`);
         const kept = new Set(checked.props.shots.map((s) => s.media?.src));
         for (const m of finalMedia) if (m && !kept.has(job.url(m.file))) takenOut.add(m.file);
+        const shownFirst = new Set(props.shots.map((s) => s.media?.src));
+        // LEARNING: the next videos and the script project hear about it (docs/platform-checks.md).
+        if (checked.state === "fixed" || checked.state === "held" || checked.state === "warn") {
+          await rememberMistake(story.workspaceId, variant.id, {
+            at: new Date().toISOString(),
+            topic: story.topic.title,
+            language,
+            state: checked.state,
+            note: checked.note,
+            // Only pictures the check called wrong: an extra text that went takes no picture with it.
+            pictures: /wrong picture/.test(checked.note) ? [...new Set(finalMedia.flatMap((m) => (m && m.provider !== "mine" && shownFirst.has(job.url(m.file)) && !kept.has(job.url(m.file)) ? [`${m.provider}:${m.id}`] : [])))] : [],
+          });
+        }
         if (checked.state === "held") {
           const seen = visionRequests - visionBefore;
           await recordCosts(story.workspaceId, story.id, [{ provider: "gemini-vision", units: seen, unitType: "requests", usd: 0 }]);

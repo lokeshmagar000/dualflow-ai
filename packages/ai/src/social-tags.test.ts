@@ -1,7 +1,7 @@
 /** Owner ask 2026-12-23: 5 hashtags and our own handles in the posted text. Plain code, no AI calls. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { captionText, descriptionText, facebookCheck, followLine, postHashtags, shortDescription, videoTextFile } from "@dualflow/shared";
+import { captionText, descriptionText, followLine, platformChecks, postHashtags, shortDescription, videoTextFile } from "@dualflow/shared";
 
 const env = {};
 const off = { SOCIAL_TAGS: "off" };
@@ -60,9 +60,9 @@ test("SOCIAL_TAGS=off: 3 hashtags on a short and no handle line, also for a vide
 });
 
 test("Facebook check: the English @names do not make a Nepali caption look English", () => {
-  const item = facebookCheck({ language: "ne", hookLines: [], title: "100 गैँडा", description: `छोटो कुरा।\n\n${followLine("ne")}`, hashtags: postHashtags(ne.hashtags, "ne", env) });
+  const item = platformChecks({ language: "ne", hookLines: [], title: "100 गैँडा", description: `छोटो कुरा।\n\n${followLine("ne")}`, hashtags: postHashtags(ne.hashtags, "ne", env) }).facebook;
   assert.equal(item.items.find((i) => i.key === "fbLanguage")!.ok, true);
-  assert.equal(item.items.find((i) => i.key === "fbHashtags")!.ok, true);
+  assert.equal(item.items.find((i) => i.key === "fbClean")!.ok, true);
 });
 
 test("words that only count or measure are never a hashtag (#million, #धेरै, #मिटर were posted on 2026-12-25)", () => {

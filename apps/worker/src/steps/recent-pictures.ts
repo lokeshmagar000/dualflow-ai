@@ -5,6 +5,7 @@
  * Pictures of THIS story are allowed, so the Nepali and English videos can still share them.
  */
 import { prisma } from "@dualflow/db";
+import { MISTAKE_KEY, readRows, type Mistake } from "@dualflow/shared";
 
 export function noRepeatDays(): number {
   // An empty GitHub variable arrives as "": that means "not set" (30), not 0.
@@ -19,6 +20,31 @@ export function pictureIdOf(storageKey: string): number | null {
   if (!m) return null;
   const id = Number(m[2]);
   return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+/**
+ * LEARNING (2026-12-31): what the video check found in a finished video is kept. One row per finding, so the Nepali and
+ * the English video can save theirs at the same moment. Never stops a video.
+ */
+export async function rememberMistake(workspaceId: string, variantId: string, m: Mistake): Promise<void> {
+  const key = `${MISTAKE_KEY}${variantId}.${Date.now()}`;
+  try {
+    await prisma.appSetting.create({ data: { workspaceId, key, value: JSON.stringify(m) } });
+  } catch (err) {
+    console.warn(`[learning] could not save the mistake (${(err as Error).message.split("\n").at(-1)}).`);
+  }
+}
+
+/** Pictures that were wrong in an earlier video. They stay out for good, not only for 30 days. */
+export async function wrongPictureIds(workspaceId: string): Promise<Set<number>> {
+  try {
+    const rows = await prisma.appSetting.findMany({ where: { workspaceId, key: { startsWith: MISTAKE_KEY } }, select: { value: true } });
+    const ids = readRows<Mistake>(rows).flatMap((m) => (Array.isArray(m.pictures) ? m.pictures : [])).map(pictureIdOf);
+    return new Set(ids.filter((id): id is number => id !== null));
+  } catch (err) {
+    console.warn(`[learning] could not read the wrong pictures (${(err as Error).message.split("\n").at(-1)}).`);
+    return new Set();
+  }
 }
 
 /** Ids of the pictures used in the last NO_REPEAT_DAYS days by OTHER stories of this workspace. */
