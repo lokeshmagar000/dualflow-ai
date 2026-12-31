@@ -51,10 +51,18 @@ export function openScript(row: Pick<StoredScript, "code" | "data" | "lock">): S
 }
 
 /**
+ * How long the steps below may take together. Prisma's own limit is 5 seconds; on 30 December a slow database needed 6, and
+ * the script was not taken. Below the 60 seconds a dashboard page may run (scripts/page.tsx).
+ */
+const TAKE_LIMITS = { maxWait: 10_000, timeout: 30_000 };
+/** Prisma's code for a transaction that did not start or finish in time. */
+const TOO_SLOW = "P2028";
+
+/**
  * Makes one story (Nepali + English) from a script and queues its first step.
  * Null when another run took the script a moment ago: one script never becomes two stories.
  */
-export async function makeStoryFromScript(workspaceId: string, scriptId: string, actor = "worker"): Promise<{ id: string; title: string } | null> {
+export async function makeStoryFromScript(workspaceId: string, scriptId: string, actor = "worker", limits = TAKE_LIMITS): Promise<{ id: string; title: string } | null> {
   const row = await prisma.storedScript.findFirst({ where: { id: scriptId, workspaceId } });
   if (!row) return null;
   const script = openScript(row);
@@ -73,6 +81,11 @@ export async function makeStoryFromScript(workspaceId: string, scriptId: string,
     });
     await tx.storedScript.update({ where: { id: row.id }, data: { storyId: made.id } });
     return made;
+  }, limits).catch((err: { code?: string }) => {
+    if (err.code !== TOO_SLOW) throw err;
+    // Too late = everything is undone and the script still waits. Only when the last answer got lost it may be taken after all,
+    // so nothing is tried again here and the text sends the owner to the page first.
+    throw new Error("The database was too slow to start this script. Reload the Scripts page. If the script is still waiting there, try again in a minute.");
   });
   if (!story) return null;
   await recordStoryMade(workspaceId, story.id, actor);
