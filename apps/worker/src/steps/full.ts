@@ -11,7 +11,7 @@
 import { copyFile, link } from "node:fs/promises";
 import path from "node:path";
 import { findPersonPhotos, makeJobFolder, splitLongShots, type CommonsPhoto, type FoundMedia, type V2Text } from "@dualflow/video";
-import { personShareAlikeOn, type Language } from "@dualflow/shared";
+import { CHAPTERS_HEAD, personShareAlikeOn, type Language } from "@dualflow/shared";
 
 type Found = FoundMedia & { checked?: boolean };
 type Store = { dir: Promise<string>; used: Set<number>; items: Map<string, Promise<Found | null>> };
@@ -107,7 +107,6 @@ export function fullVideoExtras(research: unknown, text: Partial<V2Text> | null,
 
 /** "4:05", "12:30": how YouTube reads a chapter time. */
 const clock = (ms: number) => `${Math.floor(ms / 60_000)}:${String(Math.floor((ms % 60_000) / 1000)).padStart(2, "0")}`;
-const CHAPTERS_HEAD: Record<Language, string> = { ne: "भिडियोका भागहरू:", en: "Chapters:" };
 const FIRST_CHAPTER: Record<Language, string> = { ne: "सुरुवात", en: "Start" };
 /** YouTube shows chapters only from 0:00, with 3 or more of them, each 10 seconds or longer. */
 const MIN_CHAPTERS = 3;
@@ -123,7 +122,9 @@ export function withChapterTimes(description: string | null, research: unknown, 
   for (const c of chaptersFor(research, text, language)) {
     const ms = scenes.find((s) => s.order === c.firstOrder)?.startMs;
     if (!c.title || ms == null || durationMs - ms < MIN_CHAPTER_MS) continue;
-    if (ms - marks.at(-1)!.ms >= MIN_CHAPTER_MS) marks.push({ ms, title: c.title });
+    // A first chapter in the first seconds takes the place of "Start", so its title is not lost.
+    if (marks.length === 1 && ms < MIN_CHAPTER_MS && marks[0]!.title === FIRST_CHAPTER[language]) marks[0]!.title = c.title;
+    else if (ms - marks.at(-1)!.ms >= MIN_CHAPTER_MS) marks.push({ ms, title: c.title });
   }
   if (marks.length < MIN_CHAPTERS) return kept.join("\n\n");
   const list = [CHAPTERS_HEAD[language], ...marks.map((m) => `${clock(m.ms)} ${m.title}`)].join("\n");

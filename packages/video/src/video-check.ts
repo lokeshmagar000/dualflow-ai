@@ -226,8 +226,11 @@ async function askGemini(frames: { base64: string }[], instructions: string, sle
   throw new Error(last || "no answer");
 }
 
+/** `partial` = a part of the video got no answer, so "no fault" does not mean "ok". */
+export type SeenFaults = VideoFault[] & { partial?: boolean };
+
 /** Look at the finished video. Null = it could not be checked (never a reason to lose the video). */
-export async function lookAtVideo(file: string, props: V2Props, about: LookAt, dir: string, sleep = realSleep): Promise<VideoFault[] | null> {
+export async function lookAtVideo(file: string, props: V2Props, about: LookAt, dir: string, sleep = realSleep): Promise<SeenFaults | null> {
   try {
     const all = checkTimes(props);
     const frames = await videoFrames(file, all, dir, props.wide ? 960 : undefined);
@@ -250,7 +253,8 @@ export async function lookAtVideo(file: string, props: V2Props, about: LookAt, d
     const asked = Math.ceil(all.length / CHECK_FRAMES);
     // A part nobody looked at is not "ok": without a fault in the other parts the video counts as not checked.
     if (answered < asked && !faults.length) throw new Error(`${answered} of ${asked} parts answered: ${problem}`);
-    return faults;
+    if (answered < asked) console.warn(`[video check] ${answered} of ${asked} parts answered (${problem.slice(0, 120)})`);
+    return Object.assign(faults, answered < asked ? { partial: true } : {});
   } catch (err) {
     console.warn(`[video check] not checked (${(err as Error).message.split("\n")[0]!.slice(0, 160)})`);
     return null;
@@ -341,23 +345,27 @@ export type VideoCheckResult = {
 export async function checkAndFix(opts: {
   props: V2Props;
   mode: Exclude<VideoCheckMode, "off">;
-  look: (props: V2Props) => Promise<VideoFault[] | null>;
+  look: (props: V2Props) => Promise<SeenFaults | null>;
   render: (props: V2Props) => Promise<void>;
   /** Pictures nobody has to judge: your own ones, and the checked photos of a person (an AI cannot know who it is). */
   trusted?: (src: string) => boolean;
 }): Promise<VideoCheckResult> {
   const { props, mode, render } = opts;
-  const look = async (p: V2Props) =>
-    (await opts.look(p))?.filter((f) => f.kind !== "wrong_picture" || !opts.trusted?.(pictureAt(p, f.atMs) ?? "")) ?? null;
-  const found = await look(props);
+  const look = async (p: V2Props) => {
+    const seen = await opts.look(p);
+    const faults = seen?.filter((f) => f.kind !== "wrong_picture" || !opts.trusted?.(pictureAt(p, f.atMs) ?? "")) ?? null;
+    return { faults, partial: Boolean(seen?.partial) };
+  };
+  const PARTLY = "a part of the video was not checked: look at it yourself before you post";
+  const { faults: found, partial } = await look(props);
   if (!found) return { state: "unchecked", note: "the AI did not answer: look at it yourself before you post", props };
-  if (!found.length) return { state: "ok", note: "", props };
+  if (!found.length) return partial ? { state: "unchecked", note: PARTLY, props } : { state: "ok", note: "", props };
   if (mode === "warn") return { state: "warn", note: faultText(found), props };
   const fixed = withoutFaults(props, found);
   // Nothing to take out: ask once more, so one wrong answer of the AI never holds a video back.
   if (fixed) await render(fixed);
   const now = fixed ?? props;
-  const left = await look(now);
+  const { faults: left, partial: leftPartial } = await look(now);
   if (!left) {
     return fixed
       ? { state: "fixed", note: `taken out: ${faultText(found)}. The new video was not checked again`, props: now }
@@ -366,5 +374,6 @@ export async function checkAndFix(opts: {
   // Without a fix only a fault that BOTH looks saw counts.
   const real = fixed ? left : left.filter((f) => found.some((x) => x.kind === f.kind && x.atMs === f.atMs));
   if (real.length) return { state: "held", note: faultText(real), props: now };
-  return fixed ? { state: "fixed", note: `taken out: ${faultText(found)}`, props: now } : { state: "ok", note: "", props: now };
+  if (fixed) return { state: "fixed", note: `taken out: ${faultText(found)}${leftPartial ? `. After that, ${PARTLY}` : ""}`, props: now };
+  return leftPartial ? { state: "unchecked", note: PARTLY, props: now } : { state: "ok", note: "", props: now };
 }

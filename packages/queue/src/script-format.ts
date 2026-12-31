@@ -13,7 +13,7 @@
  */
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { compareValue, followLine, LANGUAGES, nepaliDigits, numbersIn, nepaliSpokenNumbers, postHashtags, postTextDigits, RETENTION_MAX_WORDS, RETENTION_MIN_WORDS, socialTagsOn, spokenNumbers, spokenWordCount, TITLE_MAX, titleLength, unsupportedNumbers, type Language } from "@dualflow/shared";
+import { compareValue, followLine, LANGUAGES, nepaliDigits, numbersIn, nepaliSpokenNumbers, postHashtags, postTextDigits, sameUnit, RETENTION_MAX_WORDS, RETENTION_MIN_WORDS, socialTagsOn, spokenNumbers, spokenWordCount, TITLE_MAX, titleLength, unsupportedNumbers, type Language } from "@dualflow/shared";
 
 export const SCRIPT_FORMAT = "dualflow-scripts/1";
 /** More than this in one paste is most likely a mistake. */
@@ -56,7 +56,7 @@ const Scene = z.object({
 
 const OneLanguage = z.object({
   title: text(5, 90),
-  description: text(20, 3000),
+  description: text(20, 1500),
   hashtags: z.array(text(2, 50)).min(2).max(10),
   thumbnail: text(2, 60),
   hookLines: z.array(text(2, 40)).min(1).max(2),
@@ -96,7 +96,7 @@ const Choice = z.object({ word: text(1, 40), label: text(1, 24) });
  * and may have graphics. A script without `video` is a short, so every script locked before stays as it was.
  */
 export const FULL_SCENES = { min: 24, max: 80 } as const;
-const SHORT_LIMITS = { scenes: 10, facts: 20, extraPictures: 12, cards: 3, emphasis: 16, description: 1500 } as const;
+const SHORT_LIMITS = { scenes: 10, facts: 20, extraPictures: 12, cards: 3, emphasis: 16 } as const;
 /** Shorter or longer than this is told: the plan is about 5 minutes. */
 const FULL_SECONDS = { min: 225, max: 510 } as const;
 /** Spoken words a second, from the checked lengths of our shorts. */
@@ -159,7 +159,6 @@ export const ScriptSchema = z.object({
   most("cards", SHORT_LIMITS.cards);
   for (const language of LANGUAGES) {
     if (s[language].emphasis.length > SHORT_LIMITS.emphasis) say(language, `emphasis: a short has at most ${SHORT_LIMITS.emphasis}`);
-    if (s[language].description.length > SHORT_LIMITS.description) say(language, `description: a short has at most ${SHORT_LIMITS.description} letters`);
   }
   if (s.chapters.length || s.graphics.length) say("chapters", 'chapters and graphics are only for a full video ("video": "full")');
   if (s.scenes.some((x) => x.purpose === "call_to_action")) say("scenes", "call_to_action is only for a full video");
@@ -335,6 +334,7 @@ function checkFull(s: StoreScript, claims: string[], errors: string[], warnings:
     if (g.ne.labels.length !== g.en.labels.length || g.values.length !== want) e(g.kind === "trip" ? "needs 2 labels and no values" : "needs one value for each label, in both languages");
     if (g.kind === "trip" && g.ne.labels.length !== 2) e("needs exactly 2 places");
     if (g.kind === "compare" && g.ne.labels.length > 3) e("has at most 3 bars");
+    if (g.kind === "compare" && !sameUnit(g.values.map((when) => ({ when })))) e("all values need the same unit, or the bars are wrong");
     for (const v of g.values) {
       const value = compareValue(v);
       if (value === null) e(`"${v}" is not a number`);
@@ -345,6 +345,10 @@ function checkFull(s: StoreScript, claims: string[], errors: string[], warnings:
       if (wrong.length) e(`${wrong.join(", ")} is not in the facts`);
     }
   });
+  // The chapter title covers the first seconds of its first scene.
+  for (const c of s.chapters) if (cards.has(c.scene) || taken.has(c.scene)) warnings.push(`scene ${c.scene} opens a chapter: its card or graphic may not be shown. Put it on the next scene`);
+  // What the owner copies keeps 3 lines (packages/shared/src/content-rules.ts), then the chapter times.
+  for (const language of LANGUAGES) if (s[language].description.split("\n").filter((l) => l.trim()).length > 3) warnings.push(`${language} description: only its first 3 lines are used`);
   const search = s.scenes.map((x) => x.picture.search.toLowerCase());
   search.forEach((q, i) => {
     if (i && q === search[i - 1]) warnings.push(`scene ${i + 1} searches the same picture as the scene before`);

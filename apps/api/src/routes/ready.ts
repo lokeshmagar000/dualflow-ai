@@ -19,7 +19,7 @@ import type { FastifyInstance } from "fastify";
 import archiver from "archiver";
 import { prisma, type Prisma } from "@dualflow/db";
 import { contentTypeFor, downloadUrlFor, fileExists, fileSize, readFile, readStream, storageDriver, storageLabel, storageProblem } from "@dualflow/storage";
-import { captionText, contentRules, descriptionText, titleText, requiredCredits, sourceLines, sourceLinks, sourcesLine, sourceNames, videoTextFile, type FactSource, shortDescription, GROWTH_CATEGORY, lessonsFrom, lessonText, pausedChecks, platformChecks, readRows, RESULT_KEY, RESULT_PLATFORMS, resultKey, whatItHad, type PlatformCheckInput, type ResultPlatform, type VideoResult, growthSeries, pinnedComment, postAtFor, seriesLabel, seriesPlaylist, slotOfDay, textDigits, postTextDigits, type Language } from "@dualflow/shared";
+import { captionText, chapterList, contentRules, descriptionText, titleText, requiredCredits, sourceLines, sourceLinks, sourcesLine, sourceNames, videoTextFile, type FactSource, shortDescription, GROWTH_CATEGORY, lessonsFrom, lessonText, pausedChecks, platformChecks, readRows, RESULT_KEY, RESULT_PLATFORMS, resultKey, whatItHad, type PlatformCheckInput, type ResultPlatform, type VideoResult, growthSeries, pinnedComment, postAtFor, seriesLabel, seriesPlaylist, slotOfDay, textDigits, postTextDigits, type Language } from "@dualflow/shared";
 import { HELD_MARK, personCheckNote, type PersonCheck, POLITICS_CATEGORY, politicsSeries, sourceName, THUMBNAIL_SIZE_NAMES, thumbnailKeyFor, type ThumbnailSizeName } from "@dualflow/shared";
 import { getDefaultWorkspace } from "../workspace";
 import { countTopics, filterTopics, pageOfTopic, readFilter } from "../ready-filter";
@@ -182,7 +182,7 @@ export function readyTextDigits<
 /** The text file put next to each video in the zip (CONTENT_RULES=v2): title, short description (no credits) and hashtags. */
 export function uploadText(v: { title: string | null; description: string | null; hashtags: string[]; comment?: string | null }): string {
   const tags = v.hashtags.map((h) => `#${h.replace(/^#/, "")}`).join(" ");
-  const parts = [`TITLE:\n${v.title ?? ""}`, `DESCRIPTION:\n${[shortDescription(v.description), requiredCredits(v.description)].filter(Boolean).join("\n\n")}`, `HASHTAGS:\n${tags}`];
+  const parts = [`TITLE:\n${v.title ?? ""}`, `DESCRIPTION:\n${[shortDescription(v.description), chapterList(v.description), requiredCredits(v.description)].filter(Boolean).join("\n\n")}`, `HASHTAGS:\n${tags}`];
   if (v.comment) parts.push(`PINNED COMMENT (post it, then pin it):\n${v.comment}`);
   return parts.join("\n\n") + "\n";
 }

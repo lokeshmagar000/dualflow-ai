@@ -735,7 +735,7 @@ const render: Step = async (data) => {
     const anotherView = async (name: string, seconds: number): Promise<FoundMedia | null> => {
       while (views.length) {
         const view = views[nextView % views.length]!;
-        const found = await findOnce(`subject-${nextView}`, [view], `${subject}, clearly visible as the main subject`, name, seconds);
+        const found = await findOnce(`subject-${nextView}-${view.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, [view], `${subject}, clearly visible as the main subject`, name, seconds);
         if (found) {
           console.log(`[pictures] ${language} shot ${at + 1}: another view of the subject ("${view}")`);
           nextView++;

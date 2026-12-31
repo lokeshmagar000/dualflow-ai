@@ -5,7 +5,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "@dualflow/db";
-import { claimNext, done, enqueue, fail, fullVideosInQueue, nextRunAfter, postpone, queueCounts } from "./index";
+import { claimNext, done, enqueue, fail, fullVideosInQueue, unfinishedFullVideos, nextRunAfter, postpone, queueCounts } from "./index";
 
 const skip = !process.env.DATABASE_URL && "DATABASE_URL not set";
 const story = `test-story-${Date.now()}`;
@@ -72,6 +72,13 @@ test("a normal run leaves a full video's steps alone, its own run takes them", {
     assert.equal(await claimNext({ skipFull: true }), null);
     assert.deepEqual(await queueCounts({ skipFull: true }), { readyNow: 0, later: 0, running: 0 });
     assert.equal(await nextRunAfter({ skipFull: true }), null);
+    // Only this story left alone (switched off, stopped in the middle): the same.
+    assert.equal(await claimNext({ skipStories: [long.id] }), null);
+    assert.deepEqual(await queueCounts({ skipStories: [long.id] }), { readyNow: 0, later: 0, running: 0 });
+    const variant = await prisma.variant.create({ data: { storyId: long.id, language: "ne", status: "GENERATING" } });
+    assert.deepEqual(await unfinishedFullVideos(ws.id), [long.id]);
+    await prisma.variant.update({ where: { id: variant.id }, data: { outputKey: "x/video.mp4" } }); // a remake of a finished one
+    assert.deepEqual(await unfinishedFullVideos(ws.id), []);
     // A short behind it is made at once.
     await enqueue("render", { storyId: short.id, variantId: `${short.id}-ne`, run: 1 });
     const first = (await claimNext({ skipFull: true }))!;

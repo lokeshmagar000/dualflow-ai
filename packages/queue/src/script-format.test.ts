@@ -164,6 +164,9 @@ test("full video: what is refused", () => {
   assert.match(errors((s) => (s.chapters[2].scene = 80)), /scene 80, which is not there/);
   const bars = (value: string) => (s: Record<string, any>) => (s.graphics = [{ scene: 6, kind: "compare", values: [value, value], ne: { title: "तुलना", labels: ["क", "ख"] }, en: { title: "Compare", labels: ["A", "B"] } }]);
   assert.match(errors(bars("987654")), /987654 is not in the facts/);
+  assert.match(errors((s) => { bars("1")(s); s.graphics[0].values = ["900 m", "2 km"]; }), /the same unit/);
+  // The chapter title would cover it: only a warning.
+  assert.match(checkScript(fullScript((s) => (s.graphics[0].scene = 15))).warnings.join("\n"), /scene 15 opens a chapter/);
   assert.match(errors((s) => (s.graphics.push(s.graphics[0]))), /already has a card or a graphic/);
   // Too few scenes for a full video, or the parts of a full video in a short: not read at all.
   assert.throws(() => fullScript((s) => (s.scenes = s.scenes.slice(0, 12))), /24 to 80 scenes/);
