@@ -1,7 +1,7 @@
 /** FACEBOOK CHECK and YOUTUBE CHECK: the text and the length of a finished short, in plain code. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { devanagariLetterShare, hookProblem, platformChecks, type PlatformCheckInput } from "@dualflow/shared";
+import { descriptionBody, devanagariLetterShare, hookProblem, platformChecks, type PlatformCheckInput } from "@dualflow/shared";
 
 /** A video that was really made on 2026-12-31. The first Facebook check gave it 3/5 because it has no number. */
 const yak: PlatformCheckInput = {
@@ -81,4 +81,12 @@ test("a paused point does not count, but a real fault can not be paused", () => 
 test("Devanagari share counts letters only", () => {
   assert.equal(devanagariLetterShare("123 !!"), 0);
   assert.ok(devanagariLetterShare("नेपाल Nepal") > 0.4);
+});
+
+test("an approved description that also has the title's words in it is posted, a bare repeat is not", () => {
+  const title = "Whose Milk Is in Yak Cheese?";
+  const own = "Sherpas call the male a yak and the female a nak. Nepal's yak cheese is made from the milk of the nak and the chauri.";
+  const body = (description: string) => descriptionBody({ title, description }, { language: "en", format: "SHORT", env: {} });
+  assert.ok(body(own).startsWith(own));
+  assert.ok(!body("Whose milk is in the yak cheese of Nepal?").includes("Whose milk"));
 });
