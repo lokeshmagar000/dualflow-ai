@@ -4,11 +4,14 @@
  * useActionState shows "Saving…" / "Starting…" while waiting, then the server's answer.
  */
 import { useActionState, useState } from "react";
-import { generateNow, setAutoMode, type AutoState } from "@/app/(dashboard)/ideas/auto-actions";
+import { generateNow, setAutoMode, setEnglish, type AutoState } from "@/app/(dashboard)/ideas/auto-actions";
 import { IconBolt } from "./icons";
 
-export function AutoSwitch({ enabled }: { enabled: boolean }) {
-  const [state, action, pending] = useActionState<AutoState, FormData>(setAutoMode, {});
+export const AutoSwitch = ({ enabled }: { enabled: boolean }) => <Switch enabled={enabled} save={setAutoMode} on="Auto mode is on" off="Auto mode is off" />;
+export const EnglishSwitch = ({ enabled }: { enabled: boolean }) => <Switch enabled={enabled} save={setEnglish} on="English is on" off="English is on hold" />;
+
+function Switch({ enabled, save, on, off }: { enabled: boolean; save: typeof setAutoMode; on: string; off: string }) {
+  const [state, action, pending] = useActionState<AutoState, FormData>(save, {});
   return (
     <form action={action} className="flex flex-col gap-1">
       {/* Pressing the switch sends the OPPOSITE of the current value. */}
@@ -23,7 +26,7 @@ export function AutoSwitch({ enabled }: { enabled: boolean }) {
         <span className={`relative inline-flex h-5 w-10 shrink-0 rounded-full border transition-colors ${enabled ? "border-transparent bg-ok" : "border-fg3 bg-transparent"}`}>
           <span className={`absolute top-1/2 h-3.5 w-3.5 -translate-y-1/2 rounded-full transition-all ${enabled ? "left-[22px] bg-surface" : "left-[3px] bg-fg3"}`} />
         </span>
-        <span className="font-semibold">{pending ? "Saving…" : enabled ? "Auto mode is on" : "Auto mode is off"}</span>
+        <span className="font-semibold">{pending ? "Saving…" : enabled ? on : off}</span>
       </button>
       {state.message && <span role="status" className={`text-xs ${state.ok ? "text-ok" : "text-bad"}`}>{state.message}</span>}
     </form>

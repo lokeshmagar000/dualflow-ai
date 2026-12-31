@@ -41,8 +41,8 @@
  * (it can never finish): it is marked as failed so it stops blocking new videos.
  */
 import { prisma, recordStoryMade, shortStoriesMadeSince } from "@dualflow/db";
-import { enqueue, isResting, makeStoryFromScript, nextScript, openScript, scriptProblem, scriptStoreOn, waitingScripts } from "@dualflow/queue";
-import { GEMINI_REQUESTS_PER_STORY, GROWTH_CATEGORY, JOB_NAMES, LANGUAGES, onSubjectOn } from "@dualflow/shared";
+import { enqueue, isResting, makeStoryFromScript, nextScript, openScript, scriptProblem, scriptStoreOn, videoLanguages, waitingScripts } from "@dualflow/queue";
+import { GEMINI_REQUESTS_PER_STORY, GROWTH_CATEGORY, JOB_NAMES, onSubjectOn } from "@dualflow/shared";
 import { stockProvider } from "@dualflow/video";
 import { aiProvider, currentQuotaDayStart, firstUsable, geminiCounted, nextQuotaReset, RECENT_TOPICS, suggestTopic, testTopicsForTurn, topicNotes, turnTitles } from "@dualflow/ai";
 import { calendarNote, growthSettings, nextSeriesEpisode, WORLD_SERIES } from "./growth-topic";
@@ -317,7 +317,7 @@ async function main() {
         topicId: topic.id,
         format: "SHORT",
         status: "GENERATING",
-        variants: { create: LANGUAGES.map((language) => ({ language })) },
+        variants: { create: (await videoLanguages(workspace.id)).map((language) => ({ language })) },
       },
     });
     await prisma.topic.update({ where: { id: topic.id }, data: { status: "USED" } });

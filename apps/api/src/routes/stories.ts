@@ -1,14 +1,15 @@
 import type { FastifyInstance } from "fastify";
 import { prisma } from "@dualflow/db";
-import { createStorySchema, JOB_NAMES, LANGUAGES } from "@dualflow/shared";
+import { createStorySchema, JOB_NAMES } from "@dualflow/shared";
 import { buildCues, type WordTiming } from "@dualflow/voice";
 import { contentTypeFor, deleteFile, downloadUrlFor, fileExists, listFiles, readFile } from "@dualflow/storage";
+import { videoLanguages } from "@dualflow/queue";
 import { enqueue } from "../queue";
 import { triggerQuietly } from "../github";
 import { getDefaultWorkspace } from "../workspace";
 
 /** What a page says after a full video was started. */
-export const FULL_STARTED = "Started. The full video (4-5 minutes, Nepali + English) and its 2-3 shorts are ready in about 1 to 4 hours, on Ready to upload.";
+export const FULL_STARTED = "Started. The full video (4-5 minutes) and its 2-3 shorts are ready in about 1 to 4 hours, on Ready to upload.";
 
 /**
  * Start GitHub for one story. A full video has its own long run (full_video=resume, up to 300 minutes):
@@ -20,7 +21,7 @@ export async function startStoryRun(format: "SHORT" | "LONG", log: { warn: (msg:
   return r.started ? { ...r, message: FULL_STARTED } : r;
 }
 
-/** Turn an idea into a story with TWO videos (Nepali + English) and queue its first step (research). */
+/** Turn an idea into a story, one video per language in use (packages/queue/src/languages.ts), and queue its first step (research). */
 export async function makeStory(workspaceId: string, topicId: string, format: "SHORT" | "LONG") {
   const story = await prisma.story.create({
     data: {
@@ -29,7 +30,7 @@ export async function makeStory(workspaceId: string, topicId: string, format: "S
       format,
       status: "GENERATING",
       // One variant per language, created together.
-      variants: { create: LANGUAGES.map((language) => ({ language })) },
+      variants: { create: (await videoLanguages(workspaceId)).map((language) => ({ language })) },
     },
     include: { variants: true },
   });
@@ -196,7 +197,7 @@ export async function storyRoutes(app: FastifyInstance) {
   });
 
   /**
-   * Turn a topic into a Story with TWO variants (Nepali + English),
+   * Turn a topic into a Story with one variant per language in use,
    * then queue the first pipeline step (research).
    */
   app.post("/stories", async (req, reply) => {

@@ -5,7 +5,7 @@
  * Used by the "Pipeline" workflow when you tick "Remake the newest video".
  */
 import { prisma } from "@dualflow/db";
-import { enqueue } from "@dualflow/queue";
+import { enqueue, inUse, videoLanguages } from "@dualflow/queue";
 import { JOB_NAMES } from "@dualflow/shared";
 
 async function main() {
@@ -20,7 +20,7 @@ async function main() {
   }
   // Remove the finished render jobs, so the same jobs can be queued again.
   await prisma.pipelineJob.deleteMany({ where: { storyId: story.id, step: JOB_NAMES.render } });
-  for (const v of story.variants.filter((v) => v.voiceovers.length > 0)) {
+  for (const v of inUse(story.variants.filter((v) => v.voiceovers.length > 0), await videoLanguages(story.workspaceId))) {
     await prisma.variant.update({ where: { id: v.id }, data: { status: "GENERATING" } });
     await enqueue(JOB_NAMES.render, { storyId: story.id, variantId: v.id, run: story.run });
   }

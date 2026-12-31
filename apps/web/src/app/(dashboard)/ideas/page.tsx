@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { api, type AutoStatus, type GrowthStatus, type PoliticsStatus, type Topic } from "@/lib/api";
 import { ApiError, Card, FoldCard, Notice, PageHeader, StatusBadge } from "@/components/ui";
-import { AutoSwitch, GenerateNowButton } from "@/components/AutoControls";
+import { AutoSwitch, EnglishSwitch, GenerateNowButton } from "@/components/AutoControls";
 import { PoliticsGenerateNow, PoliticsSeriesForm, PoliticsSwitch } from "@/components/PoliticsControls";
 import { GrowthSeriesForm, GrowthSwitch } from "@/components/SeriesControls";
 import { ActionButton } from "@/components/ActionButton";
@@ -127,12 +127,22 @@ function AutoCard({ auto }: { auto: AutoStatus }) {
         <div className="min-w-[15rem] max-w-2xl flex-1">
           <h2 className="text-[17px] font-semibold leading-6">Automatic videos</h2>
           <p className="mt-0.5 text-fg2">
-            {auto.perDay} {auto.perDay === 1 ? "story" : "stories"} every night at 1:05 and 1:35 AM Nepal time, plus one full video every Friday morning.
+            {auto.perDay} {auto.perDay === 1 ? "story" : "stories"} every night at 1:05 and 1:35 AM Nepal time, plus at most 2 full videos a month, on a Friday morning.
           </p>
           <p className="mt-0.5 text-[13px] text-fg3">Never more than {auto.perDay} short videos a day: Generate now counts too, and deleting a video does not make room for a new one.</p>
         </div>
         <AutoSwitch enabled={auto.enabled} />
       </div>
+
+      {auto.languages && (
+        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-stroke p-4 sm:px-5">
+          <div className="min-w-[15rem] max-w-2xl flex-1">
+            <h3 className="font-semibold">{auto.languages.includes("en") ? "Nepali and English videos" : "Nepali videos only"}</h3>
+            <p className="mt-0.5 text-[13px] text-fg3">For every new short and full video. Videos that are already made stay, and the English channels stay connected.</p>
+          </div>
+          <EnglishSwitch enabled={auto.languages.includes("en")} />
+        </div>
+      )}
 
       {auto.paused && (
         <div className="px-4 sm:px-5">

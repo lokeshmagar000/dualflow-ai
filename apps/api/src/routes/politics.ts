@@ -96,7 +96,7 @@ export async function politicsRoutes(app: FastifyInstance) {
     const name = wanted === "auto" ? "the next series" : politicsSeries(wanted)!.nameEn;
     return {
       ...result,
-      message: `Started ${name}! It reads real sources first, then makes the Nepali + English videos. They appear on Ready to upload in about 15-20 minutes and wait for your approval.`,
+      message: `Started ${name}! It reads real sources first, then makes the video. It appears on Ready to upload in about 15-20 minutes and waits for your approval.`,
     };
   });
 }

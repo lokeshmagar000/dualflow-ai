@@ -3,6 +3,7 @@
  *
  *   GET  /auto              Auto mode on/off, next run times, AI-picked topics
  *   POST /auto              { enabled: true | false } = the Auto mode switch
+ *   POST /auto/english      { on: true | false } = English videos too, or Nepali only (packages/queue/src/languages.ts)
  *   POST /auto/generate-now the "Generate now" button: starts a run that makes one video now
  *                           { format: "short" (default) | "full" }
  *   POST /auto/tick         backup timer: starts a run when a night video is missing (src/backup-timer.ts)
@@ -16,7 +17,7 @@ import { githubKey, githubRepo, githubRunConfigured, latestPipelineRuns, pipelin
 import { getDefaultWorkspace } from "../workspace";
 import { backupTick, startOfLocalDay } from "../backup-timer";
 import { currentQuotaDayStart, geminiCounted, nextQuotaReset } from "@dualflow/ai";
-import { scriptStoreOn, STORE_ORDER, waitingScripts } from "@dualflow/queue";
+import { languagesText, scriptStoreOn, setEnglishVideos, STORE_ORDER, videoLanguages, waitingScripts } from "@dualflow/queue";
 import { GEMINI_REQUESTS_PER_STORY } from "@dualflow/shared";
 import { readSettings } from "./ai-settings";
 import { FULL_STARTED, makeStory, startStoryRun } from "./stories";
@@ -95,7 +96,7 @@ async function autoRule(workspaceId: string) {
 export async function autoRoutes(app: FastifyInstance) {
   app.get("/auto", async () => {
     const ws = await getDefaultWorkspace();
-    const [rule, paused, aiTopics, waitingIdeas, storeOn, scriptsLeft, nextScripts, github] = await Promise.all([
+    const [rule, paused, aiTopics, waitingIdeas, storeOn, scriptsLeft, nextScripts, github, languages] = await Promise.all([
       autoRule(ws.id),
       prisma.budget.findFirst({ where: { workspaceId: ws.id, paused: true } }),
       prisma.topic.findMany({
@@ -109,9 +110,11 @@ export async function autoRoutes(app: FastifyInstance) {
       waitingScripts(ws.id),
       prisma.storedScript.findMany({ where: { workspaceId: ws.id, status: "WAITING" }, orderBy: STORE_ORDER, take: Number(process.env.AUTO_STORIES_PER_DAY ?? 2), select: { topic: true } }),
       githubKey(),
+      videoLanguages(ws.id),
     ]);
     return {
       enabled: rule ? rule.enabled : true,
+      languages, // ["ne"] = English is on hold
       paused: Boolean(paused), // the kill switch on the Costs page stops everything
       perDay: Number(process.env.AUTO_STORIES_PER_DAY ?? 2),
       nextRuns: nextRuns().map((d) => d.toISOString()),
@@ -136,6 +139,15 @@ export async function autoRoutes(app: FastifyInstance) {
     else await prisma.automationRule.create({ data: { workspaceId: ws.id, cron: "15 20,22 * * *", dailyLimit: 2, enabled } });
     await prisma.auditLog.create({ data: { workspaceId: ws.id, actor: "owner", action: enabled ? "auto.on" : "auto.off" } });
     return { enabled };
+  });
+
+  app.post<{ Body: { on?: boolean } | null }>("/auto/english", async (req, reply) => {
+    const on = req.body?.on;
+    if (typeof on !== "boolean") return reply.code(400).send({ error: "Say on: true or on: false." });
+    const ws = await getDefaultWorkspace();
+    const languages = await setEnglishVideos(ws.id, on);
+    await prisma.auditLog.create({ data: { workspaceId: ws.id, actor: "owner", action: on ? "english.on" : "english.off" } });
+    return { languages };
   });
 
   // Called by /healthz and by opening dashboard pages. Never fails the caller.
@@ -177,8 +189,9 @@ export async function autoRoutes(app: FastifyInstance) {
       const run = await triggerPipelineRun(undefined, { full_video: "now" });
       return run.started ? { ...run, message: `${FULL_STARTED} The AI picks the topic.` } : reply.code(409).send(run);
     }
+    const videos = languagesText(await videoLanguages(ws.id));
     const result = await triggerPipelineRun(undefined, { auto_now: "true" });
     if (!result.started) return reply.code(409).send(result);
-    return { ...result, message: `Started! ${fromStore ? "It makes the Nepali + English videos from your next script" : "The AI picks a topic and makes the Nepali + English videos"}. They appear on Ready to upload in about 15-20 minutes.` };
+    return { ...result, message: `Started! ${fromStore ? `It makes the ${videos} from your next script` : `The AI picks a topic and makes the ${videos}`}. Look at Ready to upload in about 15-20 minutes.` };
   });
 }

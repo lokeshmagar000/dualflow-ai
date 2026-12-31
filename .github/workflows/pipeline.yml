@@ -3,7 +3,7 @@
 # It starts:
 #   - by itself every night at about 1:05 AM and 1:35 AM Nepal time (schedule), so both
 #     night videos are READY BY 3 AM. Each run adds one AUTOMATIC story = one Nepali
-#     video + one English video (your unused ideas first, otherwise the AI picks a topic),
+#     video, plus an English one when English is on (Ideas page) (your unused ideas first, otherwise the AI picks a topic),
 #     up to AUTO_STORIES_PER_DAY a day (default 2).
 #     Finished videos wait on the dashboard's "Ready to upload" page for you to download.
 #     GitHub sometimes skips a scheduled run when it is busy, so there are two backup
@@ -15,7 +15,7 @@
 #     Nepal it starts "Night video 1/2 (backup timer)" here if that video is still missing.
 #     A catch-up run at 2:15 PM Nepal (just after the free Gemini limit resets) finishes
 #     videos that had to wait for the limit. It adds no new story.
-#   - once a WEEK, Thursday 9:50 PM Nepal: the weekly FULL VIDEO (4-5 min, 16:9) + 2-3 shorts
+#   - Thursday 9:50 PM Nepal, at most TWICE A MONTH: the FULL VIDEO (4-5 min, 16:9) + 2-3 shorts
 #     cut from it, ready on Friday morning (full_video=auto: the AI picks a deep Nepal topic).
 #     If GitHub skips it, the dashboard's backup timer starts it on Friday 2-6 AM Nepal.
 #     It does not count toward the 2 short videos a day.
@@ -46,7 +46,7 @@ on:
   workflow_dispatch:
     inputs:
       topic:
-        description: "Your own idea (optional). Makes one story about it in Nepali + English."
+        description: "Your own idea (optional). Makes one story about it."
         type: string
         default: ""
       auto_now:
@@ -86,9 +86,9 @@ on:
         type: string
         default: ""
       full_languages:
-        description: "Full video: languages (ne,en = Nepali + English; ne = Nepali only)"
+        description: "Full video: languages (empty = your choice on the Ideas page; ne = Nepali only; ne,en = Nepali + English)"
         type: string
-        default: "ne,en"
+        default: ""
   # No "push" test runs any more: each one made a practice story that used up the free
   # Gemini requests meant for your night videos (and then blocked them). To test a branch,
   # use "Run workflow" on that branch with "Add a practice story" ticked.
@@ -352,7 +352,7 @@ jobs:
         if: inputs.full_video || github.event.schedule == '5 16 * * 4'
         run: pnpm --filter @dualflow/worker full-video
         env:
-          # The weekly timer has no form: "auto" = the AI picks the topic (once a week only).
+          # The weekly timer has no form: "auto" = the AI picks the topic (at most 2 a month, two weeks apart).
           FULL_TOPIC: ${{ github.event.schedule == '5 16 * * 4' && 'auto' || inputs.full_video }}
           FULL_SOURCES: ${{ inputs.full_sources }}
           FULL_LANGUAGES: ${{ inputs.full_languages }}

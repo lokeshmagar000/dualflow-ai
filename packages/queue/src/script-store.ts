@@ -8,8 +8,9 @@
  * More: docs/script-store.md
  */
 import { prisma, recordStoryMade, type Prisma, type StoredScript } from "@dualflow/db";
-import { JOB_NAMES, LANGUAGES } from "@dualflow/shared";
+import { JOB_NAMES } from "@dualflow/shared";
 import { enqueue } from "./index";
+import { videoLanguages } from "./languages";
 import { lockOf, ScriptSchema, type StoreScript } from "./script-format";
 
 /** Marks the topics that came from the store. */
@@ -59,13 +60,14 @@ const TAKE_LIMITS = { maxWait: 10_000, timeout: 30_000 };
 const TOO_SLOW = "P2028";
 
 /**
- * Makes one story (Nepali + English) from a script and queues its first step.
+ * Makes one story (in the languages in use, languages.ts) from a script and queues its first step.
  * Null when another run took the script a moment ago: one script never becomes two stories.
  */
 export async function makeStoryFromScript(workspaceId: string, scriptId: string, actor = "worker", limits = TAKE_LIMITS): Promise<{ id: string; title: string } | null> {
   const row = await prisma.storedScript.findFirst({ where: { id: scriptId, workspaceId } });
   if (!row) return null;
   const script = openScript(row);
+  const languages = await videoLanguages(workspaceId);
   const story = await prisma.$transaction(async (tx) => {
     // Only the first caller changes the row; the second one finds nothing to change.
     const taken = await tx.storedScript.updateMany({
@@ -77,7 +79,7 @@ export async function makeStoryFromScript(workspaceId: string, scriptId: string,
       data: { workspaceId, title: script.topic, source: "MANUAL", status: "USED", category: SCRIPT_STORE_CATEGORY, series: script.kind },
     });
     const made = await tx.story.create({
-      data: { workspaceId, topicId: topic.id, format: "SHORT", status: "GENERATING", variants: { create: LANGUAGES.map((language) => ({ language })) } },
+      data: { workspaceId, topicId: topic.id, format: "SHORT", status: "GENERATING", variants: { create: languages.map((language) => ({ language })) } },
     });
     await tx.storedScript.update({ where: { id: row.id }, data: { storyId: made.id } });
     return made;

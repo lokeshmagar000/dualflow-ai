@@ -38,7 +38,7 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
 
   return (
     <>
-      <PageHeader title="All videos" subtitle="Every topic with its Nepali and English video. Open one for the script, voice and research." />
+      <PageHeader title="All videos" subtitle="Every topic with its videos. Open one for the script, voice and research." />
 
       <Tabs label="Filter" items={[
         { href: "/content", label: "All", count: stories.length, active: !only },

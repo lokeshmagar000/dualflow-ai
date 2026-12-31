@@ -65,7 +65,7 @@ export async function changeScript(_prev: ActionResult, formData: FormData): Pro
   return { ok: true };
 }
 
-/** Makes the Nepali + English videos of one script now. */
+/** Makes the video(s) of one script now. */
 export async function makeScript(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   let github: { started: boolean; message: string };
   try {
@@ -77,7 +77,7 @@ export async function makeScript(_prev: ActionResult, formData: FormData): Promi
   refresh();
   revalidatePath("/content");
   if (!github.started) return { message: github.message };
-  return { ok: true, message: "Started. Both videos are ready in about 15-20 minutes." };
+  return { ok: true, message: "Started. Ready in about 15-20 minutes." };
 }
 
 /** "Start" under "Being made": GitHub did not start the first time (for example an expired key). */
