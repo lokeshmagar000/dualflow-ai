@@ -439,6 +439,7 @@ export type GithubKey = { state: "ok" | "missing" | "refused" | "unknown"; expir
 
 export interface AutoStatus {
   enabled: boolean; // the Auto mode switch
+  languages?: ("ne" | "en")[]; // the videos a new story gets; ["ne"] = English on hold. Older API: missing
   paused: boolean; // kill switch on the Costs page
   perDay: number;
   nextRuns: string[]; // next scheduled run times (ISO)

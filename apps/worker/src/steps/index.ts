@@ -290,8 +290,10 @@ const script: Step = async (data) => {
   const numberFree = checkedShort && !storyNumber?.lead;
   if (numberFree) console.log(`[numbers] ${variant.language}: the topic has no number of its own, the opening is free`);
   else if (storyNumber) console.log(`[numbers] ${variant.language}: the story's number is ${storyNumber.lead} ("${storyNumber.claim}")`);
-  // This script + one longer version, with the usual requests kept for the other language.
-  const mayAskLonger = await assertGeminiQuota(story.workspaceId, 2 + GEMINI_REQUESTS_KEPT).then(() => true, () => false);
+  // This script + one longer version, with the usual requests kept for the other language (only a spare when there is none).
+  const others = await prisma.variant.count({ where: { storyId: story.id, id: { not: variant.id } } });
+  const requestsKept = others ? GEMINI_REQUESTS_KEPT : 1;
+  const mayAskLonger = await assertGeminiQuota(story.workspaceId, 2 + requestsKept).then(() => true, () => false);
   const { script, costs } = await writeScript({
     mayAskLonger,
     language: variant.language as Language,
@@ -346,7 +348,7 @@ const script: Step = async (data) => {
     // Nothing has to be kept for the other language when its script is already written (on 2026-12-25 the Nepali fix was
     // skipped to save requests for an English script that was finished).
     const otherWritten = (await prisma.scene.count({ where: { variant: { storyId: story.id, id: { not: variant.id } } } })) > 0;
-    const mayAsk = await assertGeminiQuota(story.workspaceId, 1 + (otherWritten ? 0 : GEMINI_REQUESTS_KEPT)).then(() => true, () => false);
+    const mayAsk = await assertGeminiQuota(story.workspaceId, 1 + (otherWritten ? 0 : requestsKept)).then(() => true, () => false);
     if (mayAsk) {
       const fixCosts = await fixScriptNumbers(script, variant.language as Language, claims, script, storyNumber);
       if (fixCosts.length) await recordCosts(story.workspaceId, story.id, fixCosts);

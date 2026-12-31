@@ -17,6 +17,19 @@ export async function setAutoMode(_prev: AutoState, formData: FormData): Promise
   return { ok: true, message: enabled ? "Auto mode is ON." : "Auto mode is OFF. No new night videos." };
 }
 
+/** English videos too, or Nepali only (English on hold). */
+export async function setEnglish(_prev: AutoState, formData: FormData): Promise<AutoState> {
+  const on = formData.get("enabled") === "true";
+  try {
+    await api("/auto/english", { method: "POST", body: JSON.stringify({ on }) });
+  } catch (e) {
+    return { message: problemText(e) };
+  }
+  revalidatePath("/ideas");
+  revalidatePath("/");
+  return { ok: true, message: on ? "New stories get a Nepali and an English video." : "New stories get only a Nepali video." };
+}
+
 /** The "Generate now" button: a short video, or a full one (format = "full"). */
 export async function generateNow(_prev: AutoState, formData: FormData): Promise<AutoState> {
   const format = formData.get("format") === "full" ? "full" : "short";

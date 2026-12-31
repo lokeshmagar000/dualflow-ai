@@ -1,5 +1,5 @@
 /**
- * FULL VIDEO: adds ONE 4-5 minute video (wide 16:9, for YouTube) to the queue, in Nepali and English.
+ * FULL VIDEO: adds ONE 4-5 minute video (wide 16:9, for YouTube) to the queue, in the languages in use (Ideas page).
  * After the full video is made, the render step also cuts 2-3 shorts out of it (no extra AI cost).
  *
  * Used by the "Pipeline" workflow ("Run workflow" -> "Full video: topic").
@@ -10,19 +10,19 @@
  *                   (only the url is needed). With sources, the video gets the NEWS look
  *                   (news bar, headline/trip/flag cards, real photos of the leaders) and the
  *                   neutral news rules, like the Nepal News & Politics series.
- *   FULL_LANGUAGES  "ne,en" (default), or "ne" for Nepali only
+ *   FULL_LANGUAGES  "ne,en" or "ne", for this video only (empty = the choice on the Ideas page)
  *   FULL_TOPIC=resume  finish a full video whose run was stopped (no new story, no new AI writing)
  *   FULL_TOPIC=remake <story id>  make that story's videos again (Ready page "Remake" button)
  *   FULL_TOPIC=now     the "Generate now" button with "Full video" chosen: the AI picks a deep Nepal topic.
  *                      Works with Auto mode off and when this week's full video was already made.
  *   FULL_TOPIC=auto    the WEEKLY full video (Thursday night timer, owner's plan 2026-12-07):
  *                      your oldest waiting idea, otherwise the AI picks a deep Nepal topic.
- *                      It does nothing when a full video was already made in the last 3 days,
+ *                      At most 2 a month, two weeks apart (packages/queue/src/full-schedule.ts). It does nothing
  *                      when Auto mode is off, or when the kill switch is on.
  */
 import { prisma, Prisma } from "@dualflow/db";
-import { enqueue } from "@dualflow/queue";
-import { JOB_NAMES, LANGUAGES, POLITICS_CATEGORY, type Language } from "@dualflow/shared";
+import { enqueue, fullVideoWaitsNow, inUse, readLanguages, videoLanguages } from "@dualflow/queue";
+import { JOB_NAMES, POLITICS_CATEGORY } from "@dualflow/shared";
 import { AIQuotaError, isPermanentError, RECENT_TOPICS, suggestTopic, topicNotes, type TopicSource } from "@dualflow/ai";
 import { applyDashboardAiChoice } from "./ai-choice";
 import { personFirstCheck } from "./person-first";
@@ -38,12 +38,6 @@ export function parseSources(text: string): TopicSource[] {
     out.push({ url, publisher: publisher || host, title: title || publisher || host, ...(date ? { publishedAt: date } : {}) });
   }
   return out.slice(0, 12);
-}
-
-/** "ne,en" -> ["ne", "en"]; anything unknown is ignored; nothing valid = both. */
-export function parseLanguages(text: string | undefined): Language[] {
-  const picked = (text ?? "").split(/[\s,]+/).filter((l): l is Language => (LANGUAGES as readonly string[]).includes(l));
-  return picked.length ? [...new Set(picked)] : [...LANGUAGES];
 }
 
 /**
@@ -67,7 +61,8 @@ async function resume() {
 async function remake(storyId: string) {
   const story = await prisma.story.findUnique({ where: { id: storyId }, include: { variants: { include: { voiceovers: { take: 1 } } } } });
   if (!story) throw new Error(`Remake: story ${storyId} was not found.`);
-  const variants = story.variants.filter((v) => v.voiceovers.length > 0);
+  // English on hold: only the Nepali video is made again.
+  const variants = inUse(story.variants.filter((v) => v.voiceovers.length > 0), await videoLanguages(story.workspaceId));
   if (variants.length === 0) throw new Error("Remake: this story has no voice yet, so there is nothing to remake.");
   // Old render steps out, so the same steps can be queued again.
   await prisma.pipelineJob.deleteMany({ where: { storyId, step: JOB_NAMES.render } });
@@ -80,13 +75,8 @@ async function remake(storyId: string) {
   await prisma.$disconnect();
 }
 
-/**
- * May the weekly full video start? `alive` = full videos of the last 3 days that did not fail,
- * `tries` = weekly full videos started in the last 3 days. One failed try gets one retry.
- */
-export function weeklyMayStart(alive: number, tries: number): boolean {
-  return alive === 0 && tries < 2;
-}
+/** Automatic full videos started in the last 3 days: one failed try gets one retry. */
+export const MAX_TRIES = 2;
 
 /** Extra instructions for the AI when it picks the weekly full video's topic. */
 export const WEEKLY_FULL_BRIEF =
@@ -109,17 +99,17 @@ async function weeklyTopic(workspaceId: string): Promise<{ title: string; notes:
     console.log("Automation is paused (kill switch on the Costs page): no weekly full video.");
     return null;
   }
-  // GitHub's timer and the dashboard's Friday backup can both fire: only one full video a week.
+  // GitHub's timer and the dashboard's Friday backup can both fire: at most 2 full videos a month, two weeks apart.
   // A full video that FAILED this week (18 Dec: its research stopped) gets ONE more try with a new topic.
   const since = new Date(Date.now() - 3 * 24 * 60 * 60_000);
-  const [recentFull, made] = await Promise.all([
-    prisma.story.count({ where: { workspaceId, format: "LONG", createdAt: { gte: since }, status: { not: "FAILED" } } }),
+  const [waits, made] = await Promise.all([
+    fullVideoWaitsNow(workspaceId),
     prisma.auditLog.count({ where: { workspaceId, action: "full.weekly_made", createdAt: { gte: since } } }),
   ]);
-  if (!weeklyMayStart(recentFull, made)) {
+  if (waits || made >= MAX_TRIES) {
     console.log(
-      recentFull > 0
-        ? "This week's full video was already made or is being made (last 3 days). Nothing to add."
+      waits
+        ? `No automatic full video now: ${waits}. Nothing to add.`
         : "This week's full video failed twice already (see its reason on the Content page). Nothing to add.",
     );
     return null;
@@ -188,12 +178,12 @@ async function main() {
   if (!title) throw new Error("Write the full video's topic in the FULL_TOPIC box.");
   const notes = [noteParts.join("||"), process.env.FULL_NOTES ?? ""].map((n) => n.trim()).filter(Boolean).join("\n");
   const sources = parseSources(process.env.FULL_SOURCES ?? "");
-  const languages = parseLanguages(process.env.FULL_LANGUAGES);
   const workspace = await prisma.workspace.upsert({
     where: { slug: "default" },
     update: {},
     create: { slug: "default", name: "DualFlow" },
   });
+  const languages = readLanguages(process.env.FULL_LANGUAGES) ?? (await videoLanguages(workspace.id));
   const topic = await prisma.topic.create({
     data: {
       workspaceId: workspace.id,

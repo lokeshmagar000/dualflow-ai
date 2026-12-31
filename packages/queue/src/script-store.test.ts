@@ -3,7 +3,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { prisma, shortStoriesMadeSince, type Prisma } from "@dualflow/db";
-import { makeStoryFromScript, nextScript, readScripts, scriptProblem, scriptStoreOn, setScriptStore, waitingScripts } from "./index";
+import { inUse, makeStoryFromScript, nextScript, readLanguages, readScripts, scriptProblem, scriptStoreOn, setEnglishVideos, setScriptStore, videoLanguages, waitingScripts } from "./index";
 
 const skip = !process.env.DATABASE_URL && "DATABASE_URL not set";
 const raw = readScripts(readFileSync(new URL("../test-data/elephants.json", import.meta.url), "utf8")).scripts[0]!.raw;
@@ -49,11 +49,31 @@ test("two runs at the same moment make one story, and it counts for the day", { 
   const made = (await Promise.all([makeStoryFromScript(ws, a.id), makeStoryFromScript(ws, a.id)])).filter(Boolean);
   assert.equal(made.length, 1);
   const story = await prisma.story.findUniqueOrThrow({ where: { id: made[0]!.id }, include: { variants: true, topic: true } });
-  assert.deepEqual(story.variants.map((v) => v.language).sort(), ["en", "ne"]);
+  assert.deepEqual(story.variants.map((v) => v.language), ["ne"], "nothing chosen = Nepali only");
   assert.equal(story.topic.category, "script-store");
   assert.equal(await prisma.pipelineJob.count({ where: { storyId: story.id, step: "research" } }), 1);
   assert.equal(await shortStoriesMadeSince(ws, new Date(Date.now() - 60_000)), 1);
   assert.equal((await prisma.storedScript.findUniqueOrThrow({ where: { id: a.id } })).status, "USED");
+});
+
+test("English on: the next story has both videos again; on hold: only Nepali", { skip }, async () => {
+  assert.deepEqual(await videoLanguages(ws), ["ne"]);
+  for (const [on, expected] of [[true, ["en", "ne"]], [false, ["ne"]]] as const) {
+    await setEnglishVideos(ws, on);
+    const story = (await makeStoryFromScript(ws, (await add(`english-${on}`)).id))!;
+    const variants = await prisma.variant.findMany({ where: { storyId: story.id } });
+    assert.deepEqual(variants.map((v) => v.language).sort(), expected);
+  }
+});
+
+test("languages: reading the setting, and which videos a remake makes", () => {
+  assert.deepEqual(readLanguages("en, ne"), ["ne", "en"]);
+  assert.equal(readLanguages("xx"), null);
+  assert.equal(readLanguages(undefined), null);
+  const [ne, en] = [{ language: "ne" }, { language: "en" }];
+  assert.deepEqual(inUse([ne, en], ["ne"]), [ne]);
+  assert.deepEqual(inUse([ne, en], ["ne", "en"]), [ne, en]);
+  assert.deepEqual(inUse([en], ["ne"]), [en], "an English-only story can still be made again");
 });
 
 test("a script that was changed in the database makes no story", { skip }, async () => {

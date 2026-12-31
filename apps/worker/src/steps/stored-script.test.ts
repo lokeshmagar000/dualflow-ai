@@ -3,7 +3,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { prisma, type Prisma } from "@dualflow/db";
-import { makeStoryFromScript, readScripts, type StoreScript } from "@dualflow/queue";
+import { setEnglishVideos, makeStoryFromScript, readScripts, type StoreScript } from "@dualflow/queue";
 import { addFromStore } from "../auto-ideas";
 import { StopError } from "../errors";
 import { steps } from "./index";
@@ -31,6 +31,7 @@ after(async () => {
 });
 
 test("research and script copy the approved script, also when they run again", { skip }, async () => {
+  await setEnglishVideos(ws, true); // both languages
   const row = await add("one");
   const { id: storyId } = (await makeStoryFromScript(ws, row.id))!;
   await steps.research({ storyId, run: 1 });

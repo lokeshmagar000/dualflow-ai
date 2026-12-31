@@ -29,7 +29,7 @@
  * and it never adds extra videos: the run itself still checks the daily limit and the Auto switch.
  */
 import { prisma, shortStoriesMadeSince } from "@dualflow/db";
-import { fullVideosInQueue, RESTING_MARK, scriptStoreOn, waitingScripts } from "@dualflow/queue";
+import { fullVideoWaitsNow, fullVideosInQueue, RESTING_MARK, scriptStoreOn, waitingScripts } from "@dualflow/queue";
 import { githubRunConfigured, latestPipelineRuns, triggerPipelineRun } from "./github";
 
 /**
@@ -223,7 +223,7 @@ async function nightTick(now: Date): Promise<TickResult> {
 
 /**
  * Friday night backup for the WEEKLY FULL VIDEO (GitHub's Thursday-night timer is sometimes
- * late or skipped). Starts "full_video=auto" when no full video was made in the last 3 days.
+ * late or skipped). Starts "full_video=auto" at most twice a month (packages/queue/src/full-schedule.ts).
  * WEEKLY_FULL_VIDEO=off (dashboard setting) turns it off.
  */
 async function weeklyFullTick(workspaceId: string, now: Date): Promise<TickResult> {
@@ -231,12 +231,13 @@ async function weeklyFullTick(workspaceId: string, now: Date): Promise<TickResul
   const since = new Date(now.getTime() - 3 * 24 * 60 * 60_000);
   // A full video that FAILED (18 Dec 2026: research stopped) does not count, so this backup can try again.
   // The backup itself starts at most once a week, and the worker allows at most 2 tries a week.
-  const [madeFull, startedFull, tries] = await Promise.all([
-    prisma.story.count({ where: { workspaceId, format: "LONG", createdAt: { gte: since }, status: { not: "FAILED" } } }),
+  const [waits, startedFull, tries] = await Promise.all([
+    fullVideoWaitsNow(workspaceId, now), // at most 2 a month, two weeks apart
     prisma.auditLog.count({ where: { workspaceId, action: WEEKLY_FULL_ACTION, createdAt: { gte: since } } }),
     prisma.auditLog.count({ where: { workspaceId, action: "full.weekly_made", createdAt: { gte: since } } }),
   ]);
-  if (madeFull > 0 || startedFull > 0 || tries >= 2) return { started: false, reason: "this week's full video is already made or started" };
+  if (waits) return { started: false, reason: `no full video now: ${waits}` };
+  if (startedFull > 0 || tries >= 2) return { started: false, reason: "this week's full video is already made or started" };
   const runs = await latestPipelineRuns();
   if (runs.some((r) => r.status !== "completed")) return { started: false, reason: "a Pipeline run is already waiting or running" };
   const result = await triggerPipelineRun(undefined, { full_video: "auto" });

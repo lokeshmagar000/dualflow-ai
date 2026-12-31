@@ -189,7 +189,7 @@ function TonightCard({ auto, paused }: { auto: AutoStatus | null; paused: boolea
       {on && next && <p className="display text-[44px] leading-[46px]">{clockText(next)}</p>}
       <p className="mt-1 text-fg2">
         {paused ? <>The kill switch on <Link href="/costs" className="link">Costs &amp; limits</Link> stops all automation.</>
-          : on ? <>{after && `Then ${clockText(after)}. `}{auto?.perDay ?? 2} {auto?.perDay === 1 ? "story" : "stories"} in Nepali and English, ready by 3:00 AM Nepal time.{!auto?.scripts?.on && " The AI picks the topics and writes the scripts."}</>
+          : on ? <>{after && `Then ${clockText(after)}. `}{auto?.perDay ?? 2} {auto?.perDay === 1 ? "story" : "stories"} in {auto?.languages?.includes("en") === false ? "Nepali" : "Nepali and English"}, ready by 3:00 AM Nepal time.{!auto?.scripts?.on && " The AI picks the topics and writes the scripts."}</>
             : auto ? <>Turn it on in <Link href="/ideas" className="link">Ideas &amp; auto mode</Link> and the AI makes videos while you sleep.</>
               : "Auto mode did not answer. Reload the page to try again."}
       </p>
