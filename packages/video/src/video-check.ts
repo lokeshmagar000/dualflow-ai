@@ -2,7 +2,8 @@
  * VIDEO CHECK (owner's OK, 2026-12-27): the AI looks at the FINISHED short before it goes to the Ready page.
  *
  * Why: the quality report reads the plan, not the picture. It said "18/18 all good" for videos with text drawn over
- * text, a statue in a lake video and a wrong number. Here one free Gemini request (Flash-Lite) looks at 8 frames.
+ * text, a statue in a lake video and a wrong number. Here one free Gemini request (Flash-Lite) looks at up to 16 frames (2026-12-31: it
+ * was 8, so some pictures were never looked at; horses stood in a yak video and a skull bottle in a video about cooking oil).
  *   1. A fault is found -> the picture or the extra text is taken out, and the video is rendered once more.
  *   2. The new video is looked at again. Still a fault -> the video is not marked Ready, and the reason is saved.
  * The AI is busy or gives no answer -> the video is kept and the report says "not checked": a check never loses a video.
@@ -30,8 +31,8 @@ export const FAULTS = ["overlap", "wrong_picture", "wrong_number"] as const;
 export type FaultKind = (typeof FAULTS)[number];
 export type VideoFault = { atMs: number; kind: FaultKind; why: string };
 
-/** Frames in one request. */
-export const CHECK_FRAMES = 8;
+/** Frames in one request: enough for every picture of a short. */
+export const CHECK_FRAMES = 16;
 /** At most this many frames for moments with big text: the others look at the pictures. */
 const TEXT_FRAMES = 4;
 
@@ -68,9 +69,15 @@ export function checkTimes(p: V2Props, max = CHECK_FRAMES): number[] {
   if (p.versus) add(Math.round((p.versus.sides[1].atMs + p.durationMs) / 2) + 200);
   const texts = extraTexts(p).filter((t) => t.startMs !== p.versus?.startMs).sort((a, b) => a.startMs - b.startMs);
   for (const t of texts.slice(0, TEXT_FRAMES)) add(middle(t));
-  const seen = (s: Timed) => times.some((t) => t >= s.startMs && t < s.endMs);
+  const srcAt = (t: number) => p.shots.find((s) => t >= s.startMs && t < s.endMs)?.media?.src;
+  // A picture is looked at once, also when it comes back in a second view.
+  const srcs = new Set(times.map(srcAt));
   const hidden = (s: Timed) => Boolean(p.versus && s.startMs >= p.versus.startMs) || Boolean(p.map && middle(s) >= p.map.startMs && middle(s) < p.map.endMs);
-  const pictures = p.shots.filter((s) => s.media && !hidden(s) && !seen(s));
+  const pictures = p.shots.filter((s) => {
+    if (!s.media || hidden(s) || srcs.has(s.media.src)) return false;
+    srcs.add(s.media.src);
+    return true;
+  });
   const early = pictures.filter((s) => s.startMs < 8000).slice(0, 3);
   for (const s of early) add(middle(s));
   // The rest of the frames are spread over the rest of the video.
@@ -101,12 +108,16 @@ export type LookAt = {
   lines: (Timed & { text: string })[];
   /** CLIP FLOW: what a picture that was cut in on a spoken word has to show ("spotted deer" in a tiger video). */
   cutIns?: (Timed & { name: string })[];
+  /** LOCKED SCRIPT: what the approved picture plan asks for at each line. Another view of the subject is right too. */
+  planned?: (Timed & { show: string })[];
 };
 
 export function lookInstructions(about: LookAt, times: number[]): string {
   const cutIn = (t: number) => {
     const c = about.cutIns?.find((x) => t >= x.startMs && t < x.endMs);
-    return c ? ` (the picture here has to show: ${c.name}, not ${about.subject})` : "";
+    if (c) return ` (the picture here has to show: ${c.name}, not ${about.subject})`;
+    const plan = about.planned?.find((x) => t >= x.startMs && t < x.endMs);
+    return plan ? ` (planned picture: ${plan.show.replace(/\s+/g, " ").slice(0, 220)}; another clear view of ${about.subject} is right too)` : "";
   };
   const said = times
     .map((t, i) => `Frame ${i + 1} (${(t / 1000).toFixed(1)} s): "${about.lines.find((l) => t >= l.startMs && t < l.endMs)?.text ?? ""}"${cutIn(t)}`)
@@ -118,12 +129,18 @@ ${said}
 The checked facts:
 ${about.facts.slice(0, 12).map((f) => `- ${f}`).join("\n") || "- (none)"}
 
+First look at each frame by itself and write in "seen" what its PHOTO really shows, in 3 to 8 plain words, before you think of the
+narrator (for example "three brown horses on a meadow", "a bottle with a skull on it"). Name the animal you SEE, not the one you expect.
+Then compare that with the narrator and the subject.
+
 You are the last check before viewers see it. Report ONLY a fault that any viewer would notice at once:
 - "overlap": two different texts are drawn ON TOP of each other, so letters of one cover letters of the other and a word cannot
   be read. NOT a fault: text on a photo, texts above or below each other, a box, shade or outline, a big number behind a person,
   one coloured word, words that are just appearing.
 - "wrong_picture": the photo clearly shows a DIFFERENT animal, plant, building, place or kind of thing than ${about.subject} and than what
-  the narrator says at that frame. Also a fault in a video about Nepal: Christmas, Advent, Halloween or a printed "Happy New Year 2016";
+  the narrator says at that frame: horses or ordinary cows while the video is about yaks, a fish dish while the line is about carpets or oil.
+  Also a fault: a skull, a poison sign, blood, a dead animal or another frightening picture, when the line is not about that;
+  and what the planned picture says it must NOT be. Also a fault in a video about Nepal: Christmas, Advent, Halloween or a printed "Happy New Year 2016";
   a printed year or big printed number in the photo right behind or beside the video's own number; food while the line is about
   the sky, the moon or time. NOT a fault: another view, a landscape, people or a detail that fits, a map or a graphic, a picture
   you are not sure about.
@@ -162,7 +179,10 @@ async function askGemini(frames: { base64: string }[], instructions: string, sle
       responseMimeType: "application/json",
       responseSchema: {
         type: "OBJECT",
+        // "seen" comes first: the model has to say what is there before it judges.
+        propertyOrdering: ["seen", "faults"],
         properties: {
+          seen: { type: "ARRAY", items: { type: "OBJECT", properties: { frame: { type: "INTEGER" }, shows: { type: "STRING" } }, required: ["frame", "shows"] } },
           faults: {
             type: "ARRAY",
             items: {
@@ -172,7 +192,7 @@ async function askGemini(frames: { base64: string }[], instructions: string, sle
             },
           },
         },
-        required: ["faults"],
+        required: ["seen", "faults"],
       },
     },
   });
@@ -207,7 +227,11 @@ export async function lookAtVideo(file: string, props: V2Props, about: LookAt, d
   try {
     const times = checkTimes(props);
     const frames = await videoFrames(file, times, dir);
-    return readFaults(await askGemini(frames, lookInstructions(about, times), sleep), times);
+    const answer = await askGemini(frames, lookInstructions(about, times), sleep);
+    const seen = (answer as { seen?: unknown } | null)?.seen;
+    // In the night log, so a wrong "ok" can be understood later.
+    if (Array.isArray(seen)) console.log(`[video check] saw: ${seen.map((s: { frame?: unknown; shows?: unknown }) => `${((times[Number(s?.frame) - 1] ?? 0) / 1000).toFixed(1)} s ${String(s?.shows ?? "").replace(/\s+/g, " ").slice(0, 60)}`).join(" | ")}`);
+    return readFaults(answer, times);
   } catch (err) {
     console.warn(`[video check] not checked (${(err as Error).message.split("\n")[0]!.slice(0, 160)})`);
     return null;

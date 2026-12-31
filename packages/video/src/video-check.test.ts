@@ -29,9 +29,13 @@ test("VIDEO_CHECK: fix by default, warn and off", () => {
   assert.equal(videoCheckMode({ VIDEO_CHECK: " OFF " }), "off");
 });
 
-test("8 frames: frame 1, every big text, and pictures from start to end", () => {
+test("frame 1, every big text, and EVERY picture is looked at", () => {
   const times = checkTimes(props());
-  assert.equal(times.length, CHECK_FRAMES);
+  assert.ok(times.length <= CHECK_FRAMES);
+  for (const s of props().shots) assert.ok(times.some((t) => t >= s.startMs && t < s.endMs), s.media?.src);
+  // The same picture in two views is looked at once, so another one gets the frame.
+  const twice = props({ shots: Array.from({ length: 24 }, (_, i) => shot(i % 12, i * 1000, (i + 1) * 1000)), cards: [], beat: null, payoffPop: null });
+  assert.equal(checkTimes(twice).length, 12);
   assert.deepEqual(times, [...times].sort((a, b) => a - b));
   assert.ok(times[0]! < 1000);
   for (const [from, to] of [[4100, 5800], [9000, 11_000], [18_000, 20_000]] as const) assert.ok(times.some((t) => t >= from && t < to), `${from}`);
@@ -118,7 +122,7 @@ test("a real video file: real frames, one request; busy or a broken answer = nul
     assert.equal(bodies.length, 1);
     const parts = JSON.parse(bodies[0]!).contents[0].parts as { inline_data?: { data: string } }[];
     const frames = parts.filter((p) => p.inline_data).map((p) => p.inline_data!.data);
-    assert.equal(new Set(frames).size, CHECK_FRAMES); // 8 different pictures
+    assert.equal(new Set(frames).size, checkTimes(props()).length); // all different pictures
     assert.equal(await answer(null), null);
     assert.equal(bodies.length, 3);
     assert.equal(await answer("sorry"), null);
@@ -134,4 +138,13 @@ test("clip flow: a cut-in is judged by what it has to show, only in its own mome
   const text = lookInstructions({ subject: "Bengal tiger", facts: [], lines: [{ startMs: 0, endMs: 9000, text: "Deer." }], cutIns: [{ startMs: 1000, endMs: 3000, name: "spotted deer" }] }, [400, 2000]);
   assert.match(text, /Frame 2 .*has to show: spotted deer, not Bengal tiger/);
   assert.doesNotMatch(text, /Frame 1 .*has to show/);
+});
+
+test("locked script: the judge reads the approved plan, and says what it sees first", () => {
+  const show = "Domestic yaks grazing. Not Highland cattle, not ordinary cows";
+  const text = lookInstructions({ subject: "domestic yaks", facts: [], lines: [], planned: [{ startMs: 0, endMs: 1000, show }] }, [400, 2000]);
+  assert.match(text, /Frame 1 .*planned picture: Domestic yaks grazing\. Not Highland cattle, not ordinary cows; another clear view of domestic yaks/);
+  assert.doesNotMatch(text, /Frame 2 .*planned picture/);
+  assert.match(text, /"seen"/);
+  assert.match(text, /skull/);
 });

@@ -1310,6 +1310,13 @@ const render: Step = async (data) => {
                 facts: ((story.research as { facts?: { claim: string }[] } | null)?.facts ?? []).map((f) => f.claim),
                 lines: variant.scenes.map((s) => ({ startMs: s.startMs ?? 0, endMs: s.endMs ?? durationMs, text: s.text })),
                 cutIns,
+                // A script with an approved picture plan: the judge knows what each line asked for, with its "Not ..." words.
+                planned: locked
+                  ? [...variant.scenes].sort((a, b) => a.order - b.order).flatMap((s, i) => {
+                      const show = plan[i]?.mustShow?.trim();
+                      return show ? [{ startMs: s.startMs ?? 0, endMs: s.endMs ?? durationMs, show }] : [];
+                    })
+                  : undefined,
               },
               path.join(job.dir, "look"),
             ),
