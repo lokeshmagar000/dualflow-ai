@@ -823,7 +823,26 @@ const render: Step = async (data) => {
     // get their pictures below, as before. A person, a comparison and the news keep their own way.
     /** CLIP FLOW: what each cut-in picture shows (its file -> "spotted deer"), for the video check. */
     const cutInNames = new Map<string, string>();
+    // FIRST PICTURE (2027-01-01): the approved opening of a locked script was skipped as soon as a clip of the subject could
+    // carry line 1 (the electric car short opened with an ordinary car). Now the opening is looked for first, and the clips carry
+    // the rest. Not found: as before. A person, a known place and your own picture have their own rule for frame 1.
+    const firstLine = [...variant.scenes].sort((a, b) => a.order - b.order)[0];
+    const opening = v3Render && locked && firstLine && !person && !samePlace && !mySpots.has(firstLine.order) ? await findOpening(firstLine.text) : null;
     const flow = v3Render && cine && keepSubject && clipFlowOn() ? await findFlow() : null;
+    async function findOpening(hook: string): Promise<FoundMedia | null> {
+      if (!hero) return null;
+      const show = hero.mustShow?.trim() || hero.query!.trim();
+      const found = await findCheckedMedia([hero.query!.trim()], show, focus, format, job.dir, "opening", used, 4, {
+        preferClip: true,
+        aim: true,
+        hook,
+        place,
+        subject: namesSubject(show, subjectList) ? subject : undefined,
+      });
+      console.log(`[opening] ${language}: ${found ? `${found.kind} ${found.provider}:${found.id}` : "nothing found"} for "${show.slice(0, 80)}"`);
+      if (found && planShowsOther(locked, show, subjectList)) plannedNames.set(found.file, show);
+      return found;
+    }
     /** A wrong face is worse than none: only the main photo of the person's own article, and the article must fit this story. */
     async function personPicture(person: string, dir: string, name: string): Promise<FoundMedia | null> {
       const article = await wikipediaText(person, 1500).catch(() => null);
@@ -916,6 +935,7 @@ const render: Step = async (data) => {
           })
           .map((l) => l.order),
       );
+      if (opening) keep.add(lines[0]!.order);
       const search = (queries: string[], mustShow: string, name: string, seconds: number, opts: Parameters<typeof findCheckedMedia>[8]) =>
         findCheckedMedia([...new Set(queries.map((q) => q.trim()).filter(Boolean))].slice(0, 3), mustShow, focus, format, job.dir, name, used, seconds, opts);
       const flowMustShow = `${subject}, clearly visible and easy to recognise as the main subject, in its real place (an animal in a zoo, a cage or in front of a man-made wall fails)`;
@@ -978,6 +998,11 @@ const render: Step = async (data) => {
         continue;
       }
       const seconds = (shot.endMs - shot.startMs) / 1000;
+      if (i === 0 && opening) {
+        heroUsed = true;
+        media.push(opening);
+        continue;
+      }
       // PERSON SHORTS: frame 1 (under the hook) = the person's REAL photo (your own picture for this line still wins).
       if (i === 0 && personShort && mySpots.get(shot.order) === undefined) {
         const face = personShot();

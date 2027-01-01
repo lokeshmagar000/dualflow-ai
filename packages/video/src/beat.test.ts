@@ -44,6 +44,20 @@ test("the picture changes exactly at 4 s: a near cut moves, else the covering sh
   assert.deepEqual(cutAtBeat(edge).map((s) => [s.startMs, s.endMs]), [[0, 4500], [4500, 9000]]);
 });
 
+test("the payoff text waits until the voice says it", () => {
+  const payoff = { startMs: 20300, endMs: 26700 };
+  const say = (list: [string, number][]) => list.map(([text, startMs]) => ({ text, startMs, endMs: startMs + 300 }));
+  // The electric car short of 1 January 2027: the answer stood there from 20.4 s and was spoken at 24.5 s.
+  const words = say([["तर", 20300], ["मोटरसाइकलसमेत", 20700], ["हरेक", 23300], ["सय", 23600], ["सवारीमध्ये", 24000], ["करिब", 24500], ["एउटा", 25200]]);
+  assert.equal(planPayoffPop({ payoffText: "100 मध्ये करिब 1", payoff, words, cards: [] })!.atMs, 24500);
+  // One of its words comes earlier on its own: the place where they stand together counts.
+  const salt = say([["Tibet's", 20400], ["salt", 21000], ["took", 21400], ["the", 21600], ["salt", 23000], ["crossed", 23400]]);
+  assert.equal(planPayoffPop({ payoffText: "salt crossed", payoff, words: salt, cards: [] })!.atMs, 23000);
+  // Said at the very end: early enough to be read. Never said: the start of the line.
+  assert.equal(planPayoffPop({ payoffText: "crossed", payoff, words: say([["crossed", 26300]]), cards: [] })!.atMs, 25000);
+  assert.equal(planPayoffPop({ payoffText: "Stay back", payoff, words, cards: [] })!.atMs, 20400);
+});
+
 test("the payoff text pops when the payoff line starts, never early or on top of a card", () => {
   const payoff = { startMs: 21000, endMs: 24500 };
   assert.deepEqual(planPayoffPop({ payoffText: "Carried by Sherpas", payoff, cards: [] }), { atMs: 21100, text: "Carried by Sherpas" });
