@@ -90,3 +90,10 @@ test("an approved description that also has the title's words in it is posted, a
   assert.ok(body(own).startsWith(own));
   assert.ok(!body("Whose milk is in the yak cheese of Nepal?").includes("Whose milk"));
 });
+
+test("a short name in the text counts for the first hashtag (#EVNepal and \"EV\", 1 January 2027)", () => {
+  const v = { language: "ne" as const, hookLines: ["नेपालका नयाँ कार", "बिजुलीका कति?"], title: "नेपाल आउने नयाँ कारमध्ये बिजुलीका कति?", hashtags: ["#EVNepal", "#Nepal", "#NamasteFacts"], durationSec: 26 };
+  const text = (description: string) => platformChecks({ ...v, description }).youtube.items.find((i) => i.key === "ytText")!.ok;
+  assert.equal(text("नेपालमा आयात भएका कारमध्ये 10 मध्ये करिब 7 वटा बिजुली गाडी (EV) थिए।"), true);
+  assert.equal(text("नेपालमा आयात भएका कारमध्ये 10 मध्ये करिब 7 वटा बिजुली गाडी थिए।"), false);
+});

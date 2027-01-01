@@ -430,7 +430,7 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
   // Owner's Sherpa sample: the payoff gets its own big text ("Carried by Sherpas"), unless a card is on screen then.
   // The pop text can now come later than 4 s, so it counts as a card here: never two big texts at once.
   const popped = beat?.text && beat.textAtMs !== undefined ? [{ startMs: beat.textAtMs, endMs: beat.textAtMs + BEAT_TEXT_MS }] : [];
-  const shortPop = beat ? planPayoffPop({ payoffText: t.payoffText, payoff, cards: [...overMap, ...popped, ...split] }) : null;
+  const shortPop = beat ? planPayoffPop({ payoffText: t.payoffText, payoff, words, cards: [...overMap, ...popped, ...split] }) : null;
   // FIRST 8 SECONDS: a short without an "open_loop" line showed the follow pill at 40% of the video, before the
   // payoff. Now it waits for the last seconds, when the viewer has seen what the video gives.
   const followAtEnd = Boolean(beat) && firstSecondsOn() && !lines.some((l) => l.purpose === "open_loop");
@@ -452,7 +452,7 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
   // FULL VIDEO (2027-01-01): the answer comes as big text when the voice says it, like in a short. Only on a line that the script calls the payoff.
   const big = [...chapters.map((c) => ({ startMs: c.startMs, endMs: c.startMs + CHAPTER_MS })), ...shownCards, ...newsCards];
   const answer = lines.find((l) => l.purpose === "payoff");
-  const payoffPop = input.wide && !isNews ? planPayoffPop({ payoffText: t.payoffText, payoff: answer, cards: big }) : shortPop;
+  const payoffPop = input.wide && !isNews ? planPayoffPop({ payoffText: t.payoffText, payoff: answer, words, cards: big }) : shortPop;
   const follow = input.follow && input.wide ? freeForPill(input.follow, lines, [...big, ...(payoffPop ? [{ startMs: payoffPop.atMs, endMs: payoffPop.atMs + PAYOFF_POP_MS }] : [])], input.durationMs) : input.follow;
 
   return {
@@ -511,19 +511,41 @@ export function wholeValue(raw: string, max: number): string {
   return list.length <= VALUE_WORDS ? list.join(" ") : "";
 }
 
+/** A big text needs this long to be read. */
+const POP_READ_MS = 1700;
+
+/** When the voice says the words of `text` (the place where most of them stand close together), or null. */
+function saidAt(text: string, words: VideoWord[]): number | null {
+  const wanted = text.split(/\s+/).map(plain).filter(Boolean);
+  const heard = words.map((w) => plain(w.text));
+  let best = { count: 0, atMs: 0 };
+  heard.forEach((h, i) => {
+    if (!wanted.includes(h)) return;
+    const near = new Set(heard.slice(i, i + wanted.length + 1));
+    const count = wanted.filter((w) => near.has(w)).length;
+    if (count > best.count) best = { count, atMs: words[i]!.startMs };
+  });
+  return best.count ? best.atMs : null;
+}
+
 /**
  * FIX LIST (owner's Sherpa sample, 2026-12-10): the text that pops when the payoff line starts
  * (at most 4 words, or one whole value; none before 6 s, so it never sits on the 4-second pop; none while a number card shows).
+ * 2027-01-01: it waits until the voice says its words. "About 1 in 100" stood there 4 seconds before it was spoken, so the
+ * answer was given away. Words the voice never says: from the start of the line, as before.
  */
 export function planPayoffPop(opts: {
   payoffText?: string;
   payoff?: { startMs: number; endMs: number } | null;
+  words?: VideoWord[];
   cards: { startMs: number; endMs: number }[];
 }): { atMs: number; text: string } | null {
   const text = wholeValue(opts.payoffText ?? "", 4);
   const p = opts.payoff;
   if (!text || !p || p.startMs < 6000) return null;
-  const atMs = p.startMs + 100;
+  const said = saidAt(text, (opts.words ?? []).filter((w) => w.startMs >= p.startMs && w.startMs < p.endMs));
+  // Said at the very end: still long enough on screen to read.
+  const atMs = Math.max(p.startMs + 100, Math.min(said ?? 0, p.endMs - POP_READ_MS));
   if (opts.cards.some((c) => c.startMs < atMs + 1700 && c.endMs > atMs)) return null;
   return { atMs, text };
 }

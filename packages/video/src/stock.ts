@@ -661,10 +661,23 @@ async function previewPart(url: string): Promise<{ inline_data: { mime_type: str
 }
 
 /**
+ * FIRST PICTURE (2027-01-01, owner: "the first scene must make people curious, together with the hook"). The rules for passing stay
+ * the same; only the order changes, so a strange picture never wins over a right one.
+ */
+export function bestFirstPicture(hook: string): string {
+  return `This picture is the FIRST thing a viewer sees while scrolling on a phone, and the narrator says: "${hook.replace(/\s+/g, " ").slice(0, 200)}".
+Answer with the numbers of the pictures that pass, BEST FIRST. Best = it makes a person stop and wonder in the first second:
+something unusual or surprising to look at, action or strong movement about to happen, a face or an animal looking at the viewer,
+a very close or very unusual view, bold colours. It must be understood at once and fit what the narrator says.
+Last = a calm, ordinary view that looks like any other stock picture (a parked car, an empty road, a plain landscape, a small far subject).
+Never pass a picture only because it is surprising: every rule above still counts.`;
+}
+
+/**
  * Ask Gemini which pictures clearly show `mustShow`. Returns the candidates that pass, best first.
  * `topic` = what the whole video is about (e.g. "Nepal's national flag"), so Gemini can be strict.
  */
-export async function checkPictures(candidates: Candidate[], mustShow: string, topic: string, opts: { askX?: boolean; askSize?: boolean; stills?: boolean; cuts?: boolean; place?: RightPlace } = {}): Promise<Candidate[]> {
+export async function checkPictures(candidates: Candidate[], mustShow: string, topic: string, opts: { askX?: boolean; askSize?: boolean; stills?: boolean; cuts?: boolean; place?: RightPlace; hook?: string } = {}): Promise<Candidate[]> {
   const withPictures: { c: Candidate; part: NonNullable<Awaited<ReturnType<typeof previewPart>>> }[] = [];
   for (const c of candidates) {
     if (!c.preview) continue;
@@ -740,8 +753,8 @@ ${placeRule(opts.place)}`
   drawings, cartoons, illustrations and AI-generated images. Animals must be REAL photos or footage
   with correct anatomy and natural behaviour (never a toy, statue, costume or render), unless the line
   is clearly about a statue or a toy.
-Answer with the numbers of the pictures that pass, BEST FIRST (the most cinematic, sharp, real scene first:
-wildlife-documentary quality, good light, the subject clear and big).
+${opts.hook ? bestFirstPicture(opts.hook) : `Answer with the numbers of the pictures that pass, BEST FIRST (the most cinematic, sharp, real scene first:
+wildlife-documentary quality, good light, the subject clear and big).`}
 For every picture that passes, also say in "zones" where its main subject (a face, the animal, the
 landmark) is in the frame, from top to bottom: "top", "middle" or "bottom".${
     opts.askX
@@ -899,6 +912,8 @@ export async function findCheckedMedia(
     aim?: boolean;
     /** RIGHT PLACE: the story is about this place, so a picture of another place is not used. */
     place?: RightPlace;
+    /** FIRST PICTURE: the spoken hook. Of the right pictures, the one that makes people curious wins. */
+    hook?: string;
   } = {},
 ): Promise<(FoundMedia & { checked: boolean }) | null> {
   const provider = stockProvider();
@@ -1026,7 +1041,7 @@ export async function findCheckedMedia(
     const batch = ordered.slice(i, i + CHECK_BATCH);
     let passed: Candidate[];
     try {
-      passed = await checkPictures(batch, mustShow, topic, { place: opts.place, askX: opts.aim });
+      passed = await checkPictures(batch, mustShow, topic, { place: opts.place, askX: opts.aim, hook: opts.hook });
       // The light AI model sometimes passes a wrong picture: one that its own site names as the subject wins.
       if (passed.some(named)) passed = passed.filter(named);
     } catch {

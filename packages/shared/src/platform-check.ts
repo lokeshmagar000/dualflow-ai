@@ -140,7 +140,9 @@ export function platformChecks(v: PlatformCheckInput, paused: ReadonlySet<string
   yt.add("ytTitle", "Title is short and tells or asks something", !title ? "no title" : title.length > YT_TITLE_MAX ? `${title.length} characters (up to ${YT_TITLE_MAX})` : /#/.test(title) ? "has a hashtag in it" : hookProblem(title), `${title.length} characters`);
   // YouTube shows up to 3 hashtags above the title, and a tag that does not fit the video can get it removed.
   const subject = subjectWords(title, own, v.firstLine);
-  const tagFitsText = tags.length > 0 && (namesSubject(tags[0]!, subject) || subject.some((s) => tags[0]!.toLowerCase().includes(s) || (tags[0]!.length >= 3 && s.startsWith(tags[0]!.toLowerCase()))));
+  // "EV" is too short for subjectWords, so #EVNepal looked wrong although the text says "(EV)" (1 Jan 2027).
+  const shortNames = `${title} ${own} ${v.firstLine ?? ""}`.match(/(?<![A-Za-z])[A-Z]{2,5}(?![A-Za-z])/g) ?? [];
+  const tagFitsText = tags.length > 0 && (shortNames.some((s) => tags[0]!.startsWith(s)) || namesSubject(tags[0]!, subject) || subject.some((s) => tags[0]!.toLowerCase().includes(s) || (tags[0]!.length >= 3 && s.startsWith(tags[0]!.toLowerCase()))));
   const firstOwn = own.split("\n").find((l) => l.trim())?.trim() ?? "";
   yt.add(
     "ytText",
