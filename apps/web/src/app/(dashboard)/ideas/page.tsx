@@ -129,6 +129,7 @@ function AutoCard({ auto }: { auto: AutoStatus }) {
           <p className="mt-0.5 text-fg2">
             {auto.perDay} {auto.perDay === 1 ? "story" : "stories"} every night at 1:05 and 1:35 AM Nepal time{auto.full && !auto.full.on ? "." : ", plus at most 2 full videos a month, on a Friday morning."}
           </p>
+          {auto.scripts?.on && <p className="mt-0.5 text-fg2">{auto.enabled ? "Keep this on: it starts the night shorts from your scripts." : <b className="text-bad">While this is off, no night short is made from your scripts.</b>}</p>}
           <p className="mt-0.5 text-[13px] text-fg3">Never more than {auto.perDay} short videos a day: Generate now counts too, and deleting a video does not make room for a new one.</p>
         </div>
         <AutoSwitch enabled={auto.enabled} />

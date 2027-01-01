@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { api, type ScriptStore, type StoredScriptRow } from "@/lib/api";
 import { ApiError, Card, FoldCard, Notice, PageHeader, StatusBadge } from "@/components/ui";
-import { FullSwitch } from "@/components/AutoControls";
+import { AutoSwitch, FullSwitch } from "@/components/AutoControls";
 import { ActionButton } from "@/components/ActionButton";
 import { CopyButton } from "@/components/CopyButton";
 import { GithubKeyNotice } from "@/components/GithubKeyNotice";
@@ -21,7 +21,7 @@ export default async function ScriptsPage() {
   } catch (e) {
     return (<><PageHeader title="Scripts" /><ApiError error={e} /></>);
   }
-  const { on, fullOn = false, problems, making, used, perDay } = store;
+  const { on, autoOn = true, fullOn = false, problems, making, used, perDay } = store;
   const waiting = store.waiting.filter((s) => s.video !== "full");
   const full = store.waiting.filter((s) => s.video === "full");
   const days = Math.floor(waiting.length / Math.max(1, perDay));
@@ -32,12 +32,20 @@ export default async function ScriptsPage() {
 
       <GithubKeyNotice github={store.github} />
 
+      {on && !autoOn && (
+        <Notice tone="bad" title="Auto mode is off: no video is made tonight" action={<AutoSwitch enabled={false} />}>
+          Auto mode also starts the night shorts from these scripts. Turn it on here. It does not bring the AI topics back while your scripts are on.
+        </Notice>
+      )}
+
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="min-w-[15rem] max-w-2xl flex-1">
-            <h2 className="text-[17px] font-semibold leading-6">Night shorts from these scripts: <span className={on ? "text-ok" : "text-fg3"}>{on ? "on" : "off"}</span></h2>
+            <h2 className="text-[17px] font-semibold leading-6">Night shorts from these scripts: <span className={!on ? "text-fg3" : autoOn ? "text-ok" : "text-bad"}>{!on ? "off" : autoOn ? "on" : "stopped, Auto mode is off"}</span></h2>
             <p className="mt-0.5 text-fg2">
-              {on
+              {on && !autoOn
+                ? "These scripts wait until you turn Auto mode on. Make now works at any time."
+                : on
                 ? `Every night the next ${perDay} short scripts become videos. When the list is empty, no short is made.`
                 : "Off: the AI still picks the topics and writes the scripts at night. You can make one script now to see how it looks."}
             </p>

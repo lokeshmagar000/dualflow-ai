@@ -234,6 +234,9 @@ function barValue(text: string): number {
   return m ? Number(m[0].replace(/,/g, "")) || 0 : 0;
 }
 
+/** The number at the end of a bar, while it grows (`grow` 0 to 1). */
+const written = (value: number, grow = 1) => (Number.isInteger(value) ? Math.round(value * grow).toLocaleString("en-US") : (value * grow).toFixed(1));
+
 /**
  * A record comparison (full videos and, with a unit, normal shorts): 2-3 bars that grow from the left one after another and
  * count up to their number. The first bar is the story's record (marigold), the others are white.
@@ -242,22 +245,26 @@ function Compare({ card, language }: { card: V2NewsCard; language: Lang }) {
   const frame = useCurrentFrame();
   const bars = card.points.slice(0, 3);
   const top = Math.max(1, ...bars.map((b) => barValue(b.when)));
-  // With a unit the longest bar is shorter, so "8,849 m" still fits inside the panel.
-  const full = card.unit === undefined ? 600 : 400;
-  const text = (n: string) => (language === "ne" && card.unit !== undefined ? nepaliDigits(n) : n) + (card.unit ? `${/^[%°]/.test(card.unit) ? "" : " "}${card.unit}` : "");
+  const { width, height } = useVideoConfig();
+  // FULL VIDEO: a wider panel, so the names stay on one line and can be read on a phone.
+  const size = width > height ? { panel: 1240, name: 400, nameFont: 38, value: 50 } : { panel: 960, name: 230, nameFont: 32, value: 42 };
+  // The longest bar ends where the longest number still fits inside the panel (2 x 44 padding, 22 gap, 14 before the number).
+  const longest = Math.max(...bars.map((b) => written(barValue(b.when)).length));
+  const full = card.unit === undefined ? size.panel - 88 - size.name - 22 - 14 - Math.ceil(longest * size.value * 0.62) : 400;
+  const text = (n: string) => (language === "ne" ? nepaliDigits(n) : n) + (card.unit ? `${/^[%°]/.test(card.unit) ? "" : " "}${card.unit}` : "");
   return (
-    <div style={{ width: 960, background: PANEL, borderRadius: 18, padding: "28px 44px 34px", boxShadow: "0 24px 60px rgba(0,0,0,0.5)" }}>
+    <div style={{ width: size.panel, background: PANEL, borderRadius: 18, padding: "28px 44px 34px", boxShadow: "0 24px 60px rgba(0,0,0,0.5)" }}>
       {card.title ? (
         <div style={{ fontFamily: WORD_POP_FONT[language], fontWeight: 800, fontSize: 40, color: LOGO.marigold, marginBottom: 22, textTransform: language === "en" ? "uppercase" : undefined }}>{card.title}</div>
       ) : null}
       {bars.map((b, i) => {
         const value = barValue(b.when);
         const grow = interpolate(frame, [8 + i * 10, 34 + i * 10], [0, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
-        const shown = Number.isInteger(value) ? Math.round(value * grow).toLocaleString("en-US") : (value * grow).toFixed(1);
+        const shown = written(value, grow);
         const main = i === 0;
         return (
           <div key={i} style={{ display: "flex", alignItems: "center", gap: 22, marginTop: i ? 18 : 0 }}>
-            <div style={{ width: 230, textAlign: "right", fontFamily: WORD_POP_FONT[language], fontWeight: main ? 800 : 600, fontSize: 32, lineHeight: 1.15, color: main ? "white" : "rgba(255,255,255,0.8)" }}>{b.label}</div>
+            <div style={{ width: size.name, flexShrink: 0, textAlign: "right", fontFamily: WORD_POP_FONT[language], fontWeight: main ? 800 : 600, fontSize: size.nameFont, lineHeight: 1.15, color: main ? "white" : "rgba(255,255,255,0.8)" }}>{b.label}</div>
             <div style={{ position: "relative", width: full, height: 58 }}>
               <div
                 style={{
@@ -274,11 +281,14 @@ function Compare({ card, language }: { card: V2NewsCard; language: Lang }) {
               <div
                 style={{
                   position: "absolute",
-                  top: 4,
+                  top: language === "ne" ? -4 : 0, // Nepali digits sit lower in their line
+                  height: "100%",
+                  display: "flex",
+                  alignItems: "center",
                   left: Math.max(8, (full * value * grow) / top) + 14,
-                  fontFamily: WORD_POP_FONT[card.unit === undefined ? "en" : language],
+                  fontFamily: WORD_POP_FONT[language],
                   fontWeight: 800,
-                  fontSize: 42,
+                  fontSize: size.value,
                   color: "white",
                   whiteSpace: "nowrap",
                 }}

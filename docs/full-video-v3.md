@@ -39,6 +39,7 @@ Order of topics: your next full video script. Generate now then takes your oldes
 - A line without a good free picture gets another view of the subject.
 - The picture changes faster in the first 30 seconds.
 - **The finished video is looked at** (48 frames in 3 free Flash-Lite requests): wrong pictures, text over text, wrong numbers. A fault is taken out and the video is rendered once more. Still a fault = it is held, with the reason. A part that got no answer = "not checked" or a note, never "ok".
+- The answer (`payoffText`) comes as big text when the voice says it. The "Subscribe" pill waits for a line without a title, card or graphic. Bars stay inside their panel, with ०-९ in Nepali (2027-01-01).
 - The chapter times go into the description by themselves, also into the text you copy and the zip, so YouTube shows the chapters.
 
 Not in full videos: photo depth, map zoom, clip flow, the versus ending (they need too much time or are made for tall videos).

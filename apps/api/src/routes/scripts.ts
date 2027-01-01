@@ -96,8 +96,9 @@ type Id = { Params: { id: string } };
 export async function scriptRoutes(app: FastifyInstance) {
   app.get("/scripts", async () => {
     const ws = await getDefaultWorkspace();
-    const [on, fullOn, open, used, topics, ideas] = await Promise.all([
+    const [on, autoRule, fullOn, open, used, topics, ideas] = await Promise.all([
       scriptStoreOn(ws.id),
+      prisma.automationRule.findFirst({ where: { workspaceId: ws.id, channelId: null }, select: { enabled: true } }),
       fullVideosOn(ws.id),
       prisma.storedScript.findMany({ where: { workspaceId: ws.id, status: { not: "USED" } }, orderBy: STORE_ORDER }),
       prisma.storedScript.findMany({ where: { workspaceId: ws.id, status: "USED" }, orderBy: { usedAt: "desc" }, take: USED_SHOWN }),
@@ -119,6 +120,7 @@ export async function scriptRoutes(app: FastifyInstance) {
     const waiting = open.filter((s) => s.status === "WAITING");
     return {
       on,
+      autoOn: autoRule?.enabled ?? true, // Auto mode off = no night video, also not from these scripts
       fullOn, // FULL VIDEO SWITCH
       perDay: Number(process.env.AUTO_STORIES_PER_DAY ?? 2),
       waiting: waiting.map((s) => row(s)),

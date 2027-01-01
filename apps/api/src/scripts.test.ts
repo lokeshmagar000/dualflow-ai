@@ -111,7 +111,11 @@ test("the script door: check saves nothing, add saves, a second add stops", { sk
   assert.equal((await prisma.auditLog.findFirst({ where: { target: code }, orderBy: { createdAt: "desc" } }))?.actor, "script-door");
   assert.equal((await openDoor({ text, add: true }, door)).status, 409, "the same id waits already");
   const list = await readDoor(door);
-  assert.deepEqual(Object.keys(list.body).sort(), ["copyList", "full", "on", "waiting"]);
+  assert.deepEqual(Object.keys(list.body).sort(), ["auto", "copyList", "full", "on", "waiting"]);
+  await call("POST", "/auto", { enabled: false });
+  assert.equal((await readDoor(door)).body.auto, false, "Auto mode off is told, because then no night video is made");
+  await call("POST", "/auto", { enabled: true });
+  assert.equal((await readDoor(door)).body.auto, true);
   assert.deepEqual(list.body.full, { on: false, waiting: 0 }, "nothing saved = full videos are off; a Short is not counted as a full script");
   assert.match(String(list.body.copyList), /guests from India/);
 });

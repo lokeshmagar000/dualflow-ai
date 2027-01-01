@@ -20,7 +20,7 @@ import { firstSecondsOn, nepaliDigits, subjectRulesOn, hashOf, placeLabel, place
 import { moodMusic, toStereoWav } from "./mood-music";
 import { ambience, ding, heartbeat, hit, impact, musicBed, newsBed, newsSting, pop, riser, toWav, whoosh } from "./sfx";
 import type { Media, VideoWord } from "./types";
-import { BEAT_TEXT_MS, LOOKS, plain, type LookName, type CameraMove, type Grade, type TransitionKind, type V2Beat, type V2Card, type V2CardKind, type V2NewsCard, type V2Props, type V2Shot } from "./v2types";
+import { BEAT_TEXT_MS, LOOKS, PAYOFF_POP_MS, plain, type LookName, type CameraMove, type Grade, type TransitionKind, type V2Beat, type V2Card, type V2CardKind, type V2NewsCard, type V2Props, type V2Shot } from "./v2types";
 
 /** The on-screen text the script step saves for each video (Variant.style). */
 export type V2Text = {
@@ -430,7 +430,7 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
   // Owner's Sherpa sample: the payoff gets its own big text ("Carried by Sherpas"), unless a card is on screen then.
   // The pop text can now come later than 4 s, so it counts as a card here: never two big texts at once.
   const popped = beat?.text && beat.textAtMs !== undefined ? [{ startMs: beat.textAtMs, endMs: beat.textAtMs + BEAT_TEXT_MS }] : [];
-  const payoffPop = beat ? planPayoffPop({ payoffText: t.payoffText, payoff, cards: [...overMap, ...popped, ...split] }) : null;
+  const shortPop = beat ? planPayoffPop({ payoffText: t.payoffText, payoff, cards: [...overMap, ...popped, ...split] }) : null;
   // FIRST 8 SECONDS: a short without an "open_loop" line showed the follow pill at 40% of the video, before the
   // payoff. Now it waits for the last seconds, when the viewer has seen what the video gives.
   const followAtEnd = Boolean(beat) && firstSecondsOn() && !lines.some((l) => l.purpose === "open_loop");
@@ -444,7 +444,16 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
     .filter((c) => c.title && c.startMs >= 2800)
     .map((c, i) => ({ ...c, n: i + 1 }));
   const clear = <T extends { startMs: number; endMs: number }>(list: T[]) => keepClearOf(list, chapters.map((c) => ({ startMs: c.startMs, endMs: c.startMs + CHAPTER_MS })));
-  const newsCards = clear(timedNews);
+  const newsCards = clear(timedNews).map((c) =>
+    // Owner's rule (2026-12-15): a Nepali video shows ०-९, also in the graphics of a full video. Bars do it while they grow.
+    input.news?.plain ? { ...c, title: shownDigits(c.title), points: c.points.map((p) => ({ label: shownDigits(p.label), when: c.kind === "compare" ? p.when : shownDigits(p.when) })) } : c,
+  );
+  const shownCards = clear(cards);
+  // FULL VIDEO (2027-01-01): the answer comes as big text when the voice says it, like in a short. Only on a line that the script calls the payoff.
+  const big = [...chapters.map((c) => ({ startMs: c.startMs, endMs: c.startMs + CHAPTER_MS })), ...shownCards, ...newsCards];
+  const answer = lines.find((l) => l.purpose === "payoff");
+  const payoffPop = input.wide && !isNews ? planPayoffPop({ payoffText: t.payoffText, payoff: answer, cards: big }) : shortPop;
+  const follow = input.follow && input.wide ? freeForPill(input.follow, lines, [...big, ...(payoffPop ? [{ startMs: payoffPop.atMs, endMs: payoffPop.atMs + PAYOFF_POP_MS }] : [])], input.durationMs) : input.follow;
 
   return {
     language,
@@ -456,7 +465,7 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
     // The cards already showed ०-९ while the hook showed 0-9 (28 Dec).
     hook: { ...hook, lines: hook.lines.map(shownDigits) },
     topic: shownDigits(t.topicChip || hook.lines.join(" ")),
-    cards: clear(cards),
+    cards: shownCards,
     // SUBJECT RULES (C): cards drawn in the caption style (no dark box).
     cardStyle: subjectOn ? "caption" : "box",
     look: input.wide || isNews ? "documentary" : (input.look ?? "documentary"),
@@ -473,8 +482,8 @@ export async function prepareV2(input: V2Input): Promise<V2Props> {
     series: input.seriesChip ?? "",
     // News videos have no "Part 2" promise (they end with a question for the comments).
     follow:
-      input.follow !== undefined
-        ? input.follow
+      follow !== undefined
+        ? follow
         : !isNews && loop && followAtMs > 3000
           ? { atMs: followAtMs, text: followPillText(t.followText, language) }
           : null,
@@ -517,6 +526,16 @@ export function planPayoffPop(opts: {
   const atMs = p.startMs + 100;
   if (opts.cards.some((c) => c.startMs < atMs + 1700 && c.endMs > atMs)) return null;
   return { atMs, text };
+}
+
+/**
+ * FULL VIDEO: the "Subscribe" pill waits for a line with nothing else big on screen. On 1 January 2027 it would have come
+ * together with the title of a chapter. No free line before the last 3 s = no pill.
+ */
+export function freeForPill(pill: { atMs: number; text: string }, lines: { startMs: number }[], busy: { startMs: number; endMs: number }[], durationMs: number): { atMs: number; text: string } | null {
+  const free = (at: number) => at + FOLLOW_MS <= durationMs - 3000 && !busy.some((b) => b.startMs < at + FOLLOW_MS + 200 && b.endMs > at - 200);
+  const atMs = [pill.atMs, ...lines.map((l) => l.startMs).filter((at) => at > pill.atMs)].find(free);
+  return atMs === undefined ? null : { ...pill, atMs };
 }
 
 /** How long a chapter title stays on screen (VideoV2.tsx ChapterTitle). */
