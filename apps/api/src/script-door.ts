@@ -3,7 +3,7 @@
  * straight to the Scripts page, without copy and paste.
  *
  * It has its own key (SCRIPT_DOOR_KEY). With that key you can only:
- *   - read the topic list and if the night switch and the full video switch are on,
+ *   - read the topic list and if the night switch, Auto mode and the full video switch are on,
  *   - check a block of scripts,
  *   - add a block to the Waiting list.
  * It can not start a video, publish, delete, turn the switch, or read anything else.
@@ -32,9 +32,9 @@ export function doorClosed(authorization: string | null, expected: string | unde
 }
 
 export async function readDoor(call: DoorCall): Promise<DoorAnswer> {
-  const { on, fullOn, waiting, copyList } = await call<{ on: boolean; fullOn?: boolean; waiting: { video?: string }[]; copyList: string }>("/scripts");
+  const { on, autoOn, fullOn, waiting, copyList } = await call<{ on: boolean; autoOn?: boolean; fullOn?: boolean; waiting: { video?: string }[]; copyList: string }>("/scripts");
   const full = waiting.filter((s) => s.video === "full").length;
-  return { status: 200, body: { on, waiting: waiting.length - full, full: { on: Boolean(fullOn), waiting: full }, copyList } };
+  return { status: 200, body: { on, auto: autoOn !== false, waiting: waiting.length - full, full: { on: Boolean(fullOn), waiting: full }, copyList } };
 }
 
 /**

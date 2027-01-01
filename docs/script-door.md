@@ -20,7 +20,7 @@ Never put the key in this repository or in a chat. The repository is public.
 
 | Can | Can not |
 | --- | --- |
-| Read the topic list, if the night switch is on, and if full videos are on | Read anything else |
+| Read the topic list, if the night switch is on, if Auto mode is on, and if full videos are on | Read anything else |
 | Check a block of scripts | Start a video or publish |
 | Add scripts to **Waiting** | Delete, or turn the switch |
 

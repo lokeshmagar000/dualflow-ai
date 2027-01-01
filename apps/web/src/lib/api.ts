@@ -499,6 +499,8 @@ export interface StoredScriptRow {
 /** GET /scripts */
 export interface ScriptStore {
   on: boolean;
+  /** Auto mode (Ideas page). Off = no night video at all. */
+  autoOn?: boolean;
   /** FULL VIDEO SWITCH */
   fullOn?: boolean;
   perDay: number;
