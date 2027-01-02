@@ -6,6 +6,8 @@ import { ActionButton } from "@/components/ActionButton";
 import { CopyButton } from "@/components/CopyButton";
 import { GithubKeyNotice } from "@/components/GithubKeyNotice";
 import { ScriptBody } from "@/components/ScriptBody";
+import { DeleteStoryButton } from "@/components/DeleteStoryButton";
+import { HeldFix } from "@/components/HeldFix";
 import { VideoBadge } from "@/components/VideoBadge";
 import { ScriptPaste } from "@/components/ScriptPaste";
 import { nepalTime } from "@/components/UploadStatus";
@@ -139,7 +141,7 @@ function Row({ s, kind, first = false, started = false, off = false }: RowProps)
             {first ? "Next, " : ""}{s.kind.replace("-", " ")}, {s.usedAt ? `used ${nepalTime(s.usedAt)}` : `added ${nepalTime(s.addedAt)}`}
           </p>
           {kind === "making" && <p className={`mt-1 text-[14px] ${started ? "text-fg2" : "text-warn"}`}>{started ? `Voice and video are being made. Usually ready ${s.video === "full" ? "1 to 3 hours" : "15-20 minutes"} after the start.` : "Waiting for GitHub to start. Just pressed Make now? Give it 2-3 minutes, then reload."}</p>}
-          {kind === "problem" && <p className="mt-1 break-words text-[14px] text-bad">{s.problem ?? s.storyError ?? "The videos could not be made."}</p>}
+          {kind === "problem" && <p className="mt-1 break-words text-[14px] text-bad">{(!s.problem && s.held?.some((h) => h.faults.length) && "The video check held this video back. Here is where:") || (s.problem ?? s.storyError ?? "The videos could not be made.")}</p>}
         </div>
         <div className="flex flex-wrap items-start gap-2">
           {kind === "waiting" && !first && button("next", "Make next")}
@@ -147,10 +149,12 @@ function Row({ s, kind, first = false, started = false, off = false }: RowProps)
           {kind === "problem" && s.storyId && <Link href={`/content/${s.storyId}`} className="btn btn-sm">Open and retry</Link>}
           {kind === "waiting" && !off && <ActionButton action={makeScript} fields={{ id: s.id }} label="Make now" pendingLabel="Starting…" className="btn btn-sm" showOk />}
           {kind === "making" && !started && s.video !== "full" && <ActionButton action={startRun} label="Start" pendingLabel="Starting…" className="btn btn-sm" showOk />}
+          {kind === "problem" && s.storyId && <DeleteStoryButton storyId={s.storyId} title={s.topic} small fromScripts />}
           {!s.usedAt && button("remove", "Remove", "btn btn-sm btn-danger")}
           {kind === "used" && s.storyStatus && <StatusBadge status={s.storyStatus} />}
         </div>
       </div>
+      {kind === "problem" && s.storyId && s.held && <HeldFix storyId={s.storyId} held={s.held} />}
       {s.script && <ScriptBody script={s.script} />}
     </li>
   );

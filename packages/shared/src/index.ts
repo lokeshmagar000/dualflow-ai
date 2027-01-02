@@ -105,3 +105,4 @@ export * from "./short-upgrades";
 export * from "./map-places";
 export * from "./my-files";
 export * from "./spoken-numbers";
+export { faultLines, fixPlan, heldFaults, keepFixedPictures, keptFolder, readHeldReason, type FaultLine, type HeldFault, type HeroShot, type PictureFix, type PlanLine } from "./held";

@@ -306,6 +306,11 @@ export function withoutFaults(props: V2Props, faults: VideoFault[]): V2Props | n
 /** The picture on screen at a moment . */
 const pictureAt = (p: V2Props, ms: number) => p.versus && ms >= p.versus.startMs ? p.versus.sides[0].media.src : p.shots.find((s) => ms >= s.startMs && ms < s.endMs)?.media?.src;
 
+/** The wrong pictures themselves (a framed photo over a clip is the newest thing on screen, so that is the one). */
+export const faultPictures = (p: V2Props, faults: VideoFault[]): string[] => [
+  ...new Set(faults.filter((f) => f.kind === "wrong_picture").flatMap((f) => p.shots.find((s) => s.inset && f.atMs >= s.startMs && f.atMs < s.endMs)?.inset?.src ?? pictureAt(p, f.atMs) ?? [])),
+];
+
 function withoutPicture(shots: V2Props["shots"], src: string): V2Props["shots"] {
   const out: V2Props["shots"] = [];
   let from: number | null = null; // the start of a wrong first picture: the next one begins there
@@ -336,6 +341,8 @@ export type VideoCheckResult = {
   note: string;
   /** What the kept video was made from. */
   props: V2Props;
+  /** held: the faults that are still in it. */
+  faults?: VideoFault[];
 };
 
 /**
@@ -373,7 +380,7 @@ export async function checkAndFix(opts: {
   }
   // Without a fix only a fault that BOTH looks saw counts.
   const real = fixed ? left : left.filter((f) => found.some((x) => x.kind === f.kind && x.atMs === f.atMs));
-  if (real.length) return { state: "held", note: faultText(real), props: now };
+  if (real.length) return { state: "held", note: faultText(real), props: now, faults: real };
   if (fixed) return { state: "fixed", note: `taken out: ${faultText(found)}${leftPartial ? `. After that, ${PARTLY}` : ""}`, props: now };
   return leftPartial ? { state: "unchecked", note: PARTLY, props: now } : { state: "ok", note: "", props: now };
 }

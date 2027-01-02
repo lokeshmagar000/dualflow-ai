@@ -5,6 +5,7 @@ import { ActionButton } from "@/components/ActionButton";
 import { IconChevronLeft } from "@/components/icons";
 import { VoicePlayer } from "@/components/VoicePlayer";
 import { retryStory } from "../actions";
+import { HeldFix } from "@/components/HeldFix";
 import { DeleteStoryButton } from "@/components/DeleteStoryButton";
 import { approveStory, retryUpload, uploadNow } from "../publish-actions";
 import { UploadStatus, nepalTime } from "@/components/UploadStatus";
@@ -40,6 +41,9 @@ export default async function StoryPage({ params }: { params: Promise<{ id: stri
           action={<ActionButton action={retryStory} fields={{ storyId: story.id }} label="Try again" pendingLabel="Starting…" className="btn btn-danger-solid" showOk align="end" />}>
           <span className="break-words">{story.lastError ?? "No reason was saved."}</span>
         </Notice>
+      )}
+      {story.status !== "GENERATING" && story.held?.some((h) => h.faults.length) && (
+        <Card className="mb-4" title="Where the mistake is"><HeldFix storyId={story.id} held={story.held} /></Card>
       )}
 
       {/* Two columns on wide screens: Nepali left, English right. */}

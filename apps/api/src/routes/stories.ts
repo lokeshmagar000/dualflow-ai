@@ -7,6 +7,7 @@ import { FULL_OFF, fullVideosOn, videoLanguages } from "@dualflow/queue";
 import { enqueue } from "../queue";
 import { triggerQuietly } from "../github";
 import { getDefaultWorkspace } from "../workspace";
+import { FixSchema, fixPictures, heldView } from "../held";
 
 /** What a page says after a full video was started. */
 export const FULL_STARTED = "Started. The full video (about 5 minutes) is ready in about 1 to 3 hours, on Ready to upload.";
@@ -103,7 +104,7 @@ export async function storyRoutes(app: FastifyInstance) {
           : null,
       };
     });
-    return { ...story, variants, costUsd: cost._sum.usd ?? 0 };
+    return { ...story, variants, costUsd: cost._sum.usd ?? 0, held: await heldView(ws.id, story.id) };
   });
 
   /**
@@ -195,6 +196,17 @@ export async function storyRoutes(app: FastifyInstance) {
     await enqueue(JOB_NAMES.research, { storyId: story.id, run: updated.run });
     const github = await startStoryRun(updated.format, req.log); // free plan: start a GitHub Actions run now
     return { ok: true, run: updated.run, github };
+  });
+
+  /** FIX A HELD VIDEO (docs/fix-held-video.md): new pictures for the named lines only. Same script, same voice. */
+  app.post<{ Params: { id: string } }>("/stories/:id/fix-pictures", async (req, reply) => {
+    const parsed = FixSchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? "Bad request" });
+    const ws = await getDefaultWorkspace();
+    if (await prisma.budget.findFirst({ where: { workspaceId: ws.id, paused: true } })) return reply.code(409).send({ error: "Automation is paused (kill switch on Costs & limits). Turn it back on first." });
+    const done = await fixPictures(ws.id, req.params.id, parsed.data.lines);
+    if (!done.ok) return reply.code(done.code).send({ error: done.error });
+    return { ok: true, github: await startStoryRun(done.format, req.log) };
   });
 
   /**

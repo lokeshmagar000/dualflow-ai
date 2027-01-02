@@ -28,7 +28,7 @@ export async function startMyPicture(target: PictureTarget, id: string, file: { 
 }
 
 /** Step 2: the picture has arrived; add it to the list. `pieces` = it came in that many pieces, to be joined first. */
-export async function addMyPicture(target: PictureTarget, id: string, input: { key: string; credit: string; name: string; pieces?: number }): Promise<Result> {
+export async function addMyPicture(target: PictureTarget, id: string, input: { key: string; credit: string; name: string; pieces?: number; /** Fix and retry: for this line of the script. */ line?: number }): Promise<Result> {
   try {
     await api(base(target, id), { method: "POST", body: JSON.stringify(input) });
     refresh(target);

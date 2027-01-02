@@ -21,6 +21,7 @@ import { githubKey, latestPipelineRuns, triggerPipelineRun } from "../github";
 import { savedResults } from "./ready";
 import { fullVideoBlocks } from "./auto";
 import { startStoryRun } from "./stories";
+import { heldView } from "../held";
 
 /** The Used list on the page (the copy list has more). */
 const USED_SHOWN = 50;
@@ -118,6 +119,7 @@ export async function scriptRoutes(app: FastifyInstance) {
     // A step that ran, or runs now = GitHub took it. Only waiting steps = no run has picked it up yet.
     const making = inWork.map((r) => ({ ...r, started: jobs.some((j) => j.storyId === r.storyId && j.status !== "QUEUED") }));
     const waiting = open.filter((s) => s.status === "WAITING");
+    const failed = await Promise.all(rows.filter((r) => r.storyStatus === "FAILED").map(async (r) => ({ ...r, held: await heldView(ws.id, r.storyId!) })));
     return {
       on,
       autoOn: autoRule?.enabled ?? true, // Auto mode off = no night video, also not from these scripts
@@ -127,7 +129,7 @@ export async function scriptRoutes(app: FastifyInstance) {
       making,
       github,
       // Needs a look: set aside before it started, or its videos failed.
-      problems: [...open.filter((s) => s.status === "PROBLEM").map((s) => row(s)), ...rows.filter((r) => r.storyStatus === "FAILED")],
+      problems: [...open.filter((s) => s.status === "PROBLEM").map((s) => row(s)), ...failed],
       used: rows.filter((r) => r.storyStatus !== "FAILED" && !inWork.includes(r)),
       copyList: copyList(waiting, topics.map((t) => ({ topic: t.title, at: t.createdAt })), ideas.map((i) => i.title), learned),
     };

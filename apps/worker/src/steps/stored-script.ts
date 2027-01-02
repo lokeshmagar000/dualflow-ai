@@ -7,7 +7,7 @@
  */
 import { prisma, Prisma } from "@dualflow/db";
 import { openScript, researchFromScript, scriptOfStory, variantFromScript } from "@dualflow/queue";
-import type { Language, PersonCheck } from "@dualflow/shared";
+import { keepFixedPictures, type Language, type PersonCheck, type PlanLine } from "@dualflow/shared";
 import type { V2Text } from "@dualflow/video";
 import { StopError } from "../errors";
 
@@ -27,7 +27,13 @@ export async function researchFromStore(story: { id: string; topicId: string }, 
   const script = await approvedScript(story.id);
   if (!script) return false;
   const personCheck = script.person ? await checkPerson(script.person) : null;
-  const { visualPlan, research } = researchFromScript(script);
+  const fresh = researchFromScript(script);
+  // FIX A HELD VIDEO: pictures the owner changed on the Scripts page stay (the words always come from the locked script).
+  const before = await prisma.story.findUnique({ where: { id: story.id }, select: { visualPlan: true, research: true } });
+  const old = (before?.visualPlan as unknown as PlanLine[] | null) ?? [];
+  const visualPlan = keepFixedPictures(fresh.visualPlan, old);
+  const heroShot = old[0]?.fixedAt ? (before?.research as { heroShot?: typeof fresh.research.heroShot } | null)?.heroShot : undefined;
+  const research = heroShot ? { ...fresh.research, heroShot } : fresh.research;
   await prisma.$transaction([
     prisma.researchNote.deleteMany({ where: { topicId: story.topicId } }),
     prisma.researchNote.createMany({
