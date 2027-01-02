@@ -18,6 +18,19 @@ export async function retryStory(_prev: ActionResult, formData: FormData): Promi
   return { ok: true, message: "Started again. It takes about 15 minutes." };
 }
 
+/** FIX A HELD VIDEO: another picture for these lines, same words and same voice. No show and search = your own photo was added for it. */
+export async function fixPictures(storyId: string, lines: { order: number; show?: string; search?: string[] }[]): Promise<ActionResult> {
+  let github: { started: boolean; message: string };
+  try {
+    ({ github } = await api<{ github: { started: boolean; message: string } }>(`/stories/${encodeURIComponent(storyId)}/fix-pictures`, { method: "POST", body: JSON.stringify({ lines }) }));
+  } catch (e) {
+    return { ok: false, message: problemText(e) };
+  }
+  revalidatePath("/", "layout"); // Scripts, All videos and the numbers in the menu
+  if (!github.started) return { ok: false, message: github.message };
+  return { ok: true, message: "Started. The new video is ready in about 15 minutes." };
+}
+
 /** What the Delete button shows after trying. */
 export type DeleteState = { error?: string };
 

@@ -5,8 +5,9 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { checkAndFix, CHECK_FRAMES, checkTimes, faultText, lookAtVideo, lookInstructions, readFaults, videoCheckMode, withoutFaults, type VideoFault } from "./video-check";
+import { checkAndFix, CHECK_FRAMES, checkTimes, faultPictures, faultText, lookAtVideo, lookInstructions, readFaults, videoCheckMode, withoutFaults, type VideoFault } from "./video-check";
 import type { V2Props } from "./v2types";
+import { HELD_MARK, readHeldReason } from "@dualflow/shared";
 
 const shot = (n: number, startMs: number, endMs: number) => ({ startMs, endMs, media: { src: `http://x/shot-${n}.jpg`, kind: "image" as const } });
 const props = (over: Partial<V2Props> = {}): V2Props => ({
@@ -166,4 +167,15 @@ test("a full video is looked at all over its 5 minutes, in groups of 16 frames",
   assert.equal(times.length, 48);
   for (const c of cards) assert.ok(times.some((t) => t >= c.startMs && t < c.endMs), `card at ${c.startMs}`);
   for (let from = 0; from < 300_000; from += 30_000) assert.ok(times.some((t) => t >= from && t < from + 30_000), `${from}`);
+});
+
+test("a held video names its faults, its wrong pictures, and a reason the Scripts page can read back", async () => {
+  const two = props({ shots: [0, 1].map((i) => shot(i, i * 12_000, (i + 1) * 12_000)) }); // too few pictures: nothing can be taken out
+  const held = await checkAndFix({ props: two, mode: "fix", look: async () => [fault("wrong_picture", 15_900)], render: async () => {} });
+  assert.equal(held.state, "held");
+  assert.deepEqual(held.faults, [fault("wrong_picture", 15_900)]);
+  assert.deepEqual(faultPictures(two, held.faults!), ["http://x/shot-1.jpg"]);
+  const framed = props({ shots: [{ ...shot(0, 0, 24_000), inset: { src: "http://x/in.jpg", kind: "image" } }] });
+  assert.deepEqual(faultPictures(framed, [fault("wrong_picture", 500), fault("overlap", 500)]), ["http://x/in.jpg"]);
+  assert.deepEqual(readHeldReason(`${HELD_MARK} the AI saw ${held.note}.`), [{ kind: "wrong_picture", atMs: 15_500, why: "x" }]);
 });

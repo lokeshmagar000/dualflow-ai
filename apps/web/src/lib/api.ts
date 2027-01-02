@@ -227,7 +227,16 @@ export interface VoiceInfo {
   voice: string;
   cues: { startMs: number; endMs: number; text: string }[];
 }
+/** FIX A HELD VIDEO: what the video check saw, and at which line of the script. */
+export interface HeldVideo {
+  language: "ne" | "en";
+  faults: { atMs: number; kind: "overlap" | "wrong_picture" | "wrong_number"; why: string; order: number; line: string; wanted: string; searched: string[] }[];
+  /** The good pictures were saved: only the wrong lines are searched again. */
+  kept: boolean;
+}
 export interface StoryDetail extends Omit<Story, "topic" | "variants"> {
+  /** Older API: missing. */
+  held?: HeldVideo[];
   costUsd: number;
   research: { summary: string } | null;
   topic: Topic & { researchNotes: { id: string; claim: string; sourceUrl: string | null }[] };
@@ -494,6 +503,8 @@ export interface StoredScriptRow {
   storyId: string | null;
   storyStatus: string | null;
   storyError: string | null;
+  /** Needs a look: the videos the check held back. Older API: missing. */
+  held?: HeldVideo[];
   script: ScriptText | null;
 }
 /** GET /scripts */

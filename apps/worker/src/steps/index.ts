@@ -53,6 +53,7 @@ import {
   visionCosts,
   visionCheckOn,
   videoCheckMode,
+  faultPictures,
   checkAndFix,
   lookAtVideo,
   type FoundMedia,
@@ -83,11 +84,12 @@ import { fetchFlag, findCommonsPhoto, type CommonsPhoto, type NewsCardInput, typ
 import { fullVideoExtras, personPhotosFor, sharedPictures, splitFullVideo, withChapterTimes } from "./full";
 import { licenceOf, recentPictureIds, rememberMistake, withPhotoCredits, wrongPictureIds } from "./recent-pictures";
 import { findNewsPhoto, newsPhotoCheck, isNepalTopic, namesPlace, placesOfStory, tagsNameSubject, type RightPlace, findPersonPhotos, findArticlePhoto, personNameMatches } from "@dualflow/video";
-import { clipFlowOn, capNamedRepeats, chapterPlanOn, heldTooLong, isComparisonSubject, onSubjectOn, pickScriptShape, subjectViews, fullCardsOn, headlinesFromSources, personCheckNote, personFirstOn, personGate, personRulesFor, personRulesOn, personShareAlikeOn, withoutPerson, type PersonCheck } from "@dualflow/shared";
+import { clipFlowOn, faultLines, capNamedRepeats, chapterPlanOn, heldTooLong, isComparisonSubject, onSubjectOn, pickScriptShape, subjectViews, fullCardsOn, headlinesFromSources, personCheckNote, personFirstOn, personGate, personRulesFor, personRulesOn, personShareAlikeOn, withoutPerson, type PersonCheck } from "@dualflow/shared";
 import { HeldError, StopError } from "../errors";
 import { settleStory } from "../held";
 import { findClipFlow, joinFlow, type FlowLook, type Mention } from "./clip-flow";
 import { easyClip, pictureSpots, type MyPicture } from "./mypictures";
+import { dropKept, joinKept, linesToSearch, loadKept, saveKept, withoutGone } from "./kept-pictures";
 
 type Step = (data: PipelineJobData) => Promise<void>;
 
@@ -798,7 +800,9 @@ const render: Step = async (data) => {
       await prisma.story.update({ where: { id: story.id }, data: { myPictures: story.topic.myPictures as Prisma.InputJsonValue } });
     }
     const mine = ((story.myPictures as unknown as MyPicture[] | null) ?? []).filter((m) => m?.key);
-    const mySpots = pictureSpots(plan.map((q) => Boolean(q?.newsPhoto?.trim())), mine.length);
+    const mySpots = pictureSpots(plan.map((q) => Boolean(q?.newsPhoto?.trim())), mine.length, mine.map((m) => m.line));
+    /** Your picture was added for exactly this line: it stays for the whole line. */
+    const isPinned = (order: number) => { const k = mySpots.get(order); return k !== undefined && mine[k]?.line === order; };
     const myMedia = async (k: number, name: string): Promise<FoundMedia | null> => {
       const m = mine[k]!;
       try {
@@ -827,8 +831,19 @@ const render: Step = async (data) => {
     // carry line 1 (the electric car short opened with an ordinary car). Now the opening is looked for first, and the clips carry
     // the rest. Not found: as before. A person, a known place and your own picture have their own rule for frame 1.
     const firstLine = [...variant.scenes].sort((a, b) => a.order - b.order)[0];
-    const opening = v3Render && locked && firstLine && !person && !samePlace && !mySpots.has(firstLine.order) ? await findOpening(firstLine.text) : null;
-    const flow = v3Render && cine && keepSubject && clipFlowOn() ? await findFlow() : null;
+    // FIX A HELD VIDEO (docs/fix-held-video.md): the good pictures of the held video come back, only the wrong lines are searched.
+    const fixes = plan as { fixedAt?: string }[];
+    const kept = v3Render && cine && locked ? await loadKept<(typeof shots)[number] & { flow?: FlowLook }>(story.id, language, voiceover.storageKey, job.dir) : null;
+    const searchLines = kept ? linesToSearch(kept, fixes) : null;
+    const isKept = (order: number) => Boolean(searchLines && !searchLines.has(order));
+    if (kept && searchLines) {
+      for (const [i, m] of kept.media.entries()) if (m?.id && isKept(kept.shots[i]!.order)) used.add(m.id);
+      for (const [file, show] of kept.planned) plannedNames.set(file, show);
+      for (const [file, show] of kept.cutIns) cutInNames.set(file, show);
+      console.log(`[fix] ${language}: new pictures for line ${[...searchLines].sort((a, b) => a - b).join(", ")}, the others stay`);
+    }
+    const opening = !(firstLine && isKept(firstLine.order)) && v3Render && locked && firstLine && !person && !samePlace && !mySpots.has(firstLine.order) ? await findOpening(firstLine.text) : null;
+    const flow = !kept && v3Render && cine && keepSubject && clipFlowOn() ? await findFlow() : null;
     async function findOpening(hook: string): Promise<FoundMedia | null> {
       if (!hero) return null;
       const show = hero.mustShow?.trim() || hero.query!.trim();
@@ -931,7 +946,7 @@ const render: Step = async (data) => {
             const p = plan[order - 1] as { newsPhoto?: string; named?: string; mustShow?: string } | undefined;
             const named = p?.named?.trim() ?? "";
             const other = (named && !namesSubject(named, subjectList)) || planShowsOther(locked, p?.mustShow ?? "", subjectList);
-            return mySpots.has(order) || Boolean(p?.newsPhoto?.trim()) || (other && !mentions.some((m) => m.order === order));
+            return mySpots.has(order) || Boolean(fixes[order - 1]?.fixedAt) || Boolean(p?.newsPhoto?.trim()) || (other && !mentions.some((m) => m.order === order));
           })
           .map((l) => l.order),
       );
@@ -995,6 +1010,11 @@ const render: Step = async (data) => {
       const p = plan[shot.order - 1];
       if (flow?.orders.has(shot.order)) {
         media.push(flow.clipOf.get(shot.order) ?? null);
+        continue;
+      }
+      // Kept: its picture is joined below. Your own picture of this line: it stays on until the next line.
+      if (isKept(shot.order) || (isPinned(shot.order) && (shot.extra || shot.part !== 0))) {
+        media.push(null);
         continue;
       }
       const seconds = (shot.endMs - shot.startMs) / 1000;
@@ -1122,7 +1142,7 @@ const render: Step = async (data) => {
     let finalMedia: (FoundMedia | null)[] = media;
     if (cine) {
       for (let i = 0; i < media.length; i++) {
-        if (media[i] || !broll.length || flow?.orders.has(shots[i]!.order)) continue;
+        if (media[i] || !broll.length || flow?.orders.has(shots[i]!.order) || isKept(shots[i]!.order) || isPinned(shots[i]!.order)) continue;
         at = i;
         const seconds = (shots[i]!.endMs - shots[i]!.startMs) / 1000;
         for (let tries = 0; tries < Math.min(2, broll.length) && !media[i]; tries++) {
@@ -1140,12 +1160,13 @@ const render: Step = async (data) => {
         if (seen.has(id)) media[i] = null;
         else seen.add(id);
       }
-      ({ shots: finalShots, media: finalMedia } = mergeEmptyShots(shots, media));
+      ({ shots: finalShots, media: finalMedia } = kept && searchLines ? joinKept(shots, media, kept, searchLines) : mergeEmptyShots(shots, media));
     }
     if (flow) {
       ({ shots: finalShots, media: finalMedia } = joinFlow(finalShots, finalMedia, flow, (f) => ({ ...shots.find((s) => s.order === f.order)!, startMs: f.startMs, endMs: f.endMs })));
       for (const m of flow.shown) if (!media.includes(m)) media.push(m); // saved for the credits and the 30-day no-repeat
     }
+    if (kept) for (const m of finalMedia) if (m && !media.includes(m)) media.push(m); // the same: credits and no-repeat
     const versus = v3Render && cine && !long && clipFlowOn() ? await findVersus() : null;
     for (const m of versus?.media ?? []) media.push(m); // saved for the credits and the 30-day no-repeat
     if (places.length) console.log(`[place] ${language}: ${finalMedia.filter((m) => m?.tags && namesPlace(m.tags, places)).length} of ${finalMedia.length} shots name ${placeName}`);
@@ -1169,7 +1190,7 @@ const render: Step = async (data) => {
 
     // A stock clip that fades in from black showed a black screen (Muktinath, 1:09): play its part without black.
     const trimmed = await skipBlack(
-      finalMedia.map((m, i) => (m?.kind === "video" && !finalShots[i]!.flow ? { media: m, needSec: (finalShots[i]!.endMs - finalShots[i]!.startMs) / 1000 } : null)).filter((x) => x !== null),
+      finalMedia.map((m, i) => (m?.kind === "video" && !finalShots[i]!.flow && !kept?.media.includes(m) ? { media: m, needSec: (finalShots[i]!.endMs - finalShots[i]!.startMs) / 1000 } : null)).filter((x) => x !== null),
       job.dir,
     );
     if (trimmed) console.log(`[clips] ${language}: ${trimmed} clip(s) had a black part; it is not shown`);
@@ -1290,7 +1311,7 @@ const render: Step = async (data) => {
           v3: v3Render
             ? (() => {
                 const hookText = [...variant.scenes].sort((a, b) => a.order - b.order)[0]?.text ?? "";
-                return { hookStrong: hookIsStrong(hookText), hookText, heroFirst: heroUsed && Boolean(finalMedia[0]), title: variant.title ?? "" };
+                return { hookStrong: hookIsStrong(hookText), hookText, heroFirst: (heroUsed || Boolean(kept?.heroUsed && firstLine && isKept(firstLine.order))) && Boolean(finalMedia[0]), title: variant.title ?? "" };
               })()
             : undefined,
         });
@@ -1316,6 +1337,7 @@ const render: Step = async (data) => {
         const trusted = new Set(finalMedia.filter((m) => m && (m.provider === "mine" || (person && m.provider === "commons"))).map((m) => job.url(m!.file)));
         // The clips of the subject run on under every line, on purpose, and their stills were checked. A framed photo is a person's own.
         for (const m of flow?.clipOf.values() ?? []) trusted.add(job.url(m.file));
+        for (const file of kept?.clips ?? []) trusted.add(job.url(file));
         const sides = versus && props.versus ? [{ startMs: versus.times[0], endMs: durationMs + 300, name: `a split screen, ${versus.choices[0]!.name} on the left and ${versus.choices[1]!.name} on the right` }] : [];
         const cutIns = [...sides, ...finalShots.flatMap((s, i) => {
           const file = finalMedia[i]?.file ?? "";
@@ -1353,8 +1375,12 @@ const render: Step = async (data) => {
           },
         });
         console.log(`[video check] ${language}: ${checked.state}${checked.note ? ` · ${checked.note}` : ""}`);
-        const kept = new Set(checked.props.shots.map((s) => s.media?.src));
-        for (const m of finalMedia) if (m && !kept.has(job.url(m.file))) takenOut.add(m.file);
+        const keptNow = new Set(checked.props.shots.map((s) => s.media?.src));
+        for (const m of finalMedia) if (m && !keptNow.has(job.url(m.file))) takenOut.add(m.file);
+        // Held: the pictures that are still wrong never come back either (until 2027-01-02 only the ones taken out were remembered).
+        // Only what stood there from the start: a picture that was made longer over its neighbour's line is still right for its own line.
+        const atFirst = new Set(faultPictures(props, checked.faults ?? []));
+        const wrong = new Set(faultPictures(checked.props, checked.faults ?? []).filter((src) => atFirst.has(src)));
         const shownFirst = new Set(props.shots.map((s) => s.media?.src));
         // LEARNING: the next videos and the script project hear about it (docs/platform-checks.md).
         if (checked.state === "fixed" || checked.state === "held" || checked.state === "warn") {
@@ -1365,12 +1391,32 @@ const render: Step = async (data) => {
             state: checked.state,
             note: checked.note,
             // Only pictures the check called wrong: an extra text that went takes no picture with it.
-            pictures: /wrong picture/.test(checked.note) ? [...new Set(finalMedia.flatMap((m) => (m && m.provider !== "mine" && shownFirst.has(job.url(m.file)) && !kept.has(job.url(m.file)) ? [`${m.provider}:${m.id}`] : [])))] : [],
+            pictures: /wrong picture/.test(checked.note) ? [...new Set([...finalMedia, ...finalShots.map((s) => (s.flow?.inset && wrong.has(job.url(s.flow.inset.file)) ? s.flow.inset : null))].flatMap((m) => (m && m.provider !== "mine" && (wrong.has(job.url(m.file)) || (shownFirst.has(job.url(m.file)) && !keptNow.has(job.url(m.file)))) ? [`${m.provider}:${m.id}`] : [])))] : [],
           });
         }
         if (checked.state === "held") {
           const seen = visionRequests - visionBefore;
           await recordCosts(story.workspaceId, story.id, [{ provider: "gemini-vision", units: seen, unitType: "requests", usd: 0 }]);
+          const faults = checked.faults ?? [];
+          // The Scripts page reads the exact times from here.
+          const now = await prisma.variant.findUnique({ where: { id: variant.id }, select: { style: true } }); // the quality report was added to it above
+          await prisma.variant.update({ where: { id: variant.id }, data: { style: { ...((now?.style as Record<string, unknown> | null) ?? {}), held: faults } as unknown as Prisma.InputJsonValue } });
+          if (v3Render && cine && locked && !versus) {
+            const shownInsets = new Set(checked.props.shots.map((s) => s.inset?.src));
+            const gone = new Set([...finalMedia, ...finalShots.map((s) => s.flow?.inset)].flatMap((m) => (m && (takenOut.has(m.file) || wrong.has(job.url(m.file))) ? [m.file] : [])));
+            for (const s of finalShots) if (s.flow?.inset && !shownInsets.has(job.url(s.flow.inset.file))) gone.add(s.flow.inset.file);
+            await saveKept(story.id, language, job.dir, {
+              voiceKey: voiceover.storageKey,
+              savedAt: new Date().toISOString(),
+              ...withoutGone(finalShots, finalMedia, gone),
+              // The lines with a fault, and every line that lost its picture in the check.
+              wrong: [...new Set([...faultLines(faults.filter((f) => f.kind === "wrong_picture"), variant.scenes, []).map((f) => f.order), ...finalShots.flatMap((s, i) => (gone.has(finalMedia[i]?.file ?? "") ? [s.order] : []))])],
+              planned: [...plannedNames],
+              cutIns: [...cutInNames],
+              clips: [...[...(flow?.clipOf.values() ?? [])].map((m) => m.file), ...(kept?.clips ?? [])],
+              heroUsed,
+            });
+          }
           throw new HeldError(`the AI looked at the finished ${language === "ne" ? "Nepali" : "English"} video and saw ${checked.note}.`);
         }
       }
@@ -1586,6 +1632,7 @@ const render: Step = async (data) => {
   } finally {
     await job.remove();
   }
+  await dropKept(story.id, language); // a good video needs no kept pictures
   await settleStory(data.storyId); // when BOTH languages are done, the story is ready
 };
 

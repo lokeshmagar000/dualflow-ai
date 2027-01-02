@@ -38,7 +38,7 @@ export const myPicturesPrefix = (target: Target, id: string) => `mypictures/${ta
 const keyPattern = (prefix: string) => new RegExp(`^${prefix}[a-f0-9]{16}\\.(jpg|png|webp|mp4|mov)$`);
 type Target = "stories" | "topics";
 
-export type MyPicture = { key: string; kind: "image" | "video"; credit?: string; name?: string };
+export type MyPicture = { key: string; kind: "image" | "video"; credit?: string; name?: string; /** Fix and retry: for this line (1 = the first) of the script. */ line?: number };
 export const myPicturesOf = (value: unknown): MyPicture[] => (Array.isArray(value) ? (value as MyPicture[]).filter((m) => m && typeof m.key === "string") : []);
 
 /** For the dashboard: number, kind, name, credit and a small preview address (photos only). */
@@ -54,7 +54,7 @@ export const myPictureRows = (value: unknown) =>
   );
 
 const startSchema = z.object({ fileName: z.string().max(300), sizeBytes: z.number().int().positive(), contentType: z.string() });
-const addSchema = z.object({ key: z.string(), credit: z.string().trim().max(120).default(""), name: z.string().trim().max(200).default(""), pieces: z.number().int().min(1).max(MAX_PIECES).optional() });
+const addSchema = z.object({ key: z.string(), credit: z.string().trim().max(120).default(""), name: z.string().trim().max(200).default(""), pieces: z.number().int().min(1).max(MAX_PIECES).optional(), line: z.number().int().min(1).max(200).optional() });
 
 export async function myPicturesRoutes(app: FastifyInstance) {
   // The pieces are raw bytes. (This parser is only for the routes in this file.)
@@ -135,7 +135,7 @@ export async function myPicturesRoutes(app: FastifyInstance) {
       if (big) return reply.code(400).send({ error: big });
       const list = myPicturesOf(row.myPictures);
       if (list.length >= MAX_PICTURES) return reply.code(400).send({ error: `You can add ${MAX_PICTURES} pictures at most.` });
-      list.push({ key, kind, credit: parsed.data.credit || undefined, name: parsed.data.name || undefined });
+      list.push({ key, kind, credit: parsed.data.credit || undefined, name: parsed.data.name || undefined, line: target === "stories" ? parsed.data.line : undefined });
       await save(target, row.id, list);
       return { ok: true, count: list.length };
     });
